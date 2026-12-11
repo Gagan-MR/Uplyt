@@ -461,6 +461,23 @@ textarea:focus-visible,
   .header-nav-link {
     display: none;
   }
+  /* Studio dock: 5 controls at 44px targets measured 350px wide in a
+     318px slot (shell 24px ruler gutter + header padding), 8px past the
+     390px viewport. Tighten the pills and let the dock scroll internally
+     rather than overflowing the page. */
+  .hardware-dock {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .hardware-dock::-webkit-scrollbar {
+    display: none;
+  }
+  .dock-pill-btn {
+    min-width: 40px;
+    padding: 0 10px;
+    flex-shrink: 0;
+  }
 }
 
 @media print {

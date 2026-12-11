@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import {
   LabelData,
   SheetPreset,
+  careSymbolsText,
   computeBestBefore,
   formatDisplayDate,
 } from './sheetPresets';
@@ -35,14 +36,14 @@ interface CodeImage {
 
 async function codeImageForItem(item: LabelData, cache: Map<string, CodeImage>): Promise<CodeImage> {
   const ink = item.monochromeThermal ? '#000000' : item.textColor || '#111215';
-  const key = `${item.codeType}|${item.codeValue}|${item.upiPayeeName}|${item.upiAmount}|${item.whatsappMessage}|${ink}`;
+  const key = `${item.codeType}|${item.codeValue}|${item.upiPayeeName}|${item.upiAmount}|${item.whatsappMessage}|${item.wifiSsid || ''}|${item.wifiPassword || ''}|${item.wifiAuth || ''}|${ink}`;
   const hit = cache.get(key);
   if (hit !== undefined) return hit;
   let out: CodeImage = { img: '', width: 0, height: 0 };
-  if (item.codeType === 'code128' || item.codeType === 'ean13') {
+  if (item.codeType === 'code128' || item.codeType === 'ean13' || item.codeType === 'upc-a') {
     const sized = generateBarcodeDataUrlWithSize(
       item.codeValue,
-      item.codeType === 'ean13' ? 'EAN13' : 'CODE128',
+      item.codeType === 'ean13' ? 'EAN13' : item.codeType === 'upc-a' ? 'UPCA' : 'CODE128',
       ink
     );
     out = { img: sized.url, width: sized.width, height: sized.height };
@@ -117,7 +118,7 @@ function drawLabel(
   const showStat = (layout === 'ruled-grid' || layout === 'stamp') && Boolean(item.statValue) && h >= 32;
   const accentHex = item.monochromeThermal ? '#000000' : item.accentColor || '#FF4D00';
   const isQr = item.codeType.startsWith('qr-');
-  const isBarcode = item.codeType === 'code128' || item.codeType === 'ean13';
+  const isBarcode = item.codeType === 'code128' || item.codeType === 'ean13' || item.codeType === 'upc-a';
   const aspect = w / h;
   // Colour-block: accent band across the top holding brand + title.
   const bandH = layout === 'colour-block' ? pad + 10 : 0;
@@ -240,6 +241,12 @@ function drawLabel(
     item.bodyText && h >= 32
       ? measure(item.bodyText.replace(/\n/g, ' '), 6.5, 'helvetica', 'normal', textW).slice(0, 3)
       : [];
+  // Care symbols row (apparel text picker) — measured like any other block.
+  const careText = careSymbolsText(item.careSymbols);
+  let careLines = careText ? measure(careText, 6, 'helvetica', 'normal', textW).slice(0, 2) : [];
+  // Stat block size is a fit-loop variable: short labels shed it last.
+  let statSize = 15;
+  let statHidden = false;
   // Expiry stamp chip (food labels): Best-Before as a dashed green chip
   // instead of "Exp:" inside the footer line.
   const chipText = foodLabel && bestBefore ? `BEST BEFORE ${bestBefore}` : '';
@@ -320,22 +327,22 @@ function drawLabel(
           drawLines(metaLines, metaSize, ruled ? 'courier' : 'helvetica', 'normal', inkHex, yTop, centreAll),
       });
     }
-    if (showStat) {
+    if (showStat && !statHidden) {
       blocks.push({
-        h: lh(15) + 1,
+        h: lh(statSize) + 1,
         draw: (yTop) => {
           doc.setTextColor(accentHex);
           doc.setFont('helvetica', 'bold');
-          doc.setFontSize(15);
+          doc.setFontSize(statSize);
           const sx = centreAll ? x + w / 2 - doc.getTextWidth(item.statValue || '') / 2 - 6 : x + pad;
-          doc.text(item.statValue || '', sx, yTop + 15 * 0.3528);
+          doc.text(item.statValue || '', sx, yTop + statSize * 0.3528);
           doc.setTextColor(inkHex);
           doc.setFont('helvetica', 'normal');
           doc.setFontSize(6);
           doc.text(
             (item.statLabel || '').toUpperCase(),
             sx + doc.getTextWidth(item.statValue || '') + 3,
-            yTop + 15 * 0.3528
+            yTop + statSize * 0.3528
           );
         },
       });
@@ -344,6 +351,12 @@ function drawLabel(
       blocks.push({
         h: bodyLines.length * lh(6.5),
         draw: (yTop) => drawLines(bodyLines, 6.5, 'helvetica', 'normal', inkHex, yTop, centreAll),
+      });
+    }
+    if (careLines.length > 0) {
+      blocks.push({
+        h: careLines.length * lh(6),
+        draw: (yTop) => drawLines(careLines, 6, 'helvetica', 'normal', inkHex, yTop, centreAll),
       });
     }
     if (ctaText) {
@@ -425,8 +438,18 @@ function drawLabel(
         footerParts.splice(1, 0, `Exp: ${bestBefore}`);
         footerLines = measure(footerParts.join(' · '), footerSize, 'helvetica', 'bold', availW).slice(0, 2);
       }
-    } else if (bcH > availH * 0.3) {
-      bcH = availH * 0.3;
+    } else if (careLines.length > 0) {
+      // Care row is redundant with the body text on apparel labels — shed
+      // it before touching the stat or the barcode.
+      careLines = [];
+    } else if (statSize > 10) {
+      statSize = 10;
+    } else if (showStat && !statHidden) {
+      statHidden = true;
+    } else if (bcH > availH * 0.2) {
+      // Two-stage squash: first to 30% of the label height, then to 20%
+      // if the stack still does not fit — the footer must never clip.
+      bcH = bcH > availH * 0.3 ? availH * 0.3 : availH * 0.2;
     } else if (titleLines.length > 1 && h < 25) {
       titleLines.splice(1, 1);
     } else {

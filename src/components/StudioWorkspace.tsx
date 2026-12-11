@@ -21,10 +21,12 @@ import {
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import {
+  CARE_OPTIONS,
   LabelData,
   SHEET_PRESETS,
   SheetPreset,
   StarterTemplate,
+  careSymbolsText,
   computeBestBefore,
   formatDisplayDate,
 } from '../engine/sheetPresets';
@@ -164,6 +166,41 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     }
   });
   const [liveCodeImg, setLiveCodeImg] = useState<string>('');
+  // Single-label inspector: short labels (25.4mm) with many blocks
+  // (brand + title + meta + stat + care + barcode + footer) overflow
+  // their 4.6px/mm box at fixed px fonts — the barcode + footer fell
+  // below the visible box (live check: 1× showed text only). Measure
+  // the inner content wrapper and shrink the CONTENT inside the fixed
+  // label box (contain-fit). The barcode image mounts async, so its
+  // arrival (liveCodeImg) re-triggers the measurement.
+  const singleInnerRef = useRef<HTMLDivElement>(null);
+  const [singleFit, setSingleFit] = useState(1);
+  useLayoutEffect(() => {
+    if (viewMode !== 'single') return;
+    const measure = () => {
+      // The ref sits on the CONTENT wrapper inside the label root.
+      // Its scrollHeight is the natural content height (stable whether
+      // or not a fit is applied); the target is the root's content-box
+      // height (root height minus its padding). Both are stable across
+      // fit changes, so this cannot oscillate.
+      const w = singleInnerRef.current;
+      if (!w) return;
+      const root = w.parentElement;
+      if (!root) return;
+      const cs = getComputedStyle(root);
+      const avail = root.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+      const need = w.scrollHeight;
+      if (avail <= 0 || need <= 0) return;
+      setSingleFit(Math.min(1, avail / need));
+    };
+    measure();
+    const el = singleInnerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, preset, viewMode, side, liveCodeImg]);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [exportNote, setExportNote] = useState<string>('');
 
@@ -254,6 +291,11 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         if (active) setLiveCodeImg(url);
         return;
       }
+      if (data.codeType === 'upc-a') {
+        const url = generateBarcodeDataUrl(data.codeValue, 'UPCA', ink);
+        if (active) setLiveCodeImg(url);
+        return;
+      }
       const payload = buildSmartQrPayload(data);
       const url = await generateQrDataUrl(payload, ink);
       if (active) setLiveCodeImg(url);
@@ -268,6 +310,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     data.upiPayeeName,
     data.upiAmount,
     data.whatsappMessage,
+    data.wifiSsid,
+    data.wifiPassword,
+    data.wifiAuth,
     data.brandName,
     data.monochromeThermal,
     data.textColor,
@@ -423,7 +468,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const itemForSlot = (idx: number): LabelData | null =>
     batchActive ? serializedBatch[idx] ?? null : data;
 
-  const renderLabelCard = (item: LabelData, compact = false, isBack = false) => {
+  const renderLabelCard = (item: LabelData, compact = false, isBack = false, measureRef?: React.Ref<HTMLDivElement>, contentFit?: number) => {
     const showCodeImg =
       liveCodeImg !== '' && item.codeValue === data.codeValue && item.codeType === data.codeType;
     const body = isBack ? (item.backText || '').trim() || item.bodyText : item.bodyText;
@@ -469,9 +514,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           background: '#FFFFFF',
           color: item.monochromeThermal ? '#000000' : item.textColor,
           padding: compact ? 8 : 16,
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
           overflow: 'hidden',
           overflowWrap: 'anywhere',
           minWidth: 0,
@@ -482,6 +524,31 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           boxSizing: 'border-box',
         }}
       >
+        {/*
+          Content-fit wrapper: the flex column lives HERE, not on the
+          root, so a measured contentFit can shrink the CONTENT inside
+          the fixed-size label box (single view). Scaling the root or
+          its outer wrapper scales box and content together and the
+          overflow ratio never changes — that was the 1× bug: the
+          barcode + footer stayed clipped below the label edge.
+          The wrapper is sized 100/fit % tall and scaled by fit, so its
+          rendered height always equals the label box exactly.
+        */}
+        <div
+          ref={measureRef}
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            width: '100%',
+            height: contentFit !== undefined && contentFit < 1 ? `${100 / contentFit}%` : '100%',
+            transform: contentFit !== undefined && contentFit < 1 ? `scale(${contentFit})` : undefined,
+            transformOrigin: 'top left',
+            flexShrink: 0,
+            minHeight: 0,
+            minWidth: 0,
+          }}
+        >
         {layout === 'icon-shipping' && !isBack && (
           <div
             style={{
@@ -606,8 +673,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             </div>
           )}
           {showStat && !isBack && (
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginTop: 4, justifyContent: centreAll ? 'center' : undefined, ...hairline }}>
-              <span style={{ fontSize: compact ? 16 : 22, fontWeight: 700, lineHeight: 1, color: itemAccent }}>{item.statValue}</span>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginTop: compact ? 2 : 4, justifyContent: centreAll ? 'center' : undefined, ...hairline }}>
+              <span style={{ fontSize: compact ? 14 : 22, fontWeight: 700, lineHeight: 1, color: itemAccent }}>{item.statValue}</span>
               <span style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 8 : 9, letterSpacing: '0.08em', color: 'var(--ink-secondary)' }}>{item.statLabel}</span>
             </div>
           )}
@@ -639,6 +706,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             )
           )}
         </div>
+        {/* Care symbols row (text picker) — between body and footer. */}
+        {!isBack && item.careSymbols && item.careSymbols.length > 0 && (
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 8 : 9.5, lineHeight: 1.4, marginTop: compact ? 2 : 8, color: 'var(--ink-secondary)', textAlign: centreAll ? 'center' : undefined, minWidth: 0, overflowWrap: 'anywhere' }}>
+            {careSymbolsText(item.careSymbols)}
+          </div>
+        )}
         {/* Footer + code. Barcode-bottom tags: footer line, then a
             full-width barcode. Everything else: footer left, code right. */}
         {barcodeBottom && !isBack ? (
@@ -657,7 +730,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               <img
                 src={liveCodeImg}
                 alt="Generated Barcode"
-                style={{ width: '100%', maxHeight: compact ? 34 : 44, objectFit: 'contain', flexShrink: 0, marginTop: 4 }}
+                style={{ width: '100%', maxHeight: compact ? 28 : 44, objectFit: 'contain', flexShrink: 0, marginTop: 4 }}
               />
             ) : (
               item.codeValue && (
@@ -715,6 +788,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             {item.footerNote.toUpperCase()}
           </div>
         )}
+        </div>
       </div>
     );
   };
@@ -1156,6 +1230,45 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Ingredients / Care Instructions</label>
                 <textarea rows={3} className="input-recessed-box" style={{ resize: 'vertical' }} value={data.bodyText} onChange={(e) => setData({ ...data, bodyText: e.target.value })} />
               </div>
+              {(data.templateId.startsWith('apparel-') || data.careSymbols !== undefined) && (
+                <div>
+                  <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
+                    Care Symbols — text picker (ISO 3758 in words, not glyphs)
+                  </span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                    {CARE_OPTIONS.map((opt) => {
+                      const on = (data.careSymbols || []).includes(opt.key);
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          aria-pressed={on}
+                          onClick={() => {
+                            const cur = data.careSymbols || [];
+                            setData({
+                              ...data,
+                              careSymbols: on ? cur.filter((k) => k !== opt.key) : [...cur, opt.key],
+                            });
+                          }}
+                          style={{
+                            fontSize: 12,
+                            fontWeight: 600,
+                            padding: '7px 12px',
+                            borderRadius: 9999,
+                            border: `1px solid ${on ? 'var(--accent-orange-solid)' : 'rgba(17,18,21,0.12)'}`,
+                            background: on ? 'var(--accent-orange-solid)' : '#FFFFFF',
+                            color: on ? '#FFFFFF' : 'var(--ink-primary)',
+                            cursor: 'pointer',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {on ? '✓ ' : ''}{opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <div>
                 <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Back-Side Text (Duplex)</label>
                 <textarea
@@ -1182,9 +1295,11 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                       ['none', 'None', 'No code on the label'],
                       ['code128', 'Code 128', 'SKU / FNSKU / AWB barcode'],
                       ['ean13', 'EAN-13', 'Retail POS barcode'],
+                      ['upc-a', 'UPC-A', 'US retail barcode'],
                       ['qr-upi', 'UPI QR', 'UPI instant payment'],
                       ['qr-whatsapp', 'WhatsApp QR', '1-scan reorder'],
                       ['qr-url', 'URL QR', 'Website / review link'],
+                      ['qr-wifi', 'Wi-Fi QR', 'Guest Wi-Fi connect'],
                     ] as const
                   ).map(([value, label, hint]) => (
                     <button
@@ -1225,6 +1340,35 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 <div>
                   <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Pre-Filled Customer Reorder Message</label>
                   <input className="input-recessed-box" value={data.whatsappMessage} onChange={(e) => setData({ ...data, whatsappMessage: e.target.value })} />
+                </div>
+              )}
+              {data.codeType === 'qr-wifi' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div>
+                    <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Wi-Fi Network Name (SSID)</label>
+                    <input className="input-recessed-box" value={data.wifiSsid || ''} onChange={(e) => setData({ ...data, wifiSsid: e.target.value })} />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Wi-Fi Password</label>
+                    <input className="input-recessed-box" value={data.wifiPassword || ''} onChange={(e) => setData({ ...data, wifiPassword: e.target.value })} />
+                  </div>
+                  <div>
+                    <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Security</span>
+                    <div className="segmented-group" style={{ marginTop: 6 }}>
+                      {(['WPA', 'WEP', 'nopass'] as const).map((v) => (
+                        <button
+                          key={v}
+                          type="button"
+                          role="radio"
+                          aria-checked={(data.wifiAuth || 'WPA') === v}
+                          className="segmented-option"
+                          onClick={() => setData({ ...data, wifiAuth: v })}
+                        >
+                          {v === 'nopass' ? 'Open' : v}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               )}
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, marginTop: 8, cursor: 'pointer' }}>
@@ -1348,7 +1492,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   rows={6}
                   className="input-recessed-box"
                   style={{ resize: 'vertical', fontFamily: 'var(--font-mono)', fontSize: 12 }}
-                  placeholder={'title,subtitle,codeValue,mrp\nHomestyle Pickle,100% Preservative Free,8901234560012,299'}
+                  placeholder={'title,subtitle,codeValue,mrp\nHomestyle Pickle,100% Preservative Free,8901234560013,299'}
                   value={batchText}
                   onChange={(e) => setBatchText(e.target.value)}
                 />
@@ -1490,7 +1634,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   transformOrigin: 'top left',
                 }}
               >
-                {renderLabelCard(data, false, side === 'back')}
+                {renderLabelCard(data, false, side === 'back', singleInnerRef, singleFit)}
               </div>
             </div>
           ) : (

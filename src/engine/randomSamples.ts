@@ -50,6 +50,15 @@ export function randomEan13(rand: () => number): string {
   return d.join('');
 }
 
+/** UPC-A: 11 random digits + a real UPC check digit (odd positions ×3). */
+export function randomUpcA(rand: () => number): string {
+  const d: number[] = Array.from({ length: 11 }, () => Math.floor(rand() * 10));
+  let sum = 0;
+  for (let i = 0; i < 11; i++) sum += d[i] * (i % 2 === 0 ? 3 : 1);
+  d.push((10 - (sum % 10)) % 10);
+  return d.join('');
+}
+
 const FIRST_NAMES = ['Priya', 'Rohan', 'Meera', 'Arjun', 'Kavya', 'Vikram', 'Anaya', 'Dev', 'Sara', 'Nikhil'] as const;
 const LAST_NAMES = ['Nair', 'Das', 'Iyer', 'Rao', 'Menon', 'Shetty', 'Kulkarni', 'Joshi', 'Pillai', 'Reddy'] as const;
 const CITIES = [
@@ -63,6 +72,9 @@ const CITIES = [
 
 type PoolKey =
   | 'food'
+  | 'honey'
+  | 'snack'
+  | 'cacao'
   | 'bakery'
   | 'candle'
   | 'coffee'
@@ -76,7 +88,7 @@ type PoolKey =
 const TEMPLATE_POOL: Record<string, PoolKey> = {
   'fssai-pickle': 'food',
   'masala-jar': 'food',
-  'cacao-ruled': 'food',
+  'cacao-ruled': 'cacao',
   'bakery-allergen': 'bakery',
   'bakery-script': 'bakery',
   'candle-care': 'candle',
@@ -105,12 +117,30 @@ const TEMPLATE_POOL: Record<string, PoolKey> = {
   'unboxing-video-sticker': 'ship',
   'upi-smart-qr': 'pay',
   'google-review-wifi': 'pay',
+  'wifi-qr-sticker': 'pay',
+  'whatsapp-order-qr': 'pay',
   'thank-you-insert': 'care',
+  'generic-mrp-price': 'retail',
+  'thermal-price-2x1': 'retail',
+  'upc-a-retail': 'retail',
+  'snack-pack-label': 'snack',
+  'honey-jar-label': 'honey',
+  'apparel-hang-tag': 'apparel',
+  'gift-tag': 'care',
 };
+
+/**
+ * A product entry: a plain name draws weight/body from the pool, but an
+ * entry can pin its own weight/body so the three never contradict each
+ * other (a spice jar must not read "Purity 92.5% · 2.4 g" jewellery copy,
+ * a shirt must not read "Net: 250g"). The pool is the unit of coherence:
+ * every product in a pool must fit every body line in that pool.
+ */
+type ProductEntry = string | { name: string; weight?: string; body?: string };
 
 interface Pool {
   brands: readonly string[];
-  products: readonly string[];
+  products: readonly ProductEntry[];
   variants: readonly string[];
   weights: readonly string[];
   mrps: readonly string[];
@@ -131,6 +161,42 @@ const POOLS: Record<PoolKey, Pool> = {
       'Ingredients: Red chillies, mustard oil, rock salt, asafoetida. Store in a cool, dry place.',
     ],
     footer: ['Store in a cool, dry place.', 'Use a dry spoon. Keep away from sunlight.', 'Refrigerate after opening.'],
+  },
+  honey: {
+    brands: ['Wild Hive Co.', 'Forest Honey Co.', 'The Honey Shelf', 'Apiary & Co.'],
+    products: ['Raw Wild Honey', 'Wild Forest Honey', 'Acacia Honey', 'Mustard Honey'],
+    variants: ['100% Pure', 'Unprocessed', 'Single-Origin', 'Cold-Extracted'],
+    weights: ['250g', '500g', '1 kg'],
+    mrps: ['249', '349', '499'],
+    body: [
+      '100% pure, unprocessed honey. No added sugar, no heating above 40°C. Crystallisation is natural — warm the jar gently.',
+      'Ingredients: 100% raw honey. Best before 12 months from packing. Store in a cool, dry place.',
+    ],
+    footer: ['100% pure · No added sugar', 'Crystallisation is natural', 'Store in a cool, dry place'],
+  },
+  snack: {
+    brands: ['Crunch & Co.', 'The Snack Shelf', 'Roasted Daily Co.', 'Homestyle Foods Co.'],
+    products: ['Roasted Snack Mix', 'Masala Peanuts', 'Roasted Chana Mix', 'Spiced Mixture'],
+    variants: ['Roasted, Not Fried', 'Lightly Spiced', 'High Protein', 'No Preservatives'],
+    weights: ['100g', '200g', '400g'],
+    mrps: ['49', '99', '149'],
+    body: [
+      'Ingredients: Peanuts, chana, moong, spices, rock salt, cold-pressed oil. Roasted, not fried.',
+      'Ingredients: Roasted chana, peanuts, curry leaves, green chilli, rock salt. Best within 30 days of packing.',
+    ],
+    footer: ['Roasted, not fried', 'Best within 30 days', 'Store in an airtight jar'],
+  },
+  cacao: {
+    brands: ['Cacao Works Co.', 'The Chocolate Shelf', 'Bean to Bar Co.', 'Single Origin Co.'],
+    products: ['Single-Origin Dark Chocolate', '70% Dark Chocolate Bar', 'Cacao Nibs', 'Drinking Chocolate'],
+    variants: ['Single Origin', 'Bean to Bar', 'Stone-Ground', 'No Refined Sugar'],
+    weights: ['60g', '100g', '250g'],
+    mrps: ['199', '299', '449'],
+    body: [
+      'Ingredients: Cacao beans, cacao butter, jaggery. Single-origin beans, stone-ground in small batches.',
+      'Tasting notes: dark cherry, molasses, warm spice. Store below 22°C, away from sunlight.',
+    ],
+    footer: ['Store below 22°C', 'Bean to bar · Small batch'],
   },
   bakery: {
     brands: ['The Bakehouse Co.', 'Golden Crust Co.', 'Daily Bread Studio', 'Oven Fresh Co.'],
@@ -172,7 +238,13 @@ const POOLS: Record<PoolKey, Pool> = {
   },
   skincare: {
     brands: ['Petal Care Co.', 'The Skin Studio', 'Botanical Lab Co.', 'Pure & Simple Co.'],
-    products: ['Cold-Process Lavender Soap', 'Rosehip Face Serum', 'Neem & Tea Tree Soap', 'Vitamin C Serum', 'Shea Body Butter'],
+    products: [
+      { name: 'Cold-Process Lavender Soap', weight: '100g', body: 'Ingredients: Olive oil, coconut oil, shea butter, lavender essential oil, lye. Patch-test before first use.' },
+      { name: 'Rosehip Face Serum', weight: '30ml', body: 'Ingredients: Rosehip oil, jojoba oil, vitamin E. Use 2–3 drops at night. External use only.' },
+      { name: 'Neem & Tea Tree Soap', weight: '100g', body: 'Ingredients: Olive oil, coconut oil, neem oil, tea tree essential oil, lye. Patch-test before first use.' },
+      { name: 'Vitamin C Serum', weight: '30ml', body: 'Ingredients: Vitamin C, ferulic acid, hyaluronic acid. Use 2–3 drops in the morning. External use only.' },
+      { name: 'Shea Body Butter', weight: '100g', body: 'Ingredients: Shea butter, coconut oil, almond oil. Apply after shower. External use only.' },
+    ],
     variants: ['For All Skin Types', 'Handmade Small Batch', 'Fragrance-Free', 'Sensitive Skin'],
     weights: ['10ml', '30ml', '100g'],
     mrps: ['249', '349', '499'],
@@ -207,11 +279,17 @@ const POOLS: Record<PoolKey, Pool> = {
   },
   retail: {
     brands: ['The Daily Shop', 'Neighbourhood Mart', 'Corner Store Co.', 'Silver & Co.'],
-    products: ['Roasted Almond Butter', 'Stainless Steel Spice Jar Set', 'Silver Studs', 'Linen Shirt', 'Face Serum'],
+    products: [
+      { name: 'Roasted Almond Butter', weight: '250g', body: 'No added sugar. Stone-ground in small batches. Stir before use.' },
+      { name: 'Stainless Steel Spice Jar Set', weight: '1 N', body: 'Set of 6 airtight jars with steel lids. Rust-free, food-grade steel.' },
+      { name: 'Silver Studs', weight: '2.4 g', body: 'Purity 92.5% · Weight 2.4 g · Making charges as applicable.' },
+      { name: 'Linen Shirt', weight: '1 N', body: '100% linen. Machine wash cold, gentle cycle. Do not bleach.' },
+      { name: 'Face Serum', weight: '10ml', body: 'Use 2–3 drops at night. Store away from sunlight. External use only.' },
+    ],
     variants: ['New', 'Bestseller', 'Small Batch', 'Limited Stock'],
     weights: ['250g', '1 N', '2.4 g', '10ml'],
     mrps: ['299', '899', '1299', '1899', '2499'],
-    body: ['Purity 92.5% · Weight 2.4 g · Making charges as applicable.', 'Batch: B-2411 · QC passed.'],
+    body: ['Batch: B-2411 · QC passed.'],
     footer: ['MRP incl. of all taxes', 'Made in India', 'BIS Hallmarked'],
   },
   pay: {
@@ -270,10 +348,13 @@ export function randomSampleForTemplate(
   const rand = mulberry32(seed ?? hashString(template.id));
   const pool = POOLS[TEMPLATE_POOL[template.id] ?? 'retail'];
   const brand = pick(rand, pool.brands);
-  const product = pick(rand, pool.products);
+  const entryRaw = pick(rand, pool.products);
+  const entry: { name: string; weight?: string; body?: string } =
+    typeof entryRaw === 'string' ? { name: entryRaw } : entryRaw;
+  const product = entry.name;
   const variant = pick(rand, pool.variants);
   const size = pick(rand, ['S', 'M', 'L', 'XL']);
-  const weight = pick(rand, pool.weights);
+  const weight = entry.weight ?? pick(rand, pool.weights);
   const mrp = pick(rand, pool.mrps);
   const batch = `B-${pickInt(rand, 1000, 9999)}`;
   const fssai = `21524${String(pickInt(rand, 100000000, 999999999))}`;
@@ -283,7 +364,7 @@ export function randomSampleForTemplate(
     brandName: brand,
     title: product,
     subtitle: variant,
-    bodyText: pool.body.length > 0 ? pick(rand, pool.body) : base.bodyText,
+    bodyText: entry.body ?? (pool.body.length > 0 ? pick(rand, pool.body) : base.bodyText),
     netWeight: weight,
     mrp,
     mfgDate: randomMfgDate(rand),
@@ -307,6 +388,8 @@ export function randomSampleForTemplate(
   // Code value, valid for its type.
   if (base.codeType === 'ean13') {
     data.codeValue = randomEan13(rand);
+  } else if (base.codeType === 'upc-a') {
+    data.codeValue = randomUpcA(rand);
   } else if (base.codeType === 'code128') {
     data.codeValue = randomSku(rand, product);
     if (/batch/i.test(template.id)) data.codeValue = `${batch}-${data.codeValue}`;
@@ -319,6 +402,40 @@ export function randomSampleForTemplate(
     data.whatsappMessage = `Hi! I would like to order ${product}.`;
   } else if (base.codeType === 'qr-url') {
     data.codeValue = `https://sample.shop/${product.toLowerCase().replace(/[^a-z]+/g, '-')}`;
+  } else if (base.codeType === 'qr-wifi') {
+    data.wifiSsid = pick(rand, ['Sample_Guest', 'Shop_WiFi', 'Guest_WiFi']);
+    data.wifiPassword = 'sample1234';
+    data.wifiAuth = 'WPA';
+  }
+
+  // Pay / QR templates: the title + body must match the CODE, not a random
+  // pool draw — a Wi-Fi sticker titled "Scan to Review" with UPI checkout
+  // copy is nonsense. The code type decides the copy.
+  if (TEMPLATE_POOL[template.id] === 'pay') {
+    if (base.codeType === 'qr-wifi') {
+      data.title = 'Scan for Wi-Fi';
+      data.subtitle = 'No password typing';
+      data.bodyText = `Wi-Fi: ${data.wifiSsid ?? 'Sample_Guest'} · Password: ${data.wifiPassword ?? 'sample1234'}\nConnect in one scan — no typing, no typos.`;
+    } else if (base.codeType === 'qr-upi') {
+      data.title = 'Scan to Pay';
+      data.subtitle = 'UPI Accepted';
+      data.bodyText = 'Scan with GPay, PhonePe, or Paytm for instant UPI checkout.';
+    } else if (base.codeType === 'qr-url') {
+      data.title = 'Scan to Review';
+      data.subtitle = 'Your review helps a small business grow';
+      data.bodyText = 'One scan to leave a review — no app, no sign-up.';
+    } else if (base.codeType === 'qr-whatsapp') {
+      data.title = 'Scan to Order';
+      data.subtitle = 'Order on WhatsApp';
+      data.bodyText = 'Scan to chat with us on WhatsApp and place your order.';
+    }
+  }
+
+  // Apparel care picker: keep the template's text symbols (never glyphs).
+  // Honey / snack keep their own body text — the generic food pool is
+  // pickle/spice ingredients, which would be wrong on a honey jar.
+  if (template.id === 'honey-jar-label' || template.id === 'snack-pack-label') {
+    data.bodyText = base.bodyText;
   }
 
   // Shipping labels: random recipient + addresses.
@@ -364,14 +481,15 @@ export function randomSampleForTemplate(
   return data;
 }
 
-/** Hero "Surprise me": a fresh random brand / product / MRP triple. */
+/** Hero "Surprise me": a fresh random brand / product / MRP triple from the
+ * FOOD pool only — the hero preview is a food label, so a candle or shirt
+ * product there would read wrong. */
 export function randomHeroSample(): { brand: string; title: string; mrp: string } {
   const rand = mulberry32((Math.random() * 0xffffffff) >>> 0);
-  const keys = Object.keys(POOLS) as PoolKey[];
-  const pool = POOLS[pick(rand, keys)];
+  const pool = POOLS.food;
   return {
     brand: pick(rand, pool.brands),
-    title: pick(rand, pool.products),
+    title: pick(rand, pool.products.map((p) => (typeof p === 'string' ? p : p.name))),
     mrp: pick(rand, pool.mrps),
   };
 }

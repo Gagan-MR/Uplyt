@@ -14,6 +14,12 @@ export function buildSmartQrPayload(data: LabelData): string {
     const text = encodeURIComponent(data.whatsappMessage || `Hi ${data.brandName}, I want to reorder!`);
     return `https://wa.me/${cleanPhone}?text=${text}`;
   }
+  if (data.codeType === 'qr-wifi') {
+    const ssid = (data.wifiSsid || 'Sample_Guest').replace(/;/g, '');
+    const pass = (data.wifiPassword || '').replace(/;/g, '');
+    const auth = data.wifiAuth === 'nopass' ? 'nopass' : data.wifiAuth === 'WEP' ? 'WEP' : 'WPA';
+    return `WIFI:T:${auth};S:${ssid};P:${pass};;`;
+  }
   return data.codeValue.trim() || 'https://uplyt.pages.dev';
 }
 
@@ -35,15 +41,17 @@ export async function generateQrDataUrl(payload: string, darkColor = '#111215'):
 
 export function generateBarcodeDataUrlWithSize(
   value: string,
-  format: 'CODE128' | 'EAN13' = 'CODE128',
+  format: 'CODE128' | 'EAN13' | 'UPCA' = 'CODE128',
   lineColor = '#111215'
 ): { url: string; width: number; height: number } {
   const empty = { url: '', width: 0, height: 0 };
   try {
     const canvas = document.createElement('canvas');
-    const safeVal = value.trim() || (format === 'EAN13' ? '8901234560012' : 'UPLYT-001');
+    const safeVal =
+      value.trim() || (format === 'EAN13' ? '8901234560013' : format === 'UPCA' ? '890123456781' : 'UPLYT-001');
     JsBarcode(canvas, safeVal, {
-      format,
+      // JsBarcode calls it 'UPC' (UPC-A); our public name is 'UPCA'.
+      format: (format === 'UPCA' ? 'UPC' : format) as 'CODE128' | 'EAN13' | 'UPC',
       lineColor,
       width: 2,
       height: 56,
@@ -81,7 +89,7 @@ export function generateBarcodeDataUrlWithSize(
 
 export function generateBarcodeDataUrl(
   value: string,
-  format: 'CODE128' | 'EAN13' = 'CODE128',
+  format: 'CODE128' | 'EAN13' | 'UPCA' = 'CODE128',
   lineColor = '#111215'
 ): string {
   return generateBarcodeDataUrlWithSize(value, format, lineColor).url;

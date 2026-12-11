@@ -104,7 +104,7 @@ const HEADER_ALIASES: Record<string, keyof LabelData> = {
   statlabel: 'statLabel',
 };
 
-const CODE_TYPES: LabelData['codeType'][] = ['none', 'code128', 'ean13', 'qr-url', 'qr-upi', 'qr-whatsapp'];
+const CODE_TYPES: LabelData['codeType'][] = ['none', 'code128', 'ean13', 'upc-a', 'qr-url', 'qr-upi', 'qr-whatsapp', 'qr-wifi'];
 
 function normaliseHeader(h: string): string {
   return h.trim().toLowerCase().replace(/[\s_-]+/g, '');
@@ -178,6 +178,6 @@ export function applySerialization(rows: LabelData[], enabled: boolean, prefix: 
 }
 
 export const SAMPLE_CSV = `title,subtitle,brandName,codeValue,mrp,netWeight,mfgDate,shelfLifeMonths,fssaiNumber,dietaryMark,codeType
-Homestyle Pickle,100% Preservative Free,HOMESTYLE FOODS CO.,8901234560012,299,250g,2026-12-11,6,21524088001234,veg,ean13
-Roasted Almond Butter,No added sugar,PANTRY NO. 5,8901234560029,299,250g,2026-12-11,6,21524088001234,veg,ean13
+Homestyle Pickle,100% Preservative Free,HOMESTYLE FOODS CO.,8901234560013,299,250g,2026-12-11,6,21524088001234,veg,ean13
+Roasted Almond Butter,No added sugar,PANTRY NO. 5,8901234560020,299,250g,2026-12-11,6,21524088001234,veg,ean13
 Sourdough Country Loaf,Baked fresh today,THE BAKEHOUSE CO.,,180,500g,2026-12-11,1,21524088001234,veg,none`;

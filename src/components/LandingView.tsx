@@ -52,11 +52,15 @@ const JOB_GROUPS: {
       'fba-fnsku',
       'warehouse-batch-sku',
       'retail-ean13-pos',
+      'upc-a-retail',
+      'generic-mrp-price',
+      'thermal-price-2x1',
       'mrp-batch-65up',
       'boutique-price-65up',
       'jewellery-price-65up',
       'stamp-price',
       'apparel-care-tag',
+      'apparel-hang-tag',
     ],
   },
   {
@@ -69,6 +73,8 @@ const JOB_GROUPS: {
       'bakery-allergen',
       'bakery-script',
       'cacao-ruled',
+      'snack-pack-label',
+      'honey-jar-label',
       'botanical-soap',
       'serum-bottle',
       'masala-jar',
@@ -76,6 +82,7 @@ const JOB_GROUPS: {
       'candle-centred',
       'coffee-origin',
       'round-jar-lid-60mm',
+      'gift-tag',
     ],
   },
   {
@@ -83,7 +90,7 @@ const JOB_GROUPS: {
     title: 'Pay & Review',
     blurb: 'One scan to pay, reorder or review — no app, no sign-up.',
     chipColor: '#B45309',
-    templateIds: ['upi-smart-qr', 'google-review-wifi', 'thank-you-insert'],
+    templateIds: ['upi-smart-qr', 'google-review-wifi', 'wifi-qr-sticker', 'whatsapp-order-qr', 'thank-you-insert'],
   },
 ];
 
@@ -120,13 +127,12 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
 
   const matches = (t: StarterTemplate | undefined): t is StarterTemplate => {
     if (!t) return false;
-    const q = searchQuery.trim().toLowerCase();
+    // Hyphen/space-insensitive: "wifi" must match "Wi-Fi", "wi fi" too.
+    const norm = (s: string) => s.toLowerCase().replace(/[\s-]+/g, '');
+    const q = norm(searchQuery.trim());
     return (
       !q ||
-      t.title.toLowerCase().includes(q) ||
-      t.description.toLowerCase().includes(q) ||
-      t.sheetId.toLowerCase().includes(q) ||
-      t.category.toLowerCase().includes(q)
+      [t.title, t.description, t.sheetId, t.category].some((f) => norm(f).includes(q))
     );
   };
 
