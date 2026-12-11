@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Caveat:wght@500;600&family=Noto+Sans+Devanagari:wght@400;500;600&family=Noto+Sans+Gujarati:wght@400;500;600&family=Noto+Sans+Tamil:wght@400;500;600&family=Noto+Sans+Bengali:wght@400;500;600&family=Noto+Sans+Kannada:wght@400;500;600&display=swap');
 
 :root {
   /* 1. Surface & Canvas Tokens */
@@ -35,6 +35,20 @@
 
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
+  /* Display serif (Fraunces, OFL) for centred-serif / ruled-grid / stamp
+     labels; handwriting script (Caveat, OFL) for script-rules titles.
+     Both capped at SemiBold 600 — the system rule stands. Georgia /
+     cursive fallbacks keep labels clean if Google Fonts is unreachable. */
+  --font-serif: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --font-script: 'Caveat', 'Brush Script MT', 'Segoe Script', cursive;
+  /* Indian-language fonts (Noto Sans, OFL) for on-screen preview when a
+     non-English label language is set. System fallbacks keep the preview
+     readable if Google Fonts is unreachable. */
+  --font-deva: 'Noto Sans Devanagari', 'Mangal', 'Noto Sans', sans-serif;
+  --font-guj: 'Noto Sans Gujarati', 'Noto Sans', sans-serif;
+  --font-tam: 'Noto Sans Tamil', 'Noto Sans', sans-serif;
+  --font-ben: 'Noto Sans Bengali', 'Noto Sans', sans-serif;
+  --font-kan: 'Noto Sans Kannada', 'Noto Sans', sans-serif;
 
   /* 5. Borders, Specular Highlights & Tactile Shadows */
   --border-hairline: rgba(17, 18, 21, 0.08);

@@ -3,6 +3,25 @@ import JsBarcode from 'jsbarcode';
 import { LabelData } from './sheetPresets';
 
 export function buildSmartQrPayload(data: LabelData): string {
+  // Structured QR editor (qrAction) takes precedence over the legacy
+  // codeType fields; the legacy paths below stay for old templates.
+  if (data.qrAction === 'whatsapp') {
+    const cc = (data.whatsappCountryCode || '+91').replace(/\D/g, '') || '91';
+    const num = (data.whatsappNumber || data.codeValue || '').replace(/\D/g, '') || '9876543210';
+    const text = encodeURIComponent(data.whatsappMessage || 'Hi! I would like to reorder.');
+    return `https://wa.me/${cc}${num}?text=${text}`;
+  }
+  if (data.qrAction === 'upi') {
+    const vpa = encodeURIComponent(data.codeValue.trim() || 'merchant@upi');
+    const pn = encodeURIComponent(data.upiPayeeName.trim() || data.brandName || 'Store');
+    const am = data.upiAmount ? `&am=${encodeURIComponent(data.upiAmount.trim())}` : '';
+    const tn = data.footerNote ? `&tn=${encodeURIComponent(data.footerNote.trim())}` : '';
+    return `upi://pay?pa=${vpa}&pn=${pn}${am}&cu=INR${tn}`;
+  }
+  if (data.qrAction === 'instagram') {
+    const handle = (data.instagramHandle || data.codeValue || 'uplyt').replace(/^@/, '').trim();
+    return `https://instagram.com/${handle}`;
+  }
   if (data.codeType === 'qr-upi') {
     const vpa = encodeURIComponent(data.codeValue.trim() || 'merchant@upi');
     const pn = encodeURIComponent(data.upiPayeeName.trim() || data.brandName || 'Store');

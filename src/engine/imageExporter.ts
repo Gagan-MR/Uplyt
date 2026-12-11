@@ -1,7 +1,9 @@
+import JSZip from 'jszip';
 import {
   LabelData,
   SheetPreset,
   computeBestBefore,
+  effectiveCodeValue,
   formatDisplayDate,
 } from './sheetPresets';
 import {
@@ -9,6 +11,7 @@ import {
   generateBarcodeDataUrl,
   generateQrDataUrl,
 } from './barcodeVector';
+import { paletteColor } from './labelExtras';
 
 export const DPI = 300;
 const MM_PER_INCH = 25.4;
@@ -38,9 +41,11 @@ function downloadBlob(blob: Blob, filename: string): void {
 }
 
 async function codeImageFor(data: LabelData): Promise<string> {
-  const ink = data.monochromeThermal ? '#000000' : data.textColor || '#111215';
-  if (data.codeType === 'code128') return generateBarcodeDataUrl(data.codeValue, 'CODE128', ink);
-  if (data.codeType === 'ean13') return generateBarcodeDataUrl(data.codeValue, 'EAN13', ink);
+  const ink = data.monochromeThermal || data.inkSaver ? '#000000' : data.textColor || '#111215';
+  const value = effectiveCodeValue(data);
+  if (data.codeType === 'code128') return generateBarcodeDataUrl(value, 'CODE128', ink);
+  if (data.codeType === 'ean13') return generateBarcodeDataUrl(value, 'EAN13', ink);
+  if (data.codeType === 'upc-a') return generateBarcodeDataUrl(value, 'UPCA', ink);
   if (data.codeType.startsWith('qr-')) {
     return generateQrDataUrl(buildSmartQrPayload(data), ink);
   }
@@ -88,7 +93,7 @@ function slug(s: string): string {
  * Canvas is sized label mm × 300/25.4 px; nothing is painted behind the label,
  * so the PNG stays transparent (Cricut / Silhouette friendly).
  */
-export async function exportLabelPng(preset: SheetPreset, data: LabelData): Promise<void> {
+export async function renderLabelPngBlob(preset: SheetPreset, data: LabelData): Promise<Blob> {
   const w = mmToPx(preset.labelWidthMm);
   const h = mmToPx(preset.labelHeightMm);
   const canvas = document.createElement('canvas');
@@ -96,24 +101,40 @@ export async function exportLabelPng(preset: SheetPreset, data: LabelData): Prom
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas is not available in this browser.');
-  const ink = data.monochromeThermal ? '#000000' : data.textColor || '#111215';
-  const accent = data.monochromeThermal ? '#000000' : data.accentColor || '#FF4D00';
+  const inkSaver = data.monochromeThermal || data.inkSaver;
+  const ink = inkSaver ? '#000000' : data.textColor || '#111215';
+  const accent = inkSaver
+    ? '#000000'
+    : paletteColor(data.palette, data.paletteColor) || data.accentColor || '#FF4D00';
   const pad = Math.round(w * 0.06);
   const bestBefore = computeBestBefore(data.mfgDate, data.shelfLifeMonths);
   const mfgFormatted = formatDisplayDate(data.mfgDate);
+
+  // Uploaded logo (top-left, aspect-fit) or studio emblem.
+  if (data.logoDataUrl) {
+    try {
+      const img = await loadImage(data.logoDataUrl);
+      const maxW = Math.round(w * 0.4);
+      const maxH = Math.round(h * 0.14);
+      const s = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight);
+      ctx.drawImage(img, pad, pad, img.naturalWidth * s, img.naturalHeight * s);
+    } catch {
+      /* logo unreadable — skip it, never fail the export */
+    }
+  }
 
   // Brand
   ctx.fillStyle = accent;
   ctx.font = `600 ${Math.round(h * 0.055)}px 'JetBrains Mono', monospace`;
   ctx.textBaseline = 'top';
-  ctx.fillText((data.brandName || '').toUpperCase(), pad, pad, w - pad * 2);
+  ctx.fillText((data.brandName || '').toUpperCase(), pad, pad + (data.logoDataUrl ? Math.round(h * 0.14) : 0), w - pad * 2);
 
   // FSSAI mark (top-right, solid black in monochrome mode)
   if (data.dietaryMark !== 'none') {
     const s = Math.round(h * 0.11);
     const bx = w - pad - s;
     const by = pad;
-    const colour = data.monochromeThermal ? '#000000' : data.dietaryMark === 'veg' ? '#15803D' : '#9A3412';
+    const colour = inkSaver ? '#000000' : data.dietaryMark === 'veg' ? '#15803D' : '#9A3412';
     ctx.strokeStyle = colour;
     ctx.lineWidth = Math.max(2, s * 0.08);
     ctx.strokeRect(bx, by, s, s);
@@ -196,7 +217,39 @@ export async function exportLabelPng(preset: SheetPreset, data: LabelData): Prom
 
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
   if (!blob) throw new Error('PNG export failed.');
+  return blob;
+}
+
+export async function exportLabelPng(preset: SheetPreset, data: LabelData): Promise<void> {
+  const blob = await renderLabelPngBlob(preset, data);
   downloadBlob(blob, `Uplyt-${slug(data.title)}-${preset.code}-300dpi.png`);
+}
+
+/**
+ * ZIP export: every label on the sheet as a 300 DPI PNG in one .zip
+ * (jszip, MIT). This is what makes the stats-strip "Batch ZIP" claim true.
+ */
+export async function exportLabelsToZip(
+  preset: SheetPreset,
+  items: LabelData[],
+  baseName: string
+): Promise<number> {
+  const zip = new JSZip();
+  let n = 0;
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    try {
+      const blob = await renderLabelPngBlob(preset, item);
+      const name = `${String(i + 1).padStart(3, '0')}-${slug(item.title || item.serialNumber || 'label')}.png`;
+      zip.file(name, blob);
+      n++;
+    } catch {
+      /* skip a single failed label, never fail the whole ZIP */
+    }
+  }
+  const out = await zip.generateAsync({ type: 'blob' });
+  downloadBlob(out, `Uplyt-${slug(baseName)}-${preset.code}-labels.zip`);
+  return n;
 }
 
 /**

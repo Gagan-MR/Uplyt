@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, Dices, Printer, Search, Sparkles } from 'lucide-react';
+import { ArrowRight, Crop, Dices, Printer, Search, Sparkles } from 'lucide-react';
 import { LabelData, SHEET_PRESETS, STARTER_TEMPLATES, StarterTemplate } from '../engine/sheetPresets';
-import { randomHeroSample, randomSampleForTemplate } from '../engine/randomSamples';
+import { randomHeroSample, randomSampleChips, randomSampleForTemplate } from '../engine/randomSamples';
 import { LabelPreview } from './LabelPreview';
 import { Logo } from './Logo';
 import { Rulers } from './Rulers';
@@ -13,6 +13,7 @@ interface LandingViewProps {
     customData?: Partial<LabelData>,
     autoPrint?: boolean
   ) => void;
+  onOpenCropper?: () => void;
 }
 
 /** Templates grouped by the job the maker is doing — not by marketing category.
@@ -40,6 +41,20 @@ const JOB_GROUPS: {
       'fragile-seal',
       'fragile-icon',
       'unboxing-video-sticker',
+      'awb-air-waybill',
+      'this-side-up-handling',
+      'perishable-cold-chain',
+      'heavy-overweight',
+      'cod-cash-on-delivery',
+      'customs-international',
+      'hazmat-transport-text',
+      'warehouse-bin-rack',
+      'delivery-last-mile',
+      'courier-pouch-seal',
+      'proof-of-delivery',
+      'address-mailing',
+      'return-address-label',
+      'tracking-qr',
     ],
   },
   {
@@ -61,6 +76,48 @@ const JOB_GROUPS: {
       'stamp-price',
       'apparel-care-tag',
       'apparel-hang-tag',
+      'ean8-small-pack',
+      'flipkart-fsn-sku',
+      'shopify-d2c-product',
+      'private-label-product',
+      'bundle-multipack',
+      'clearance-markdown',
+      'sale-discount-sticker',
+      'shelf-edge-talker',
+      'inventory-stocktake',
+      'return-exchange-rma',
+      'warranty-serial',
+      'electronics-product',
+      'toy-product',
+      'stationery-product',
+      'footwear-box',
+      'home-appliance',
+      'mobile-accessory',
+      'book-isbn',
+      'pet-food-treats',
+      'plant-nursery-tag',
+      'weighted-variable-price',
+      'apparel-size-label',
+      'brand-woven-label',
+      'fabric-composition-label',
+      'made-in-origin-label',
+      'kids-baby-clothing-label',
+      'footwear-size-label',
+      'socks-hosiery-label',
+      'underwear-lingerie-label',
+      'sportswear-activewear-label',
+      'uniform-workwear-label',
+      'handloom-handicraft-label',
+      'linen-bedding-label',
+      'gold-jewellery-tag',
+      'diamond-gemstone-tag',
+      'imitation-jewellery-tag',
+      'watch-tag',
+      'pearl-bead-tag',
+      'hallmark-huid-tag',
+      'jewellery-box-label',
+      'loose-stone-cert-label',
+      'bridal-set-tag',
     ],
   },
   {
@@ -83,6 +140,79 @@ const JOB_GROUPS: {
       'coffee-origin',
       'round-jar-lid-60mm',
       'gift-tag',
+      'biscuits-cookies',
+      'cakes-pastries',
+      'dairy-milk-curd',
+      'cheese-label',
+      'ice-cream-label',
+      'ready-to-eat-meals',
+      'whole-spices',
+      'cooking-oil-ghee',
+      'jam-preserves',
+      'sauces-ketchup',
+      'instant-noodles-pasta',
+      'rice-pulses-grains',
+      'flour-atta-maida',
+      'tea-label',
+      'soft-drinks-juice',
+      'bottled-water',
+      'energy-drinks',
+      'beer-wine-spirits',
+      'baby-food',
+      'frozen-food',
+      'meat-poultry-seafood',
+      'eggs-label',
+      'fresh-fruit-veg',
+      'dry-fruits-nuts',
+      'sweets-mithai',
+      'organic-food',
+      'vegan-food',
+      'gluten-free-food',
+      'takeaway-food',
+      'restaurant-table',
+      'food-combo-hamper',
+      'rx-medicine',
+      'otc-medicine',
+      'ayurvedic-medicine',
+      'homeopathic-medicine',
+      'dietary-supplement',
+      'vitamin-mineral-tablets',
+      'protein-powder',
+      'skincare-cream',
+      'face-wash-cleanser',
+      'shampoo-hair-oil',
+      'lipstick-makeup',
+      'perfume-fragrance',
+      'soap-cosmetic',
+      'sunscreen',
+      'baby-care',
+      'first-aid-bandage',
+      'medical-device-label',
+      'pharmacy-dispensing-label',
+      'lab-specimen-label',
+      'sanitiser-disinfectant',
+      'essential-oil',
+      'dental-care',
+      'herbal-ayush',
+      'veterinary-medicine',
+      'wax-melt',
+      'incense-agarbatti',
+      'home-fragrance',
+      'cleaning-detergent',
+      'dishwash-laundry',
+      'pooja-items',
+      'potted-plant-care-tag',
+      'paint-diy',
+      'craft-supply',
+      'gift-hamper-box',
+      'wedding-favour-tag',
+      'party-favour-tag',
+      'handmade-thank-you',
+      'pantry-jar',
+      'spice-jar-home',
+      'water-bottle-name',
+      'keychain-sticker',
+      'handmade-jewellery-tag',
     ],
   },
   {
@@ -90,18 +220,129 @@ const JOB_GROUPS: {
     title: 'Pay & Review',
     blurb: 'One scan to pay, reorder or review — no app, no sign-up.',
     chipColor: '#B45309',
-    templateIds: ['upi-smart-qr', 'google-review-wifi', 'wifi-qr-sticker', 'whatsapp-order-qr', 'thank-you-insert'],
+    templateIds: ['upi-smart-qr', 'google-review-wifi', 'wifi-qr-sticker', 'whatsapp-order-qr', 'thank-you-insert',
+      'website-url-qr',
+      'vcard-contact-qr',
+      'menu-qr',
+      'ticket-qr',
+      'loyalty-membership-qr',
+      'feedback-survey-qr',
+      'social-qr',
+      'video-qr',
+      'booking-appointment-qr',
+      'check-in-qr',
+      'authenticity-verify-qr',
+      'gs1-digital-link-qr',
+      'warranty-register-qr',
+      'manual-howto-qr',
+      'donation-tip-qr',
+      'email-sms-qr',
+    ],
+  },
+  {
+    id: 'farm',
+    title: 'Farm & Lab',
+    blurb: 'Seeds, fertiliser and farm-gate labels — germination, nutrients and harvest, done right.',
+    chipColor: '#65A30D',
+    templateIds: [
+      'seed-packet',
+      'fertiliser-npk',
+      'pesticide-insecticide',
+      'herbicide-fungicide',
+      'biostimulant-biofertiliser',
+      'animal-feed',
+      'poultry-feed',
+      'nursery-sapling-tag',
+      'fresh-produce-crate',
+      'grain-sack-mandi',
+      'compost-manure',
+      'vermicompost',
+      'agri-equipment',
+      'aquaculture-feed',
+      'farmers-market',
+    ],
+  },
+  {
+    id: 'safety',
+    title: 'Work & Safety',
+    blurb: 'Hazard, asset and calibration labels — warnings, ratings and due dates.',
+    chipColor: '#B91C1C',
+    templateIds: [
+      'ghs-hazard-label',
+      'chemical-drum-label',
+      'asset-tag',
+      'calibration-label',
+      'ppe-safety-label',
+      'voltage-warning-label',
+      'fire-extinguisher-label',
+      'equipment-rating-plate',
+      'cable-wire-label',
+      'pipe-valve-marking',
+      'lab-reagent-label',
+      'battery-label',
+      'lubricant-oil-label',
+      'industrial-paint-label',
+      'construction-material-label',
+      'qc-pass-fail-label',
+      'maintenance-service-label',
+      'lockout-tagout-label',
+      'biohazard-label',
+      'bulk-ingredient-label',
+    ],
+  },
+  {
+    id: 'events',
+    title: 'Office & Events',
+    blurb: 'Badges, tickets, files and place cards — names, dates and seats.',
+    chipColor: '#7E2A5C',
+    templateIds: [
+      'address-label',
+      'return-address-envelope',
+      'file-folder-label',
+      'conference-name-badge',
+      'visitor-id-pass',
+      'event-ticket-pass',
+      'raffle-ticket',
+      'loyalty-stamp-card',
+      'library-spine-label',
+      'classroom-label',
+      'student-notebook-label',
+      'storage-box-label',
+      'table-place-card',
+      'wedding-envelope-seal',
+      'birthday-party-label',
+      'festive-gift-label',
+      'qr-menu-table-tent',
+      'parking-permit-label',
+      'lost-and-found-label',
+      'donation-charity-label',
+    ],
   },
 ];
 
 
-export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
+export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCropper }) => {
   const [brand, setBrand] = useState('');
   const [product, setProduct] = useState('');
   const [mrp, setMrp] = useState('');
-  const [quickTemplateId] = useState('fssai-pickle');
+  const [quickTemplateId, setQuickTemplateId] = useState('fssai-pickle');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeJob, setActiveJob] = useState<string>('All');
+  // 1-tap sample chips — random per load, seeded from the random-samples
+  // engine. Never fixed names.
+  const sampleChips = useMemo(() => randomSampleChips(4), []);
+  // Quick-pick template tabs — top templates; tapping one opens the Studio.
+  const quickTabs = useMemo(
+    () => [
+      { label: 'QR Care Card', id: 'candle-care' },
+      { label: '4×6 Thermal', id: 'thermal-packing-slip' },
+      { label: '65-Up MRP', id: 'mrp-batch-65up' },
+      { label: 'Speed Post', id: 'speed-post-4up' },
+      { label: 'FSSAI', id: 'fssai-pickle' },
+      { label: 'Avery 5371', id: STARTER_TEMPLATES.find((t) => t.sheetId === 'avery-5371')?.id || 'apparel-care-tag' },
+    ],
+    []
+  );
 
   const quickTpl = STARTER_TEMPLATES.find((t) => t.id === quickTemplateId) || STARTER_TEMPLATES[0];
   const quickSheet = SHEET_PRESETS.find((s) => s.id === quickTpl.sheetId) || SHEET_PRESETS[0];
@@ -177,6 +418,16 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
           <a href="#templates" className="header-nav-link" style={{ textDecoration: 'none', color: 'var(--ink-secondary)', fontSize: 14, fontWeight: 500, padding: '8px 12px' }}>
             Templates
           </a>
+          {onOpenCropper && (
+            <button
+              className="btn-tactile"
+              style={{ padding: '8px 14px', fontSize: 13 }}
+              onClick={onOpenCropper}
+              title="Crop marketplace shipping PDFs to 4×6 thermal or 4-up A4 — 100% local"
+            >
+              <Crop size={15} /> Label Cropper
+            </button>
+          )}
           <button className="btn-vermilion" onClick={() => onOpenStudio()}>
             Open Studio <ArrowRight size={16} />
           </button>
@@ -188,7 +439,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
         <section
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))',
             gap: 36,
             alignItems: 'center',
             paddingTop: 12,
@@ -231,16 +482,54 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
               labels — rendered 100% locally in your browser at exact millimetre scale.
             </p>
 
+            {/* Quick-pick template tabs — tap one to open it in the Studio */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 20 }} role="group" aria-label="Quick-pick templates">
+              {quickTabs.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className="btn-tactile"
+                  style={{ padding: '8px 14px', fontSize: 13, minHeight: 44, background: quickTemplateId === t.id ? 'var(--bg-surface-recessed)' : undefined }}
+                  onClick={() => {
+                    setQuickTemplateId(t.id);
+                    const tpl = STARTER_TEMPLATES.find((x) => x.id === t.id);
+                    if (tpl) onOpenStudio(tpl);
+                  }}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
             {/* Instant generator — 3 fields, one button */}
             <div className="tactile-card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div style={{ fontWeight: 600, fontSize: 15 }}>Make a label right now</div>
+              {/* 1-tap sample chips — random per load, never fixed names */}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                <span style={{ fontSize: 12, color: 'var(--ink-secondary)', alignSelf: 'center' }}>1-tap sample:</span>
+                {sampleChips.map((c, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    className="btn-tactile"
+                    style={{ padding: '6px 12px', fontSize: 12, minHeight: 36 }}
+                    onClick={() => {
+                      setBrand(c.brand);
+                      setProduct(c.title);
+                      setMrp(c.mrp);
+                    }}
+                  >
+                    {c.title} · ₹{c.mrp}
+                  </button>
+                ))}
+              </div>
               <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
                 Brand / Store Name
-                <input className="input-recessed-box" style={{ marginTop: 6 }} value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="e.g. Homestyle Foods Co." />
+                <input className="input-recessed-box" style={{ marginTop: 6 }} value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="e.g. Your Brand Co." />
               </label>
               <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
                 Product
-                <input className="input-recessed-box" style={{ marginTop: 6 }} value={product} onChange={(e) => setProduct(e.target.value)} placeholder="e.g. Homestyle Pickle" />
+                <input className="input-recessed-box" style={{ marginTop: 6 }} value={product} onChange={(e) => setProduct(e.target.value)} placeholder="e.g. Mixed Pickle" />
               </label>
               <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
                 MRP (Rs.) — optional
@@ -281,6 +570,33 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
         </section>
 
         <hr className="dotted-divider" />
+
+        {/* Stats strip — every number is the true count for this build.
+            Headings are Fraunces (display serif), not stretched mono. */}
+        <section aria-label="Uplyt at a glance" style={{ marginBottom: 56 }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))',
+              gap: 16,
+            }}
+          >
+            {[
+              { n: `${STARTER_TEMPLATES.length} Templates`, sub: 'Food, retail, shipping, pharma, jewellery, farm, safety, office & digital' },
+              { n: `${SHEET_PRESETS.length} Formats`, sub: 'Avery, Oddy ST-4/24/40/65, 4×6" & Custom Sheets' },
+              { n: 'EAN · UPC · 128', sub: 'Vector retail & FNSKU barcodes, Smart QR & FSSAI marks' },
+              { n: 'PDF · PNG · SVG', sub: '1-Click Browser Print, 300 DPI Cricut PNG & Batch ZIP' },
+              { n: '0.5 mm', sub: 'Saved printer calibration profiles + multi-page CSV merge' },
+            ].map((s) => (
+              <div key={s.n} className="tactile-card" style={{ padding: '18px 20px' }}>
+                <div style={{ fontFamily: 'var(--font-serif)', fontWeight: 600, fontSize: 22, letterSpacing: '-0.01em', lineHeight: 1.15 }}>
+                  {s.n}
+                </div>
+                <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)', lineHeight: 1.5, marginTop: 6 }}>{s.sub}</div>
+              </div>
+            ))}
+          </div>
+        </section>
 
         {/* How printing works — 3 steps, nothing else */}
         <section style={{ marginBottom: 56 }}>
@@ -340,7 +656,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
                 {STARTER_TEMPLATES.length} ready labels. Each one opens pre-filled — change only what you need.
               </p>
             </div>
-            <div className="input-recessed" style={{ minWidth: 280 }}>
+            <div className="input-recessed" style={{ minWidth: 'min(280px, 100%)' }}>
               <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search FSSAI, Oddy, FNSKU..." />
               <div className="input-icon-well">
                 <Search size={15} />
@@ -375,7 +691,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
                   </h3>
                   <p style={{ fontSize: 13, color: 'var(--ink-secondary)', margin: 0 }}>{group.blurb}</p>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 28 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(320px, 100%), 1fr))', gap: 28 }}>
                   {templates.map((tpl) => {
                     const sheet = SHEET_PRESETS.find((s) => s.id === tpl.sheetId);
                     const perSheet = sheet ? sheet.cols * sheet.rows : null;

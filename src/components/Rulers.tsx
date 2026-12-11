@@ -29,6 +29,8 @@ interface RulersProps {
   heightMm: number;
   /** e.g. 'LABEL 99.1 × 42.3 MM' — shown as a pill on the bottom ruler. */
   label: string;
+  /** Display units for the tick numbers (mm default). */
+  units?: 'mm' | 'in';
 }
 
 const RULER_W = 24; // left ruler width, px
@@ -57,9 +59,10 @@ function useTicks(totalMm: number) {
   }, [totalMm]);
 }
 
-export const Rulers: React.FC<RulersProps> = ({ widthMm, heightMm, label }) => {
+export const Rulers: React.FC<RulersProps> = ({ widthMm, heightMm, label, units = 'mm' }) => {
   const bottom = useTicks(widthMm);
   const left = useTicks(heightMm);
+  const tickLabel = (mm: number): string => (units === 'in' ? `${(mm / 25.4).toFixed(1)}` : `${mm}`);
 
   return (
     <>
@@ -99,7 +102,7 @@ export const Rulers: React.FC<RulersProps> = ({ widthMm, heightMm, label }) => {
         </span>
         {left.ticks.map((t) => (
           <span
-            key={t.mm}
+            key={tickLabel(t.mm)}
             style={{
               position: 'absolute',
               right: 0,
@@ -114,7 +117,7 @@ export const Rulers: React.FC<RulersProps> = ({ widthMm, heightMm, label }) => {
           .filter((t) => t.major && t.pct > 12 && t.pct < 96)
           .map((t) => (
             <span
-              key={`n-${t.mm}`}
+              key={`n-${tickLabel(t.mm)}`}
               style={{
                 position: 'absolute',
                 left: 3,
@@ -127,7 +130,7 @@ export const Rulers: React.FC<RulersProps> = ({ widthMm, heightMm, label }) => {
                 color: 'var(--ink-muted)',
               }}
             >
-              {t.mm}
+              {tickLabel(t.mm)}
             </span>
           ))}
       </div>
@@ -164,11 +167,11 @@ export const Rulers: React.FC<RulersProps> = ({ widthMm, heightMm, label }) => {
             whiteSpace: 'nowrap',
           }}
         >
-          RULER · MM
+          RULER · {units === 'in' ? 'IN' : 'MM'}
         </span>
         {bottom.ticks.map((t) => (
           <span
-            key={t.mm}
+            key={tickLabel(t.mm)}
             style={{
               position: 'absolute',
               left: `${t.pct}%`,
@@ -183,7 +186,7 @@ export const Rulers: React.FC<RulersProps> = ({ widthMm, heightMm, label }) => {
           .filter((t) => t.major && t.pct > 6 && t.pct < 96)
           .map((t) => (
             <span
-              key={`n-${t.mm}`}
+              key={`n-${tickLabel(t.mm)}`}
               style={{
                 position: 'absolute',
                 left: `${t.pct}%`,
@@ -195,7 +198,7 @@ export const Rulers: React.FC<RulersProps> = ({ widthMm, heightMm, label }) => {
                 color: 'var(--ink-muted)',
               }}
             >
-              {t.mm}
+              {tickLabel(t.mm)}
             </span>
           ))}
         <span

@@ -454,6 +454,52 @@ textarea:focus-visible,
   }
 }
 
+/* --- Responsive pass (233 build): 320 / 360 / 390 / 768 / 820 / 1024 / 1280 --- */
+/* Studio grid stacks at tablet widths; the inspector + preview go vertical
+   on phones, side-by-side on tablets/desktop. */
+@media (max-width: 1024px) {
+  .studio-grid {
+    grid-template-columns: 1fr !important;
+    padding: 16px !important;
+    gap: 16px !important;
+  }
+  .stepped-bar {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+/* Low-res phones: rulers hide gracefully (never overlap content), the
+   sheet preview and export bar stay inside the viewport. */
+@media (max-width: 390px) {
+  .live-rulers {
+    display: none !important;
+  }
+  .tactile-shell {
+    padding-left: 0 !important;
+  }
+  .tactile-shell > header,
+  .tactile-shell main {
+    padding-left: 16px !important;
+    padding-right: 16px !important;
+  }
+  .stepped-bar {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .export-bar .export-summary {
+    display: none;
+  }
+}
+/* No hover-only actions: every interactive element is reachable by tap;
+   touch targets are >= 44px via the button rules above. */
+@media (hover: none) {
+  .btn-tactile,
+  .btn-vermilion,
+  .dock-pill-btn,
+  .preset-option,
+  .segmented-option,
+  .progress-step {
+    min-height: 44px;
+  }
+}
 /* Small screens: the header badge + Templates link don't fit at 390px — the
    logo + Open Studio button are the priority. */
 @media (max-width: 560px) {

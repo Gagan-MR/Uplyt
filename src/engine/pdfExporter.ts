@@ -4,6 +4,8 @@ import {
   SheetPreset,
   careSymbolsText,
   computeBestBefore,
+  effectiveCodeValue,
+  effectiveCornerRadiusMm,
   formatDisplayDate,
 } from './sheetPresets';
 import {
@@ -11,6 +13,13 @@ import {
   generateBarcodeDataUrlWithSize,
   generateQrDataUrl,
 } from './barcodeVector';
+import {
+  SAFETY_ICONS,
+  SAFETY_ICON_MIN_HEIGHT_MM,
+  languageDef,
+  paletteColor,
+} from './labelExtras';
+import type { LabelLanguage } from './labelExtras';
 
 export interface CalibrationOffset {
   xMm: number;
@@ -25,6 +34,11 @@ export interface PdfExportOptions {
   /** Bleed around each label in mm (default 0). Crop marks are drawn when > 0 or cropMarks is set. */
   bleedMm?: number;
   cropMarks?: boolean;
+  /** Exact label count: the sheet + PDF contain exactly this many labels
+   * (last page partial, remaining slots empty — never duplicates). */
+  exactQty?: number;
+  /** Print/export only the first row of labels (test-row print). */
+  rowOnly?: boolean;
 }
 
 interface CodeImage {
@@ -34,15 +48,190 @@ interface CodeImage {
   height: number;
 }
 
+// ---------------------------------------------------------------- Indic fonts
+// jsPDF's built-ins (Helvetica/Times/Courier) CANNOT render Devanagari,
+// Tamil, Bengali, Gujarati or Kannada — they come out as boxes. The OFL
+// Noto Sans TTFs are stored in public/fonts/ as base64 text (.ttf.b64)
+// and embedded at export time, lazy, only the font(s) the label's language
+// needs — never in the main bundle. Base64 text (not raw .ttf) because the
+// repo is pushed through a UTF-8-only connector: binary files cannot go
+// through it, and a CDN fetch would break offline export. Same-origin fetch
+// keeps the local-first promise. Honest limit: jsPDF renders the font's
+// glyphs but has no shaping engine, so Indic conjuncts/matras may not join
+// as perfectly as in the browser.
+const fontBase64Cache = new Map<string, string>();
+
+async function fetchFontBase64(file: string): Promise<string | null> {
+  const hit = fontBase64Cache.get(file);
+  if (hit) return hit;
+  try {
+    const res = await fetch(`/fonts/${file}.b64`);
+    if (!res.ok) return null;
+    const b64 = (await res.text()).trim();
+    if (!b64) return null;
+    fontBase64Cache.set(file, b64);
+    return b64;
+  } catch {
+    return null;
+  }
+}
+
+/** Register the Noto font for a language on this doc; returns the jsPDF
+ * font name ('' when English or the font could not be loaded). */
+export async function ensureIndicFont(doc: jsPDF, language: LabelLanguage | undefined): Promise<string> {
+  const def = languageDef(language);
+  if (!def.pdfFontFile) return '';
+  const base = def.pdfFontFile.replace('-Regular.ttf', '');
+  const reg = await fetchFontBase64(def.pdfFontFile);
+  if (!reg) return '';
+  try {
+    doc.addFileToVFS(def.pdfFontFile, reg);
+    doc.addFont(def.pdfFontFile, def.pdfFontName, 'normal');
+    const boldFile = `${base}-Bold.ttf`;
+    const bold = await fetchFontBase64(boldFile);
+    if (bold) {
+      doc.addFileToVFS(boldFile, bold);
+      doc.addFont(boldFile, def.pdfFontName, 'bold');
+    }
+    return def.pdfFontName;
+  } catch {
+    return '';
+  }
+}
+
+// ---------------------------------------------------------------- emblems
+/** Draw a studio vector emblem as jsPDF vector shapes (never rasterised). */
+export function drawEmblem(
+  doc: jsPDF,
+  id: string,
+  cx: number,
+  cy: number,
+  size: number,
+  color: string
+): void {
+  doc.setDrawColor(color);
+  doc.setTextColor(color);
+  doc.setLineWidth(0.4);
+  const r = size / 2;
+  if (id === 'botanical') {
+    doc.line(cx, cy + r, cx, cy - r * 0.4);
+    doc.ellipse(cx - r * 0.45, cy - r * 0.3, r * 0.45, r * 0.25);
+    doc.ellipse(cx + r * 0.45, cy - r * 0.5, r * 0.4, r * 0.22);
+  } else if (id === 'candle-glow') {
+    doc.rect(cx - r * 0.6, cy - r * 0.1, r * 1.2, r * 1.1);
+    doc.circle(cx, cy - r * 0.45, r * 0.28, 'F');
+  } else if (id === 'wax-crest') {
+    doc.circle(cx, cy, r, 'D');
+    doc.circle(cx, cy, r * 0.55, 'D');
+    doc.line(cx - r * 0.3, cy, cx + r * 0.3, cy);
+    doc.line(cx, cy - r * 0.3, cx, cy + r * 0.3);
+  } else if (id === 'atelier-mark') {
+    doc.line(cx, cy - r, cx + r * 0.85, cy + r);
+    doc.line(cx, cy - r, cx - r * 0.85, cy + r);
+    doc.line(cx - r * 0.35, cy + r * 0.3, cx + r * 0.35, cy + r * 0.3);
+  }
+}
+
+// ---------------------------------------------------------------- safety icons
+/** Which safety icons are drawn as true PDF vectors vs text badges.
+ * Vector: veg, non-veg, max-4h, no-bleach, dry-flat, no-dryer, allergen,
+ * cruelty-free, recycle. Text badge: trim, flame-safe, hand-wash,
+ * handmade, plant (their line art does not reduce cleanly to jsPDF
+ * primitives at 4mm). Reported honestly — never faked as drawn icons. */
+export const SAFETY_ICON_PDF_MODE: Record<string, 'vector' | 'badge'> = {
+  veg: 'vector',
+  'non-veg': 'vector',
+  trim: 'badge',
+  'flame-safe': 'badge',
+  'max-4h': 'vector',
+  'hand-wash': 'badge',
+  'no-bleach': 'vector',
+  'dry-flat': 'vector',
+  'no-dryer': 'vector',
+  allergen: 'vector',
+  handmade: 'badge',
+  plant: 'badge',
+  'cruelty-free': 'vector',
+  recycle: 'vector',
+};
+
+/** Draw one safety icon (vector shape or small text badge) at (x, yTop),
+ * size mm. Returns the width used. */
+function drawSafetyIcon(doc: jsPDF, id: string, x: number, yTop: number, size: number, color: string): number {
+  const def = SAFETY_ICONS.find((i) => i.id === id);
+  const short = def?.short || id.toUpperCase();
+  doc.setDrawColor(color);
+  doc.setTextColor(color);
+  doc.setLineWidth(0.3);
+  const cx = x + size / 2;
+  const cy = yTop + size / 2;
+  if (SAFETY_ICON_PDF_MODE[id] === 'vector') {
+    switch (id) {
+      case 'veg':
+        doc.rect(x, yTop, size, size);
+        doc.circle(cx, cy, size * 0.28, 'F');
+        break;
+      case 'non-veg':
+        doc.rect(x, yTop, size, size);
+        doc.triangle(cx, yTop + size * 0.18, x + size * 0.78, yTop + size * 0.82, x + size * 0.22, yTop + size * 0.82, 'F');
+        break;
+      case 'max-4h':
+        doc.circle(cx, cy, size * 0.45, 'D');
+        doc.line(cx, cy, cx, yTop + size * 0.2);
+        doc.line(cx, cy, cx + size * 0.25, cy + size * 0.15);
+        break;
+      case 'no-bleach':
+        doc.rect(x, yTop, size, size);
+        doc.line(x + size * 0.15, yTop + size * 0.15, x + size * 0.85, yTop + size * 0.85);
+        break;
+      case 'dry-flat':
+        doc.rect(x, yTop, size, size);
+        doc.line(x, cy, x + size, cy);
+        break;
+      case 'no-dryer':
+        doc.rect(x, yTop, size, size);
+        doc.circle(cx, cy, size * 0.2, 'D');
+        doc.line(x + size * 0.1, yTop + size * 0.1, x + size * 0.9, yTop + size * 0.9);
+        break;
+      case 'allergen':
+        doc.triangle(cx, yTop + size * 0.1, x + size * 0.9, yTop + size * 0.9, x + size * 0.1, yTop + size * 0.9, 'D');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(6);
+        doc.text('!', cx - 0.4, cy + size * 0.25);
+        break;
+      case 'cruelty-free':
+        doc.circle(cx, cy, size * 0.45, 'D');
+        doc.line(x + size * 0.25, cy, cx - size * 0.05, cy + size * 0.2);
+        doc.line(cx - size * 0.05, cy + size * 0.2, x + size * 0.8, yTop + size * 0.2);
+        break;
+      case 'recycle':
+        doc.triangle(cx, yTop + size * 0.1, x + size * 0.9, yTop + size * 0.9, x + size * 0.1, yTop + size * 0.9, 'D');
+        break;
+      default:
+        break;
+    }
+    return size;
+  }
+  // Text badge: short label in a thin box.
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(4.5);
+  const tw = doc.getTextWidth(short) + 1.6;
+  doc.setLineDashPattern([], 0);
+  doc.rect(x, yTop + 0.6, tw, size - 1.2);
+  doc.text(short, x + 0.8, yTop + size * 0.62);
+  return tw;
+}
+
 async function codeImageForItem(item: LabelData, cache: Map<string, CodeImage>): Promise<CodeImage> {
-  const ink = item.monochromeThermal ? '#000000' : item.textColor || '#111215';
-  const key = `${item.codeType}|${item.codeValue}|${item.upiPayeeName}|${item.upiAmount}|${item.whatsappMessage}|${item.wifiSsid || ''}|${item.wifiPassword || ''}|${item.wifiAuth || ''}|${ink}`;
+  const ink = item.monochromeThermal || item.inkSaver ? '#000000' : item.textColor || '#111215';
+  const value = effectiveCodeValue(item);
+  const key = `${item.codeType}|${value}|${item.qrAction || ''}|${item.upiPayeeName}|${item.upiAmount}|${item.whatsappMessage}|${item.whatsappNumber || ''}|${item.instagramHandle || ''}|${item.wifiSsid || ''}|${item.wifiPassword || ''}|${item.wifiAuth || ''}|${ink}`;
   const hit = cache.get(key);
   if (hit !== undefined) return hit;
   let out: CodeImage = { img: '', width: 0, height: 0 };
   if (item.codeType === 'code128' || item.codeType === 'ean13' || item.codeType === 'upc-a') {
     const sized = generateBarcodeDataUrlWithSize(
-      item.codeValue,
+      value,
       item.codeType === 'ean13' ? 'EAN13' : item.codeType === 'upc-a' ? 'UPCA' : 'CODE128',
       ink
     );
@@ -52,6 +241,18 @@ async function codeImageForItem(item: LabelData, cache: Map<string, CodeImage>):
   }
   cache.set(key, out);
   return out;
+}
+
+/** Natural size of an uploaded logo (PNG/JPEG data URL) for aspect-fit drawing. */
+async function logoImageForItem(item: LabelData): Promise<CodeImage> {
+  const url = item.logoDataUrl;
+  if (!url) return { img: '', width: 0, height: 0 };
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve({ img: url, width: img.naturalWidth, height: img.naturalHeight });
+    img.onerror = () => resolve({ img: '', width: 0, height: 0 });
+    img.src = url;
+  });
 }
 
 function drawCropMarks(doc: jsPDF, x: number, y: number, w: number, h: number, bleed: number): void {
@@ -100,23 +301,41 @@ function drawLabel(
   code: CodeImage,
   showCutGuides: boolean,
   bleedMm: number,
-  cropMarks: boolean
+  cropMarks: boolean,
+  logo?: CodeImage,
+  indicFont?: string
 ): void {
   const w = preset.labelWidthMm;
   const h = preset.labelHeightMm;
   const pad = Math.min(3, w * 0.05);
-  const inkHex = item.monochromeThermal ? '#000000' : item.textColor || '#111215';
+  // Effective ink / accent: Ink-Saver forces pure black; a palette
+  // override wins over the category accent.
+  const inkSaver = item.inkSaver || item.monochromeThermal;
+  const inkHex = inkSaver ? '#000000' : item.textColor || '#111215';
   const bestBefore = computeBestBefore(item.mfgDate, item.shelfLifeMonths);
   const mfgFormatted = formatDisplayDate(item.mfgDate);
   // --- Pinterest layout style (V1.1) — jsPDF built-in fonts only:
   // 'times' for serif/script, 'courier' for ruled-grid meta, 'helvetica' else.
+  // Typography: Editorial → Times, Mono → Courier, Modern → Helvetica.
+  // An embedded Indic font (non-English language) wins for title/body.
   const layout = item.layoutStyle || 'standard';
-  const titleFont = layout === 'script-rules' || layout === 'qr-script' || layout === 'centred-serif' ? 'times' : 'helvetica';
+  const titleFont = indicFont
+    ? indicFont
+    : item.typography === 'editorial' || layout === 'script-rules' || layout === 'qr-script' || layout === 'centred-serif'
+      ? 'times'
+      : item.typography === 'mono'
+        ? 'courier'
+        : 'helvetica';
+  const bodyFont = indicFont ? indicFont : item.typography === 'mono' ? 'courier' : item.typography === 'editorial' ? 'times' : 'helvetica';
   const titleStyle = layout === 'script-rules' || layout === 'qr-script' ? 'italic' : 'bold';
-  const centreAll = layout === 'centred-serif';
+  const centreAll = item.alignment === 'center' || (layout === 'centred-serif' && item.alignment !== 'left');
   const ruled = layout === 'ruled-grid' || layout === 'script-rules';
   const showStat = (layout === 'ruled-grid' || layout === 'stamp') && Boolean(item.statValue) && h >= 32;
-  const accentHex = item.monochromeThermal ? '#000000' : item.accentColor || '#FF4D00';
+  const accentHex = inkSaver
+    ? '#000000'
+    : paletteColor(item.palette, item.paletteColor) || item.accentColor || '#FF4D00';
+  // Text scale 80–130% (fit loop still prevents overflow).
+  const textScale = Math.min(1.3, Math.max(0.8, item.textScale || 1));
   const isQr = item.codeType.startsWith('qr-');
   const isBarcode = item.codeType === 'code128' || item.codeType === 'ean13' || item.codeType === 'upc-a';
   const aspect = w / h;
@@ -130,16 +349,82 @@ function drawLabel(
   const bottom = y + h - pad;
   const availH = bottom - top;
 
+  // Trim bleed: extend the label background by the bleed (white base;
+  // the colour-block band below is extended the same way).
+  if (bleedMm > 0) {
+    doc.setFillColor('#FFFFFF');
+    doc.rect(x - bleedMm, y - bleedMm, w + bleedMm * 2, h + bleedMm * 2, 'F');
+  }
   if (bandH > 0) {
     doc.setFillColor(accentHex);
-    doc.rect(x, y, w, bandH, 'F');
+    doc.rect(x - (bleedMm > 0 ? bleedMm : 0), y - (bleedMm > 0 ? bleedMm : 0), w + (bleedMm > 0 ? bleedMm * 2 : 0), bandH, 'F');
   }
-  // Stamp: perforated dashed edge in the label's accent.
-  if (layout === 'stamp') {
+  // Full-bleed pattern (Finish): light dots / grid / diagonal / corners,
+  // drawn first so text and codes sit on top, never obscured.
+  if (item.pattern && item.pattern !== 'none') {
+    doc.setDrawColor(225, 225, 225);
+    doc.setFillColor(225, 225, 225);
+    doc.setLineWidth(0.15);
+    if (item.pattern === 'dots') {
+      for (let gx = x + 3; gx < x + w - 2; gx += 4) {
+        for (let gy = y + 3; gy < y + h - 2; gy += 4) doc.circle(gx, gy, 0.18, 'F');
+      }
+    } else if (item.pattern === 'grid') {
+      for (let gx = x + 4; gx < x + w; gx += 4) doc.line(gx, y, gx, y + h);
+      for (let gy = y + 4; gy < y + h; gy += 4) doc.line(x, gy, x + w, gy);
+    } else if (item.pattern === 'diagonal') {
+      for (let d = -h; d < w; d += 5) doc.line(x + d, y + h, x + d + h, y);
+    } else if (item.pattern === 'corners') {
+      const cs = [[x + 2.5, y + 2.5], [x + w - 2.5, y + 2.5], [x + 2.5, y + h - 2.5], [x + w - 2.5, y + h - 2.5]];
+      cs.forEach(([cx, cy]) => doc.circle(cx, cy, 1.6, 'D'));
+    }
+  }
+  // Diagonal text watermark (Finish): low opacity, across the label.
+  if (item.watermark) {
+    try {
+      doc.setGState(new (doc as unknown as { GState: new (o: object) => unknown }).GState({ opacity: 0.09 }));
+    } catch {
+      doc.setTextColor(200, 200, 200);
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(Math.max(10, w * 0.16));
+    doc.text(item.watermark.toUpperCase(), x + w / 2, y + h / 2, { align: 'center', angle: -24 });
+    try {
+      doc.setGState(new (doc as unknown as { GState: new (o: object) => unknown }).GState({ opacity: 1 }));
+    } catch {
+      /* no-op */
+    }
+    doc.setTextColor(inkHex);
+  }
+  // Border style (Finish): overrides the stamp dashed edge when set.
+  // Die-cut shape: rounded/circle labels get roundedRect borders so
+  // the PDF outline matches the on-screen die-cut shape.
+  const effRadiusMm = effectiveCornerRadiusMm(item, preset);
+  const borderRect = (bx: number, by: number, bw: number, bh: number) => {
+    if (effRadiusMm > 0.01) doc.roundedRect(bx, by, bw, bh, Math.min(effRadiusMm, Math.min(bw, bh) / 2), Math.min(effRadiusMm, Math.min(bw, bh) / 2));
+    else doc.rect(bx, by, bw, bh);
+  };
+  if (item.borderStyle === 'thin') {
+    doc.setDrawColor(accentHex);
+    doc.setLineWidth(0.4);
+    borderRect(x + 0.4, y + 0.4, w - 0.8, h - 0.8);
+  } else if (item.borderStyle === 'double') {
+    doc.setDrawColor(accentHex);
+    doc.setLineWidth(0.4);
+    borderRect(x + 0.4, y + 0.4, w - 0.8, h - 0.8);
+    borderRect(x + 1.4, y + 1.4, w - 2.8, h - 2.8);
+  } else if (item.borderStyle === 'dashed') {
+    doc.setDrawColor(accentHex);
+    doc.setLineWidth(0.4);
+    doc.setLineDashPattern([1.5, 1.5], 0);
+    borderRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    doc.setLineDashPattern([], 0);
+  } else if (layout === 'stamp') {
+    // Stamp: perforated dashed edge in the label's accent.
     doc.setDrawColor(accentHex);
     doc.setLineWidth(0.3);
     doc.setLineDashPattern([1.5, 1.5], 0);
-    doc.rect(x + 0.5, y + 0.5, w - 1, h - 1);
+    borderRect(x + 0.5, y + 0.5, w - 1, h - 1);
     doc.setLineDashPattern([], 0);
   }
   if (showCutGuides) {
@@ -206,7 +491,7 @@ function drawLabel(
   const qrSize = isQr ? Math.min(aspect >= 1.8 ? 20 : 16, h * 0.45) : 0;
   const qrWide = isQr && aspect >= 1.8;
   const textW = qrWide ? availW - qrSize - 3 : availW;
-  const brandSize = w < 60 ? 6.5 : 8;
+  const brandSize = (w < 60 ? 6.5 : 8) * textScale;
   const brandLines = measure(
     (item.brandName || '').toUpperCase(),
     brandSize,
@@ -214,7 +499,7 @@ function drawLabel(
     'bold',
     textW - (item.dietaryMark !== 'none' ? 6 : 0)
   ).slice(0, 2);
-  const titleSize = w < 60 ? 8 : 10.5;
+  const titleSize = (w < 60 ? 8 : 10.5) * textScale;
   const titleLines = measure(item.title || '', titleSize, titleFont, titleStyle, textW).slice(0, 2);
   // Colour-block: brand + title live INSIDE the accent band (white text),
   // so they are not part of the distributed stack below it. The band
@@ -232,18 +517,18 @@ function drawLabel(
   // Never print the weight twice ("250g · … · Net: 250g").
   if (item.netWeight && !(item.subtitle || '').includes(item.netWeight)) metaParts.push(`Net: ${item.netWeight}`);
   if (item.mrp) metaParts.push(`MRP Rs. ${item.mrp}`);
-  const metaSize = w < 60 ? 6 : 7.5;
+  const metaSize = (w < 60 ? 6 : 7.5) * textScale;
   let metaLines =
     metaParts.length > 0
-      ? measure(metaParts.join(' · '), metaSize, ruled ? 'courier' : 'helvetica', 'normal', textW).slice(0, 2)
+      ? measure(metaParts.join(' · '), metaSize, ruled ? 'courier' : bodyFont, 'normal', textW).slice(0, 2)
       : [];
   let bodyLines =
     item.bodyText && h >= 32
-      ? measure(item.bodyText.replace(/\n/g, ' '), 6.5, 'helvetica', 'normal', textW).slice(0, 3)
+      ? measure(item.bodyText.replace(/\n/g, ' '), 6.5 * textScale, bodyFont, 'normal', textW).slice(0, 3)
       : [];
   // Care symbols row (apparel text picker) — measured like any other block.
   const careText = careSymbolsText(item.careSymbols);
-  let careLines = careText ? measure(careText, 6, 'helvetica', 'normal', textW).slice(0, 2) : [];
+  let careLines = careText ? measure(careText, 6 * textScale, bodyFont, 'normal', textW).slice(0, 2) : [];
   // Stat block size is a fit-loop variable: short labels shed it last.
   let statSize = 15;
   let statHidden = false;
@@ -257,7 +542,7 @@ function drawLabel(
   if (item.fssaiNumber) footerParts.push(`FSSAI: ${item.fssaiNumber}`);
   if (item.serialNumber) footerParts.push(`Serial: ${item.serialNumber}`);
   if (footerParts.length === 0 && item.footerNote) footerParts.push(item.footerNote);
-  const footerSize = 5.8;
+  const footerSize = 5.8 * textScale;
   let footerLines = measure(footerParts.join(' · '), footerSize, 'helvetica', 'bold', availW).slice(0, 2);
   // Reorder / pay CTA line (qr-script + centred-serif care cards).
   let ctaText =
@@ -307,6 +592,26 @@ function drawLabel(
   // so they are skipped here.
   const buildBlocks = (): PdfBlock[] => {
     const blocks: PdfBlock[] = [];
+    // Logo artwork / studio emblem: drawn at the top of the stack.
+    if (logo && logo.img && logo.width > 0) {
+      const maxW = Math.min(20, availW * 0.6);
+      const maxH = 6;
+      const s = Math.min(maxW / logo.width, maxH / logo.height);
+      const lw = logo.width * s;
+      const lhgt = logo.height * s;
+      blocks.push({
+        h: lhgt,
+        draw: (yTop) => {
+          const fmt = logo.img.startsWith('data:image/jpeg') ? 'JPEG' : 'PNG';
+          doc.addImage(logo.img, fmt, centreAll ? x + (w - lw) / 2 : x + pad, yTop, lw, lhgt);
+        },
+      });
+    } else if (item.emblem) {
+      blocks.push({
+        h: 7,
+        draw: (yTop) => drawEmblem(doc, item.emblem || '', centreAll ? x + w / 2 : x + pad + 3, yTop + 3.5, 6, accentHex),
+      });
+    }
     if (bandH === 0) {
       blocks.push({
         h: brandLines.length * lh(brandSize),
@@ -324,7 +629,12 @@ function drawLabel(
       blocks.push({
         h: metaLines.length * lh(metaSize),
         draw: (yTop) =>
-          drawLines(metaLines, metaSize, ruled ? 'courier' : 'helvetica', 'normal', inkHex, yTop, centreAll),
+          /* Meta was MEASURED with bodyFont but DRAWN with helvetica — for
+             an Indic language the subtitle (घर का बना · 250 ग्राम) came
+             out as Latin garbage. Draw with the same font it was
+             measured with; the ruled courier face is English-only, so
+             Indic always uses bodyFont. */
+          drawLines(metaLines, metaSize, indicFont ? bodyFont : ruled ? 'courier' : 'helvetica', 'normal', inkHex, yTop, centreAll),
       });
     }
     if (showStat && !statHidden) {
@@ -350,13 +660,33 @@ function drawLabel(
     if (bodyLines.length > 0) {
       blocks.push({
         h: bodyLines.length * lh(6.5),
-        draw: (yTop) => drawLines(bodyLines, 6.5, 'helvetica', 'normal', inkHex, yTop, centreAll),
+        /* Same measure/draw font mismatch as meta: body was measured
+           with bodyFont (the Indic font) but drawn with helvetica, so
+           Hindi body text came out as Latin garbage. bodyFont is
+           helvetica for English Modern anyway, so this is identical
+           there and correct for Indic. */
+        draw: (yTop) => drawLines(bodyLines, 6.5, bodyFont, 'normal', inkHex, yTop, centreAll),
       });
     }
     if (careLines.length > 0) {
       blocks.push({
         h: careLines.length * lh(6),
-        draw: (yTop) => drawLines(careLines, 6, 'helvetica', 'normal', inkHex, yTop, centreAll),
+        draw: (yTop) => drawLines(careLines, 6, bodyFont, 'normal', inkHex, yTop, centreAll),
+      });
+    }
+    // Safety icons (≥38 mm tall only — the same rule as on screen):
+    // vector shapes where feasible, small text badges otherwise.
+    const safetyIds = (item.safetyIcons || []).filter((id) => SAFETY_ICONS.some((s) => s.id === id)).slice(0, 4);
+    if (h >= SAFETY_ICON_MIN_HEIGHT_MM && safetyIds.length > 0) {
+      const iconSize = 4.5;
+      blocks.push({
+        h: iconSize + 1,
+        draw: (yTop) => {
+          let ix = centreAll ? x + w / 2 - (safetyIds.length * (iconSize + 1.5)) / 2 : x + pad;
+          safetyIds.forEach((id) => {
+            ix += drawSafetyIcon(doc, id, ix, yTop + 0.5, iconSize, accentHex) + 1.5;
+          });
+        },
       });
     }
     if (ctaText) {
@@ -393,8 +723,11 @@ function drawLabel(
       });
     }
     if (code.img && isQr && !qrWide) {
+      const qrCaption =
+        item.qrCaption ||
+        (item.qrAction === 'upi' ? 'Scan to pay via UPI' : item.qrAction === 'whatsapp' ? 'WhatsApp to reorder' : item.qrAction === 'instagram' ? 'Follow on Instagram' : '');
       blocks.push({
-        h: qrSize,
+        h: qrSize + (qrCaption ? lh(5) : 0),
         draw: (yTop) => {
           const qx = x + (w - qrSize) / 2;
           if (qrForwardFrame()) {
@@ -403,6 +736,12 @@ function drawLabel(
             doc.rect(qx - 1, yTop - 1, qrSize + 2, qrSize + 2);
           }
           doc.addImage(code.img, 'PNG', qx, yTop, qrSize, qrSize);
+          if (qrCaption) {
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(5);
+            doc.setTextColor(accentHex);
+            doc.text(qrCaption.toUpperCase(), x + w / 2, yTop + qrSize + 2.2, { align: 'center', maxWidth: w - pad * 2 });
+          }
         },
       });
     }
@@ -512,7 +851,8 @@ function drawBackLabel(
   y: number,
   showCutGuides: boolean,
   bleedMm: number,
-  cropMarks: boolean
+  cropMarks: boolean,
+  indicFont?: string
 ): void {
   const w = preset.labelWidthMm;
   const h = preset.labelHeightMm;
@@ -530,7 +870,11 @@ function drawBackLabel(
   // into it on narrow labels.
   const brandSize = w < 60 ? 6.5 : 8;
   const measureBack = (text: string, size: number, style: string, maxW: number): string[] => {
-    doc.setFont('helvetica', style);
+    // Indic back text (title/body) must measure AND draw in the embedded
+    // font — helvetica turns Devanagari into Latin garbage (same bug as
+    // the front meta/body). Noto Sans Indic fonts include Latin glyphs,
+    // so brand/footer stay correct under the same font.
+    doc.setFont(indicFont || 'helvetica', style);
     doc.setFontSize(size);
     return doc.splitTextToSize(text, maxW);
   };
@@ -557,7 +901,7 @@ function drawBackLabel(
       h: brandLines.length * lh(brandSize),
       draw: (yTop) => {
         doc.setTextColor(inkHex);
-        doc.setFont('helvetica', 'bold');
+        doc.setFont(indicFont || 'helvetica', 'bold');
         doc.setFontSize(brandSize);
         doc.text(brandLines, x + pad, yTop + brandSize * 0.3528);
       },
@@ -566,7 +910,7 @@ function drawBackLabel(
       h: titleLines.length * lh(titleSize),
       draw: (yTop) => {
         doc.setTextColor(inkHex);
-        doc.setFont('helvetica', 'bold');
+        doc.setFont(indicFont || 'helvetica', 'bold');
         doc.setFontSize(titleSize);
         doc.text(titleLines, x + pad, yTop + titleSize * 0.3528);
       },
@@ -577,7 +921,7 @@ function drawBackLabel(
       h: backLines.length * lh(6.5),
       draw: (yTop) => {
         doc.setTextColor(inkHex);
-        doc.setFont('helvetica', 'normal');
+        doc.setFont(indicFont || 'helvetica', 'normal');
         doc.setFontSize(6.5);
         doc.text(backLines, x + pad, yTop + 6.5 * 0.3528);
       },
@@ -588,7 +932,7 @@ function drawBackLabel(
       h: footerLines.length * lh(5.8),
       draw: (yTop) => {
         doc.setTextColor(inkHex);
-        doc.setFont('helvetica', 'bold');
+        doc.setFont(indicFont || 'helvetica', 'bold');
         doc.setFontSize(5.8);
         doc.text(footerLines, x + pad, yTop + 5.8 * 0.3528);
       },
@@ -630,10 +974,17 @@ export async function exportSheetToPdf(
 
   const batch = options.batch && options.batch.length > 0 ? options.batch : null;
   const slotsPerPage = preset.rows * preset.cols;
-  const totalPages = batch ? Math.max(1, Math.ceil(batch.length / slotsPerPage)) : 1;
-  const bleedMm = options.bleedMm ?? (options.duplex ? 2 : 0);
-  const cropMarks = options.cropMarks ?? showCutGuides;
+  const exactQty = options.exactQty && options.exactQty > 0 ? options.exactQty : null;
+  const rowOnly = Boolean(options.rowOnly);
+  // Exact qty: total labels capped at exactQty (last page partial).
+  const totalLabels = rowOnly ? preset.cols : batch ? batch.length : exactQty || slotsPerPage;
+  const totalPages = Math.max(1, Math.ceil(totalLabels / slotsPerPage));
+  const bleedMm = options.bleedMm ?? data.bleedMm ?? (options.duplex ? 2 : 0);
+  const cropMarks = options.cropMarks ?? data.cropMarks ?? showCutGuides;
   const cache = new Map<string, CodeImage>();
+  // Indic font: lazy-load once per export (only the label's language).
+  const indicFont = await ensureIndicFont(doc, data.language);
+  const logo = await logoImageForItem(data);
 
   const slotXY = (slot: number, mirrorCol: boolean) => {
     const row = Math.floor(slot / preset.cols);
@@ -652,26 +1003,98 @@ export async function exportSheetToPdf(
     // Front page
     for (let slot = 0; slot < slotsPerPage; slot++) {
       if (page === 0 && skippedSlots.has(slot)) continue;
+      // Exact qty / test row: stop after the requested labels.
+      if (page * slotsPerPage + slot >= totalLabels) continue;
       const item = pageItems[slot];
       if (!item) continue;
       const { x, y } = slotXY(slot, false);
       const code = await codeImageForItem(item, cache);
-      drawLabel(doc, preset, item, x, y, code, showCutGuides, bleedMm, cropMarks);
+      const itemLogo = item === data ? logo : await logoImageForItem(item);
+      const itemFont = item.language && item.language !== data.language ? await ensureIndicFont(doc, item.language) : indicFont;
+      drawLabel(doc, preset, item, x, y, code, showCutGuides, bleedMm, cropMarks, itemLogo, itemFont);
     }
     // Paired, horizontally-mirrored back page (Flip on Long Edge)
     if (options.duplex) {
       doc.addPage();
       for (let slot = 0; slot < slotsPerPage; slot++) {
         if (page === 0 && skippedSlots.has(slot)) continue;
+        if (page * slotsPerPage + slot >= totalLabels) continue;
         const item = pageItems[slot];
         if (!item) continue;
         const { x, y } = slotXY(slot, true);
-        drawBackLabel(doc, preset, item, x, y, showCutGuides, bleedMm, cropMarks);
+        const itemFont = item.language && item.language !== data.language ? await ensureIndicFont(doc, item.language) : indicFont;
+        drawBackLabel(doc, preset, item, x, y, showCutGuides, bleedMm, cropMarks, itemFont);
       }
     }
   }
 
-  doc.save(`Uplyt-${preset.code}-${data.templateId}${options.duplex ? '-duplex' : ''}.pdf`);
+  doc.save(`Uplyt-${preset.code}-${data.templateId}${options.duplex ? '-duplex' : ''}${rowOnly ? '-test-row' : ''}.pdf`);
+}
+
+/** Print only the first row of labels (test-row export). */
+export async function exportTestRowPdf(
+  preset: SheetPreset,
+  data: LabelData,
+  skippedSlots: Set<number>,
+  calibration: CalibrationOffset,
+  showCutGuides = false,
+  batch?: LabelData[]
+): Promise<void> {
+  await exportSheetToPdf(preset, data, skippedSlots, calibration, showCutGuides, { batch, rowOnly: true });
+}
+
+/**
+ * Low-Ink Alignment Test Grid — 1-page PDF: light grid + crosshairs +
+ * 20mm ruler + corner marks, minimal ink, for printer alignment.
+ */
+export function exportAlignmentTestPdf(preset: SheetPreset): void {
+  const orientation = preset.pageWidthMm > preset.pageHeightMm ? 'landscape' : 'portrait';
+  const doc = new jsPDF({ orientation, unit: 'mm', format: [preset.pageWidthMm, preset.pageHeightMm] });
+  const pw = preset.pageWidthMm;
+  const ph = preset.pageHeightMm;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text('UPLYT ALIGNMENT TEST GRID — LOW INK', 10, 12);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.text(`${preset.name} · Print at 100% / Actual Size · Hold over your sticker sheet against a window.`, 10, 17);
+  // Light 10mm grid.
+  doc.setDrawColor(220, 220, 220);
+  doc.setLineWidth(0.15);
+  for (let gx = 10; gx < pw; gx += 10) doc.line(gx, 20, gx, ph - 5);
+  for (let gy = 20; gy < ph - 5; gy += 10) doc.line(10, gy, pw - 10, gy);
+  // Crosshairs at the label-slot origins.
+  doc.setDrawColor(255, 77, 0);
+  doc.setLineWidth(0.3);
+  for (let r = 0; r < preset.rows; r++) {
+    for (let c = 0; c < preset.cols; c++) {
+      const cx = preset.marginLeftMm + c * (preset.labelWidthMm + preset.gapXMm);
+      const cy = preset.marginTopMm + r * (preset.labelHeightMm + preset.gapYMm);
+      doc.line(cx - 3, cy, cx + 3, cy);
+      doc.line(cx, cy - 3, cx, cy + 3);
+    }
+  }
+  // 20mm ruler (bottom-left).
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.4);
+  doc.line(10, ph - 12, 30, ph - 12);
+  doc.line(10, ph - 13.5, 10, ph - 10.5);
+  doc.line(30, ph - 13.5, 30, ph - 10.5);
+  doc.setFontSize(7);
+  doc.text('20.0 mm', 10, ph - 15);
+  // Corner marks.
+  doc.setDrawColor(120, 120, 120);
+  doc.setLineWidth(0.3);
+  const cm = 5;
+  doc.line(5, 5, 5 + cm, 5);
+  doc.line(5, 5, 5, 5 + cm);
+  doc.line(pw - 5, 5, pw - 5 - cm, 5);
+  doc.line(pw - 5, 5, pw - 5, 5 + cm);
+  doc.line(5, ph - 5, 5 + cm, ph - 5);
+  doc.line(5, ph - 5, 5, ph - 5 - cm);
+  doc.line(pw - 5, ph - 5, pw - 5 - cm, ph - 5);
+  doc.line(pw - 5, ph - 5, pw - 5, ph - 5 - cm);
+  doc.save(`Uplyt-Alignment-Grid-${preset.code}.pdf`);
 }
 
 /** Convenience wrapper: paired front + mirrored back pages, 2 mm bleed + crop marks. */

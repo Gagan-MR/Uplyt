@@ -2,10 +2,15 @@ import React, { useMemo } from 'react';
 import {
   LabelData,
   SheetPreset,
+  careSymbolsText,
   computeBestBefore,
+  effectiveCornerRadiusMm,
   formatDisplayDate,
 } from '../engine/sheetPresets';
 import { buildSmartQrPayload } from '../engine/barcodeVector';
+import { languageDef, paletteColor, SAFETY_ICON_MIN_HEIGHT_MM } from '../engine/labelExtras';
+import { SafetyIconRow } from './SafetyIcons';
+import { Emblem } from './Emblems';
 
 /**
  * Miniature label preview — pure CSS/divs, no images, no network.
@@ -30,8 +35,10 @@ import { buildSmartQrPayload } from '../engine/barcodeVector';
  *   non-square label (7% of a 468×200 label = 33px across, 14px down).
  *   Radius is set in cqw (1cqw = 1% of the label width, the same px
  *   value on both axes), so corners stay truly circular at any aspect.
- * - HERO and ROUND labels use CONTAIN (width = min(zone width,
- *   frameH × aspect)): hero passed live, and a circle must stay whole.
+ * - HERO labels use CONTAIN at 80% (width = min(80% of zone width,
+ *   0.8 × frameH × aspect)): the 20% padding rule — the label occupies
+ *   at most 80% of the frame, centred, equal padding all round. Round
+ *   labels keep contain at 100% — a circle must stay whole.
  * - Fonts use clamp() over container-query units, so text stays legible
  *   even on narrow labels — never 5–6px type.
  * - The code block (QR / barcode) is sized against label HEIGHT (cqh),
@@ -236,8 +243,24 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   const h = preset.labelHeightMm;
   const aspect = w / h;
   const frameH = frameHeight ?? (variant === 'hero' ? 264 : 200);
-  const ink = data.monochromeThermal ? '#000000' : data.textColor || '#111215';
-  const accent = data.monochromeThermal ? '#000000' : data.accentColor || '#FF4D00';
+  // Effective ink / accent: Ink-Saver (or the old monochrome flag) forces
+  // pure black ink; a palette override wins over the category accent.
+  const inkSaver = data.inkSaver || data.monochromeThermal;
+  const ink = inkSaver ? '#000000' : data.textColor || '#111215';
+  const accent =
+    inkSaver
+      ? '#000000'
+      : paletteColor(data.palette, data.paletteColor) || data.accentColor || '#FF4D00';
+  // Language font (Indic scripts): the label's title/body use the Noto
+  // font for the label language; English keeps Inter / the typography pick.
+  const langDef = languageDef(data.language);
+  const langFont = langDef.fontVar;
+  const isIndic = (data.language || 'en') !== 'en';
+  // Text scale 80–130%: scale every clamp() numeric value so type grows
+  // or shrinks uniformly (the PDF fit loop applies the same factor).
+  const textScale = Math.min(1.3, Math.max(0.8, data.textScale || 1));
+  const sc = (clamp: string): string =>
+    textScale === 1 ? clamp : clamp.replace(/[\d.]+/g, (n) => String(Math.round(parseFloat(n) * textScale * 100) / 100));
   const mfgFormatted = formatDisplayDate(data.mfgDate);
   const bestBefore = computeBestBefore(data.mfgDate, data.shelfLifeMonths);
 
@@ -260,7 +283,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   const footerLine = footerParts || data.footerNote;
 
   const isQr = data.codeType.startsWith('qr-');
-  const isBarcode = data.codeType === 'code128' || data.codeType === 'ean13';
+  const isBarcode = data.codeType === 'code128' || data.codeType === 'ean13' || data.codeType === 'upc-a';
   const qrPayload = isQr ? buildSmartQrPayload(data) : '';
   // Wide labels get the side-by-side layout (code beside the text);
   // tall/square labels stack the code under the text.
@@ -269,13 +292,15 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   // where the frame is roomier and the side-by-side layout leaves room.
   const showBody = Boolean(data.bodyText) && (h / w >= 0.45 || variant === 'hero');
   const bodyClamp = variant === 'hero' ? 4 : 2;
-  // Round when the corner radius is (nearly) half the short side — a circle.
-  const round = preset.cornerRadiusMm >= Math.min(w, h) / 2 - 0.01;
+  // Round when the effective corner radius (die-cut override wins over
+  // the preset) is (nearly) half the short side — a circle.
+  const effRadiusMm = effectiveCornerRadiusMm(data, preset);
+  const round = effRadiusMm >= Math.min(w, h) / 2 - 0.01;
   // Corner radius in cqw, NEVER %: a % radius is elliptical on a
   // non-square label (horizontal % of width, vertical % of height).
   // cqw is a length — the same px on both axes — so the corner is a
   // true circular arc: radiusMm × (label px width / labelWidthMm).
-  const radiusCqw = (preset.cornerRadiusMm / w) * 100;
+  const radiusCqw = (effRadiusMm / w) * 100;
 
   // COVER mode (template cards only — hero keeps contain, it passed live):
   // the preview must FILL its frame like a PressGrid thumbnail. The label
@@ -302,30 +327,39 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   const padH = '4.5cqw';
   // Round labels get smaller type so every line fits the inscribed square
   // even with a wider fallback font (live browsers don't always load Inter).
-  const brandSize = round ? 'clamp(7px, 3cqw, 11px)' : 'clamp(8px, 3.4cqw, 14px)';
-  const titleSize = round ? 'clamp(9px, 4.5cqw, 14px)' : 'clamp(10px, 5cqw, 20px)';
-  const metaSize = round ? 'clamp(7px, 3cqw, 10px)' : 'clamp(8px, 3.4cqw, 13px)';
-  const bodySize = round ? 'clamp(7px, 3cqw, 10px)' : 'clamp(8px, 3.2cqw, 12px)';
-  const footerSize = round ? 'clamp(6px, 2.6cqw, 9px)' : 'clamp(7px, 3cqw, 11px)';
+  const brandSize = sc(round ? 'clamp(7px, 3cqw, 11px)' : 'clamp(8px, 3.4cqw, 14px)');
+  const titleSize = sc(round ? 'clamp(9px, 4.5cqw, 14px)' : 'clamp(10px, 5cqw, 20px)');
+  const metaSize = sc(round ? 'clamp(7px, 3cqw, 10px)' : 'clamp(8px, 3.4cqw, 13px)');
+  const bodySize = sc(round ? 'clamp(7px, 3cqw, 10px)' : 'clamp(8px, 3.2cqw, 12px)');
+  const footerSize = sc(round ? 'clamp(6px, 2.6cqw, 9px)' : 'clamp(7px, 3cqw, 11px)');
   // In cover/round modes the brand must WRAP (2 lines), never ellipsis:
   // "EXPRESS DISPATCH · PREPAID" truncated to "EXPRESS DISPATCH · PR…"
   // at the old 132px label width.
   const brandWrap = cover || round;
 
   // --- Pinterest layout styles (V1.1) -------------------------------------
-  // System fonts only — Georgia for serif, a cursive fallback for script.
-  // No new webfonts: Inter + JetBrains Mono stay the UI fonts.
+  // Fraunces (serif) + Caveat (script) from Google Fonts, OFL, via the
+  // --font-serif / --font-script tokens; Georgia / cursive fallbacks.
   const layout = data.layoutStyle || 'standard';
-  const serifFont = "Georgia, 'Times New Roman', serif";
-  const scriptFont = "'Brush Script MT', 'Segoe Script', 'Comic Sans MS', cursive";
-  const titleFont =
-    layout === 'script-rules' || layout === 'qr-script'
+  const serifFont = 'var(--font-serif)';
+  const scriptFont = 'var(--font-script)';
+  const monoFont = 'var(--font-mono)';
+  // Typography style: Editorial (serif) / Modern (Inter) / Mono. The
+  // label language wins for Indic scripts (no serif fallback exists).
+  const typoFont =
+    data.typography === 'editorial' ? serifFont : data.typography === 'mono' ? monoFont : 'var(--font-sans)';
+  const titleFont = isIndic
+    ? langFont
+    : layout === 'script-rules' || layout === 'qr-script'
       ? scriptFont
-      : layout === 'centred-serif'
+      : layout === 'centred-serif' || data.typography === 'editorial'
         ? serifFont
-        : 'var(--font-sans)';
+        : data.typography === 'mono'
+          ? monoFont
+          : 'var(--font-sans)';
   const titleSpacing = layout === 'centred-serif' ? '0.12em' : layout === 'script-rules' ? '0.01em' : undefined;
-  const centreAll = layout === 'centred-serif';
+  // Card alignment: Split QR (default side-by-side) / Left / Centered.
+  const centreAll = data.alignment === 'center' || (layout === 'centred-serif' && data.alignment !== 'left');
   const ruled = layout === 'ruled-grid' || layout === 'script-rules';
   const showStat = (layout === 'ruled-grid' || layout === 'stamp') && Boolean(data.statValue);
   const colourBand = layout === 'colour-block' && !cover && !round;
@@ -384,6 +418,17 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
         </div>
       )}
       {careSteps}
+      {data.careSymbols && data.careSymbols.length > 0 && (
+        <div style={{ fontFamily: 'var(--font-mono)', fontSize: bodySize, lineHeight: 1.4, marginTop: '1.2cqh', color: 'var(--ink-secondary)', textAlign: centreAll || cover ? 'center' : undefined, ...hairline, ...clampLines(2) }}>
+          {careSymbolsText(data.careSymbols)}
+        </div>
+      )}
+      {/* Safety icons: only on labels >= 38 mm tall (the >=38mm rule). */}
+      {h >= SAFETY_ICON_MIN_HEIGHT_MM && data.safetyIcons && data.safetyIcons.length > 0 && (
+        <div style={{ display: 'flex', justifyContent: centreAll || cover ? 'center' : 'flex-start' }}>
+          <SafetyIconRow ids={data.safetyIcons} color={accent} />
+        </div>
+      )}
       {showBody && !careSteps && (
         <div style={{ fontSize: bodySize, lineHeight: 1.4, marginTop: '1.2cqh', color: 'var(--ink-primary)', textAlign: centreAll || cover ? 'center' : undefined, ...hairline, ...clampLines(bodyClamp) }}>
           {data.bodyText.replace(/\n/g, ' ')}
@@ -417,19 +462,34 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
       {isQr && (
         <span
           style={{
-            display: 'inline-block',
-            padding: qrForward ? '1.2cqw' : 0,
-            border: qrForward ? `2px solid ${qrFrameColor}` : undefined,
-            background: '#FFFFFF',
+            display: 'inline-flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '0.6cqh',
             flexShrink: 0,
-            lineHeight: 0,
           }}
         >
-          {/* Cover QR-forward cap 60px (was 72): the UPI card's stack
-              (brand + title/meta/body + 2-line footer + framed QR + CTA)
-              ran ~16px past the label bottom, slicing the CTA. 60px keeps
-              the QR large and scannable while the stack fits. */}
-          <CssQr payload={qrPayload} ink={ink} size={cover ? (qrForward ? 'min(20cqw, 60px)' : 'min(18cqw, 56px)') : wide ? 'min(26cqw, 46cqh)' : 'min(24cqw, 30cqh)'} />
+          <span
+            style={{
+              display: 'inline-block',
+              padding: qrForward ? '1.2cqw' : 0,
+              border: qrForward ? `2px solid ${qrFrameColor}` : undefined,
+              background: '#FFFFFF',
+              flexShrink: 0,
+              lineHeight: 0,
+            }}
+          >
+            {/* Cover QR-forward cap 60px (was 72): the UPI card's stack
+                (brand + title/meta/body + 2-line footer + framed QR + CTA)
+                ran ~16px past the label bottom, slicing the CTA. 60px keeps
+                the QR large and scannable while the stack fits. */}
+            <CssQr payload={qrPayload} ink={ink} size={cover ? (qrForward ? 'min(20cqw, 60px)' : 'min(18cqw, 56px)') : wide ? 'min(26cqw, 46cqh)' : 'min(24cqw, 30cqh)'} />
+          </span>
+          {(data.qrCaption || (data.qrAction === 'upi' && 'Scan to pay via UPI') || (data.qrAction === 'whatsapp' && 'WhatsApp to reorder') || (data.qrAction === 'instagram' && 'Follow on Instagram')) && (
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'clamp(6px, 2.4cqw, 9px)', fontWeight: 600, letterSpacing: '0.03em', color: accent, textAlign: 'center', lineHeight: 1.2, maxWidth: '24cqw', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {(data.qrCaption || (data.qrAction === 'upi' ? 'Scan to pay via UPI' : data.qrAction === 'whatsapp' ? 'WhatsApp to reorder' : 'Follow on Instagram')).toUpperCase()}
+            </span>
+          )}
         </span>
       )}
       {!isBarcode && !isQr && data.codeValue && (
@@ -442,6 +502,13 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
 
   const brandRow = (
     <div style={{ display: 'flex', justifyContent: centreAll || cover ? 'center' : 'space-between', alignItems: 'center', gap: '2cqw', flexShrink: 0 }}>
+      {data.logoDataUrl ? (
+        <img src={data.logoDataUrl} alt="" style={{ height: 'clamp(14px, 7cqw, 26px)', width: 'auto', maxWidth: '30cqw', objectFit: 'contain', flexShrink: 0 }} />
+      ) : data.emblem ? (
+        <span style={{ color: accent, display: 'inline-flex', flexShrink: 0 }}>
+          <Emblem id={data.emblem} size={22} />
+        </span>
+      ) : null}
       <span
         style={{
           fontFamily: 'var(--font-mono)',
@@ -673,12 +740,18 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
     >
       {/* Card (non-round): COVER — width = max(zone width, frameH × aspect),
           so the label always fills the frame; the zone centre-crops the
-          overflow. Hero + round labels keep CONTAIN (min) — hero passed
-          live, and a circle must stay whole. Pure CSS, in the DOM on
-          first paint; no ResizeObserver. */}
+          overflow. Hero keeps CONTAIN at 80% (the 20% padding rule): the
+          label occupies at most 80% of the frame, centred, equal padding
+          all round. Round labels keep contain at 100% — a circle must
+          stay whole. Pure CSS, in the DOM on first paint; no ResizeObserver. */}
       <div
         style={{
-          width: cover ? `max(100%, calc(${frameH}px * ${aspect}))` : `min(100%, calc(${frameH}px * ${aspect}))`,
+          width:
+            cover
+              ? `max(100%, calc(${frameH}px * ${aspect}))`
+              : variant === 'hero'
+                ? `min(80%, calc(${frameH * 0.8}px * ${aspect}))`
+                : `min(100%, calc(${frameH}px * ${aspect}))`,
           aspectRatio: `${aspect}`,
           containerType: 'size',
           position: 'relative',
@@ -692,10 +765,32 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
           style={{
             width: '100%',
             height: '100%',
-            background: '#FFFFFF',
+            backgroundColor: inkSaver ? '#FFFFFF' : '#FFFFFF',
+            // Full-bleed pattern (Finish): subtle, never over text/code.
+            backgroundImage:
+              data.pattern === 'dots'
+                ? 'radial-gradient(circle, rgba(17,18,21,0.10) 1px, transparent 1.4px)'
+                : data.pattern === 'grid'
+                  ? 'linear-gradient(rgba(17,18,21,0.07) 1px, transparent 1px), linear-gradient(90deg, rgba(17,18,21,0.07) 1px, transparent 1px)'
+                  : data.pattern === 'diagonal'
+                    ? 'repeating-linear-gradient(45deg, rgba(17,18,21,0.06) 0 1px, transparent 1px 9cqw)'
+                    : data.pattern === 'corners'
+                      ? 'radial-gradient(circle at 0 0, rgba(17,18,21,0.10) 0 6cqw, transparent 6.5cqw), radial-gradient(circle at 100% 0, rgba(17,18,21,0.10) 0 6cqw, transparent 6.5cqw), radial-gradient(circle at 0 100%, rgba(17,18,21,0.10) 0 6cqw, transparent 6.5cqw), radial-gradient(circle at 100% 100%, rgba(17,18,21,0.10) 0 6cqw, transparent 6.5cqw)'
+                      : undefined,
+            backgroundSize:
+              data.pattern === 'dots' ? '9cqw 9cqw' : data.pattern === 'grid' ? '9cqw 9cqw' : undefined,
             color: ink,
-            // Stamp style: perforated dashed edge in the label's accent.
-            border: layout === 'stamp' ? `2px dashed ${accent}` : '1.5px solid rgba(17, 18, 21, 0.14)',
+            // Border style (Finish): overrides the stamp dashed edge when set.
+            border:
+              data.borderStyle === 'thin'
+                ? `1.5px solid ${accent}`
+                : data.borderStyle === 'double'
+                  ? `4px double ${accent}`
+                  : data.borderStyle === 'dashed'
+                    ? `2px dashed ${accent}`
+                    : layout === 'stamp'
+                      ? `2px dashed ${accent}`
+                      : '1.5px solid rgba(17, 18, 21, 0.14)',
             borderRadius: round ? '50%' : `${radiusCqw}cqw`,
             boxSizing: 'border-box',
             padding: round ? 0 : `${padV} ${padH}`,
@@ -708,10 +803,49 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
             justifyContent: cover ? 'center' : undefined,
             overflow: 'hidden',
             position: 'relative',
-            fontFamily: 'var(--font-sans)',
+            fontFamily: isIndic ? langFont : typoFont,
             boxShadow: '0 8px 20px rgba(17, 18, 21, 0.10)',
           }}
         >
+          {/* Diagonal text watermark (Finish): low opacity, never over code. */}
+          {data.watermark && (
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                inset: 0,
+                display: 'grid',
+                placeItems: 'center',
+                pointerEvents: 'none',
+                transform: 'rotate(-24deg)',
+                fontFamily: 'var(--font-mono)',
+                fontWeight: 700,
+                fontSize: 'clamp(10px, 7cqw, 26px)',
+                letterSpacing: '0.18em',
+                color: ink,
+                opacity: 0.09,
+                whiteSpace: 'nowrap',
+                zIndex: 1,
+              }}
+            >
+              {data.watermark.toUpperCase()}
+            </div>
+          )}
+          {/* Safe-margin boundary (preview only, never print/PDF). */}
+          {variant !== 'card' && data.showMarginBoundary !== false && (
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                inset: '4%',
+                border: `1px dashed ${accent}`,
+                opacity: 0.45,
+                pointerEvents: 'none',
+                borderRadius: round ? '50%' : `${radiusCqw}cqw`,
+                zIndex: 1,
+              }}
+            />
+          )}
           <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, justifyContent: cover ? (wideFill ? 'space-between' : 'center') : undefined }}>
             {round ? (
               // Round label: content inside the inscribed square — 19% inset

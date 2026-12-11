@@ -1,23 +1,39 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ArrowDown,
+  ArrowLeftRight,
+  BookOpen,
   Check,
   Cloud,
+  Copy,
+  Crop,
   Download,
   Eye,
   FileText,
   Grid,
   Image as ImageIcon,
+  Languages,
+  Link2,
   LogIn,
   LogOut,
+  MessageCircle,
   Printer,
   RotateCcw,
+  RotateCw,
   Save,
+  ScanLine,
+  Share2,
   Shuffle,
   Sliders,
   Trash2,
+  Undo2,
+  Redo2,
   Upload,
   X,
+  Zap,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import {
@@ -28,6 +44,8 @@ import {
   StarterTemplate,
   careSymbolsText,
   computeBestBefore,
+  effectiveCodeValue,
+  effectiveCornerRadiusMm,
   formatDisplayDate,
 } from '../engine/sheetPresets';
 import {
@@ -42,12 +60,41 @@ import {
 } from '../engine/barcodeVector';
 import {
   CalibrationOffset,
+  exportAlignmentTestPdf,
   exportCalibrationTestPdf,
   exportSheetToPdf,
+  exportTestRowPdf,
 } from '../engine/pdfExporter';
-import { exportLabelPng, exportLabelSvg } from '../engine/imageExporter';
-import { randomSampleForTemplate } from '../engine/randomSamples';
+import { exportLabelPng, exportLabelSvg, exportLabelsToZip, renderLabelPngBlob } from '../engine/imageExporter';
+import { randomSampleForTemplate, randomSampleChips } from '../engine/randomSamples';
 import { Rulers } from './Rulers';
+import {
+  AUTO_NUMBER_PRESETS,
+  BORDER_STYLES,
+  DisplayUnits,
+  EMBLEMS,
+  LANGUAGES,
+  MAX_SAFETY_ICONS,
+  PALETTES,
+  PATTERNS,
+  SAFETY_ICONS,
+  SAFETY_ICON_MIN_HEIGHT_MM,
+  formatDim,
+  isValidVpa,
+  languageDef,
+  paletteColor,
+  validateCode128,
+  validateEan13,
+  validateQrPayload,
+  validateUpcA,
+} from '../engine/labelExtras';
+import type { EmblemId, LabelLanguage } from '../engine/labelExtras';
+import { SafetyIcon, SafetyIconRow } from './SafetyIcons';
+import { Emblem } from './Emblems';
+import { BatchModal } from './BatchModal';
+import type { BatchTableRow } from '../engine/batchParse';
+import { ShareModal } from './ShareModal';
+import { CalibrationModal } from './CalibrationModal';
 import {
   SavedCloudPreset,
   deleteCloudPreset,
@@ -108,8 +155,61 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     () => (customPreset ? [...SHEET_PRESETS, customPreset] : SHEET_PRESETS),
     [customPreset]
   );
-  const [data, setData] = useState<LabelData>(initialTemplate.defaultData);
-  const [activeTab, setActiveTab] = useState<'sheet' | 'content' | 'code' | 'batch'>('content');
+  const [data, setDataRaw] = useState<LabelData>(initialTemplate.defaultData);
+  // Undo / redo for label-field edits (last 20 edits). setData is the
+  // only writer — every edit pushes the previous value onto the stack.
+  const [undoStack, setUndoStack] = useState<LabelData[]>([]);
+  const [redoStack, setRedoStack] = useState<LabelData[]>([]);
+  const [customized, setCustomized] = useState(false);
+  const setData = (next: LabelData) => {
+    setUndoStack((prev) => [...prev.slice(-19), data]);
+    setRedoStack([]);
+    setCustomized(true);
+    setDataRaw(next);
+  };
+  const undo = () => {
+    if (undoStack.length === 0) return;
+    const prev = undoStack[undoStack.length - 1];
+    setRedoStack((r) => [data, ...r].slice(0, 20));
+    setUndoStack((u) => u.slice(0, -1));
+    setDataRaw(prev);
+  };
+  const redo = () => {
+    if (redoStack.length === 0) return;
+    const next = redoStack[0];
+    setUndoStack((u) => [...u.slice(-19), data]);
+    setRedoStack((r) => r.slice(1));
+    setDataRaw(next);
+  };
+  // Inspector tabs: Content / Style / Sheet & Grid (the old code/batch
+  // tabs live inside Content and in the Batch modal now).
+  const [activeTab, setActiveTab] = useState<'content' | 'style' | 'sheet'>('content');
+  const [units, setUnits] = useState<DisplayUnits>('mm');
+  const [exactQty, setExactQty] = useState<number | null>(null);
+  const [exactQtyInput, setExactQtyInput] = useState('');
+  const [scanReport, setScanReport] = useState<{ label: string; ok: boolean; detail: string }[] | null>(null);
+  const [showShareModal, setShowShareModal] = useState(false);
+  const [showCalibrationModal, setShowCalibrationModal] = useState(false);
+  const [showBatchModal, setShowBatchModal] = useState(false);
+  const [showPrintGuide, setShowPrintGuide] = useState(false);
+  const [showAutoDates, setShowAutoDates] = useState(true);
+  const [shelfChip, setShelfChip] = useState<string>('');
+  const [mixSeed, setMixSeed] = useState(0);
+  const logoInputRef = useRef<HTMLInputElement>(null);
+  // Saved printer profiles (localStorage, per-printer X/Y nudge + name).
+  const [printerProfiles, setPrinterProfiles] = useState<{ name: string; xMm: number; yMm: number }[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('uplyt_printer_profiles') || '[]') as { name: string; xMm: number; yMm: number }[];
+    } catch {
+      return [];
+    }
+  });
+  const [activeProfile, setActiveProfile] = useState('');
+  const [profileName, setProfileName] = useState('');
+  const [startSlot, setStartSlot] = useState(0);
+  const [paperFilter, setPaperFilter] = useState<'all' | 'Letter' | 'A4' | 'Thermal' | 'Custom'>('all');
+  const [gridForm, setGridForm] = useState({ cols: 0, rows: 0, labelW: 0, labelH: 0, gapX: 0, gapY: 0, marginTop: 0, marginLeft: 0 });
+  const [gridMsg, setGridMsg] = useState('');
   const [viewMode, setViewMode] = useState<'single' | 'sheet'>('sheet');
   const [side, setSide] = useState<'front' | 'back'>('front');
 
@@ -334,8 +434,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       await exportSheetToPdf(preset, data, skippedSlots, calibration, showCutGuides, {
         batch: batchActive ? serializedBatch : undefined,
         duplex: duplexEnabled,
-        bleedMm: duplexEnabled ? 2 : 0,
-        cropMarks: showCutGuides,
+        bleedMm: data.bleedMm ?? (duplexEnabled ? 2 : 0),
+        cropMarks: data.cropMarks ?? showCutGuides,
+        exactQty: exactQty || undefined,
       });
     } catch {
       setExportNote('PDF export failed in this browser — please try again.');
@@ -366,6 +467,188 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     } finally {
       setIsExporting(false);
     }
+  };
+
+  /** ZIP export: all labels as 300 DPI PNGs in one .zip. */
+  const handleExportZip = async () => {
+    setIsExporting(true);
+    setExportNote('');
+    try {
+      const items = batchActive ? serializedBatch : Array.from({ length: exactQty || totalSlots }, () => data);
+      const n = await exportLabelsToZip(preset, items, data.title || initialTemplate.title);
+      setExportNote(`ZIP exported — ${n} label PNG(s) at 300 DPI.`);
+    } catch {
+      setExportNote('ZIP export failed in this browser — please try again.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  /** Test Row 1: export only the first row of labels. */
+  const handleTestRowPdf = async () => {
+    setIsExporting(true);
+    setExportNote('');
+    try {
+      await exportTestRowPdf(preset, data, skippedSlots, calibration, showCutGuides, batchActive ? serializedBatch : undefined);
+      setExportNote(`Test row exported — ${preset.cols} label(s), the rest of the sheet is untouched.`);
+    } catch {
+      setExportNote('Test-row export failed — please try again.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  /** Low-Ink Alignment Test Grid (1-page PDF) + guided calibration modal. */
+  const handleTestGridPdf = () => {
+    try {
+      exportAlignmentTestPdf(preset);
+    } catch {
+      /* the modal still opens even if the download is blocked */
+    }
+    setShowCalibrationModal(true);
+  };
+
+  /** Nudge the print offset by 0.5 mm (calibration modal buttons). */
+  const handleNudge = (dx: number, dy: number) => {
+    const next = { xMm: Math.round((calibration.xMm + dx) * 10) / 10, yMm: Math.round((calibration.yMm + dy) * 10) / 10 };
+    setCalibration(next);
+    try {
+      localStorage.setItem('uplyt_calibration', JSON.stringify(next));
+    } catch {
+      /* storage unavailable */
+    }
+    if (activeProfile) {
+      const updated = printerProfiles.map((p) => (p.name === activeProfile ? { ...p, ...next } : p));
+      setPrinterProfiles(updated);
+      try {
+        localStorage.setItem('uplyt_printer_profiles', JSON.stringify(updated));
+      } catch {
+        /* storage unavailable */
+      }
+    }
+  };
+
+  const savePrinterProfile = () => {
+    const name = profileName.trim();
+    if (!name) return;
+    const next = [...printerProfiles.filter((p) => p.name !== name), { name, xMm: calibration.xMm, yMm: calibration.yMm }];
+    setPrinterProfiles(next);
+    setActiveProfile(name);
+    setProfileName('');
+    try {
+      localStorage.setItem('uplyt_printer_profiles', JSON.stringify(next));
+    } catch {
+      /* storage unavailable */
+    }
+  };
+
+  const applyPrinterProfile = (name: string) => {
+    const p = printerProfiles.find((x) => x.name === name);
+    if (!p) return;
+    setActiveProfile(name);
+    setCalibration({ xMm: p.xMm, yMm: p.yMm });
+    try {
+      localStorage.setItem('uplyt_calibration', JSON.stringify({ xMm: p.xMm, yMm: p.yMm }));
+    } catch {
+      /* storage unavailable */
+    }
+  };
+
+  /** Scan-Test: validate every barcode checksum + every QR payload on the sheet. */
+  const handleScanTest = () => {
+    const items = batchActive ? serializedBatch : Array.from({ length: exactQty || totalSlots }, (_, i) => data);
+    const report = items.slice(0, totalSlots).map((item, i) => {
+      const label = `Label ${i + 1}${item.serialNumber ? ` (${item.serialNumber})` : ''}`;
+      if (item.codeType === 'ean13') {
+        const ok = validateEan13(effectiveCodeValue(item));
+        return { label, ok, detail: ok ? `EAN-13 ${effectiveCodeValue(item)} — checksum valid` : `EAN-13 ${effectiveCodeValue(item)} — CHECKSUM FAIL` };
+      }
+      if (item.codeType === 'upc-a') {
+        const ok = validateUpcA(effectiveCodeValue(item));
+        return { label, ok, detail: ok ? `UPC-A ${effectiveCodeValue(item)} — checksum valid` : `UPC-A ${effectiveCodeValue(item)} — CHECKSUM FAIL` };
+      }
+      if (item.codeType === 'code128') {
+        const ok = validateCode128(effectiveCodeValue(item));
+        return { label, ok, detail: ok ? `Code 128 ${effectiveCodeValue(item)} — valid` : 'Code 128 — empty or invalid characters' };
+      }
+      if (item.codeType.startsWith('qr-')) {
+        const payload = buildSmartQrPayload(item);
+        const ok = validateQrPayload(payload);
+        return { label, ok, detail: ok ? `QR payload parses — ${payload.slice(0, 48)}${payload.length > 48 ? '…' : ''}` : 'QR payload is empty or invalid' };
+      }
+      return { label, ok: true, detail: 'No code on this label' };
+    });
+    setScanReport(report);
+    setExportNote(
+      `${report.filter((r) => r.ok).length}/${report.length} codes pass validation. This is a checksum + payload check — it does not mean a phone has scanned them.`
+    );
+  };
+
+  /** Mix Flavors: re-randomise the samples across all labels on the sheet. */
+  const handleMixFlavors = () => {
+    const seed = (Math.random() * 0xffffffff) >>> 0;
+    setMixSeed(seed);
+    setData(randomSampleForTemplate(initialTemplate, seed, data.language));
+    setExportNote('Mixed — every label on the sheet has a fresh random sample. Press again to re-mix.');
+  };
+
+  /** WhatsApp Proof: share the proof PNG via Web Share, else download + wa.me. */
+  const handleWhatsAppProof = async () => {
+    setIsExporting(true);
+    try {
+      const blob = await renderLabelPngBlob(preset, data);
+      const file = new File([blob], `Uplyt-proof-${preset.code}.png`, { type: 'image/png' });
+      const msg = `Here's my label proof — ${data.title || 'Uplyt label'} on ${preset.name}. Printed at 100% Actual Size.`;
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], text: msg, title: 'Uplyt label proof' });
+        setExportNote('Proof shared via your device share sheet.');
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = file.name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
+        setExportNote('Proof PNG downloaded — attach it in the WhatsApp chat that just opened. The image was not sent automatically.');
+      }
+    } catch {
+      setExportNote('Proof share was cancelled or is not supported in this browser.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  /** Brand logo upload (PNG/JPG/SVG, client-side only). SVG is rasterised
+   * to PNG on a canvas first, so the PDF can embed it with addImage. */
+  const handleLogoUpload = (file: File | undefined) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      if (file.type === 'image/svg+xml' || result.startsWith('data:image/svg')) {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          canvas.width = img.naturalWidth || 400;
+          canvas.height = img.naturalHeight || 200;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return;
+          ctx.drawImage(img, 0, 0);
+          setData({ ...data, logoDataUrl: canvas.toDataURL('image/png'), emblem: '' });
+        };
+        img.src = result;
+      } else {
+        setData({ ...data, logoDataUrl: result, emblem: '' });
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  /** Start at slot on Page 1: skip the already-used stickers. */
+  const applyStartSlot = (n: number) => {
+    setStartSlot(n);
+    setSkippedSlots(new Set(Array.from({ length: n }, (_, i) => i)));
   };
 
   const handleParseBatch = () => {
@@ -450,6 +733,16 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
 
   const totalSlots = preset.rows * preset.cols;
   const activeCount = totalSlots - skippedSlots.size;
+  /* "Margins Safe" computed for real from the slot geometry: the grid
+     must fit inside the page with non-negative margins on every side.
+     (It used to be a hard-coded green badge.) */
+  const gridW = preset.marginLeftMm * 2 + preset.cols * preset.labelWidthMm + (preset.cols - 1) * preset.gapXMm;
+  const gridH = preset.marginTopMm * 2 + preset.rows * preset.labelHeightMm + (preset.rows - 1) * preset.gapYMm;
+  const marginsSafe =
+    preset.marginLeftMm >= 0 &&
+    preset.marginTopMm >= 0 &&
+    gridW <= preset.pageWidthMm + 0.01 &&
+    gridH <= preset.pageHeightMm + 0.01;
   const presetGroups = useMemo(() => {
     const order = ['Avery US Letter', 'Oddy A4 India', 'A4 Standard', 'Direct Thermal'];
     return order
@@ -476,21 +769,33 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     const itemMfg = formatDisplayDate(item.mfgDate);
     // --- Pinterest layout style (V1.1) — same vocabulary as LabelPreview.
     const layout = item.layoutStyle || 'standard';
-    const serifFont = "Georgia, 'Times New Roman', serif";
-    const scriptFont = "'Brush Script MT', 'Segoe Script', 'Comic Sans MS', cursive";
-    const titleFont =
-      layout === 'script-rules' || layout === 'qr-script'
+    const serifFont = 'var(--font-serif)';
+    const scriptFont = 'var(--font-script)';
+    const langFont = languageDef(item.language).fontVar;
+    const isIndic = (item.language || 'en') !== 'en';
+    const typoFont =
+      item.typography === 'editorial' ? serifFont : item.typography === 'mono' ? 'var(--font-mono)' : 'var(--font-sans)';
+    const titleFont = isIndic
+      ? langFont
+      : layout === 'script-rules' || layout === 'qr-script'
         ? scriptFont
-        : layout === 'centred-serif'
+        : layout === 'centred-serif' || item.typography === 'editorial'
           ? serifFont
-          : 'var(--font-sans)';
-    const centreAll = layout === 'centred-serif';
+          : item.typography === 'mono'
+            ? 'var(--font-mono)'
+            : 'var(--font-sans)';
+    const centreAll = item.alignment === 'center' || (layout === 'centred-serif' && item.alignment !== 'left');
     const ruled = layout === 'ruled-grid' || layout === 'script-rules';
     const showStat = (layout === 'ruled-grid' || layout === 'stamp') && Boolean(item.statValue);
     const colourBand = layout === 'colour-block';
     const bandPad = compact ? 8 : 16;
     const hairline = ruled ? { borderTop: '1px solid rgba(17, 18, 21, 0.35)', paddingTop: 4 } : {};
-    const itemAccent = item.monochromeThermal ? '#000000' : item.accentColor;
+    const inkSaver = item.inkSaver || item.monochromeThermal;
+    const itemAccent = inkSaver
+      ? '#000000'
+      : paletteColor(item.palette, item.paletteColor) || item.accentColor;
+    const textScale = Math.min(1.3, Math.max(0.8, item.textScale || 1));
+    const ts = (px: number): number => Math.round(px * textScale * 10) / 10;
     // Category compositions (parity with LabelPreview): barcode-bottom
     // puts a full-width barcode at the bottom; qr-script is QR-forward
     // with a coloured QR frame + CTA; food labels get a prominent Veg
@@ -504,26 +809,71 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     // (4.6 px/mm, uniform) — a circle for round presets, px otherwise.
     // % radii would go elliptical on wide labels; the slot must NOT
     // impose its own radius (it used to clip round labels).
-    const isRound = preset.cornerRadiusMm >= Math.min(preset.labelWidthMm, preset.labelHeightMm) / 2 - 0.01;
-    const labelRadius = isRound ? '50%' : preset.cornerRadiusMm * 4.6;
+    // Die-cut override (sharp/rounded/circle) wins over the preset.
+    const effRadiusMm = effectiveCornerRadiusMm(item, preset);
+    const isRound = effRadiusMm >= Math.min(preset.labelWidthMm, preset.labelHeightMm) / 2 - 0.01;
+    const labelRadius = isRound ? '50%' : effRadiusMm * 4.6;
     return (
       <div
         style={{
           width: '100%',
           height: '100%',
-          background: '#FFFFFF',
-          color: item.monochromeThermal ? '#000000' : item.textColor,
+          backgroundColor: '#FFFFFF',
+          backgroundImage:
+            item.pattern === 'dots'
+              ? 'radial-gradient(circle, rgba(17,18,21,0.10) 1px, transparent 1.4px)'
+              : item.pattern === 'grid'
+                ? 'linear-gradient(rgba(17,18,21,0.07) 1px, transparent 1px), linear-gradient(90deg, rgba(17,18,21,0.07) 1px, transparent 1px)'
+                : item.pattern === 'diagonal'
+                  ? 'repeating-linear-gradient(45deg, rgba(17,18,21,0.06) 0 1px, transparent 1px 14px)'
+                  : item.pattern === 'corners'
+                    ? 'radial-gradient(circle at 0 0, rgba(17,18,21,0.10) 0 18px, transparent 19px), radial-gradient(circle at 100% 0, rgba(17,18,21,0.10) 0 18px, transparent 19px), radial-gradient(circle at 0 100%, rgba(17,18,21,0.10) 0 18px, transparent 19px), radial-gradient(circle at 100% 100%, rgba(17,18,21,0.10) 0 18px, transparent 19px)'
+                    : undefined,
+          backgroundSize: item.pattern === 'dots' || item.pattern === 'grid' ? '16px 16px' : undefined,
+          color: inkSaver ? '#000000' : item.textColor,
           padding: compact ? 8 : 16,
           overflow: 'hidden',
           overflowWrap: 'anywhere',
           minWidth: 0,
-          fontFamily: 'var(--font-sans)',
-          // Stamp style: perforated dashed edge in the label's accent.
-          border: layout === 'stamp' ? `2px dashed ${itemAccent}` : undefined,
+          fontFamily: isIndic ? langFont : typoFont,
+          // Border style (Finish) overrides the stamp dashed edge when set.
+          border:
+            item.borderStyle === 'thin'
+              ? `1.5px solid ${itemAccent}`
+              : item.borderStyle === 'double'
+                ? `4px double ${itemAccent}`
+                : item.borderStyle === 'dashed'
+                  ? `2px dashed ${itemAccent}`
+                  : layout === 'stamp'
+                    ? `2px dashed ${itemAccent}`
+                    : undefined,
           borderRadius: labelRadius,
           boxSizing: 'border-box',
+          position: 'relative',
         }}
       >
+        {item.watermark && (
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', pointerEvents: 'none',
+              transform: 'rotate(-24deg)', fontFamily: 'var(--font-mono)', fontWeight: 700,
+              fontSize: compact ? 14 : 22, letterSpacing: '0.18em', color: inkSaver ? '#000000' : item.textColor,
+              opacity: 0.09, whiteSpace: 'nowrap', zIndex: 1,
+            }}
+          >
+            {item.watermark.toUpperCase()}
+          </div>
+        )}
+        {item.showMarginBoundary !== false && !compact && (
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute', inset: '4%', border: `1px dashed ${itemAccent}`, opacity: 0.45,
+              pointerEvents: 'none', borderRadius: labelRadius, zIndex: 1,
+            }}
+          />
+        )}
         {/*
           Content-fit wrapper: the flex column lives HERE, not on the
           root, so a measured contentFit can shrink the CONTENT inside
@@ -612,13 +962,20 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         ) : (
         <div>
           <div style={{ display: 'flex', justifyContent: centreAll ? 'center' : 'space-between', alignItems: 'center', gap: 4 }}>
+            {item.logoDataUrl ? (
+              <img src={item.logoDataUrl} alt="" style={{ height: compact ? 16 : 22, width: 'auto', maxWidth: 90, objectFit: 'contain', flexShrink: 0 }} />
+            ) : item.emblem ? (
+              <span style={{ color: itemAccent, display: 'inline-flex', flexShrink: 0 }}>
+                <Emblem id={item.emblem} size={compact ? 18 : 24} />
+              </span>
+            ) : null}
             <span
               style={{
                 fontFamily: 'var(--font-mono)',
                 fontSize: compact ? 9 : 10,
                 fontWeight: 600,
                 letterSpacing: '0.05em',
-                color: item.monochromeThermal ? '#000000' : item.accentColor,
+                color: inkSaver ? '#000000' : item.accentColor,
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
@@ -712,6 +1069,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             {careSymbolsText(item.careSymbols)}
           </div>
         )}
+        {/* Safety icons — only on labels >= 38 mm tall (the >=38mm rule). */}
+        {!isBack && preset.labelHeightMm >= SAFETY_ICON_MIN_HEIGHT_MM && item.safetyIcons && item.safetyIcons.length > 0 && (
+          <div style={{ display: 'flex', justifyContent: centreAll ? 'center' : 'flex-start', marginTop: compact ? 2 : 6 }}>
+            <SafetyIconRow ids={item.safetyIcons} color={itemAccent} size={compact ? 14 : 18} />
+          </div>
+        )}
         {/* Footer + code. Barcode-bottom tags: footer line, then a
             full-width barcode. Everything else: footer left, code right. */}
         {barcodeBottom && !isBack ? (
@@ -755,24 +1118,43 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             {!isBack && showCodeImg && (
               <span
                 style={{
-                  display: 'inline-block',
-                  padding: qrForward ? 2 : 0,
-                  border: qrForward ? `2px solid ${qrFrameColor}` : undefined,
-                  background: '#FFFFFF',
+                  display: 'inline-flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 2,
                   flexShrink: 0,
-                  lineHeight: 0,
                 }}
               >
-                <img
-                  src={liveCodeImg}
-                  alt="Generated Barcode or QR"
+                <span
                   style={{
-                    height: item.codeType.startsWith('qr-') ? (compact ? 34 : 48) : compact ? 26 : 34,
-                    maxWidth: item.codeType.startsWith('qr-') ? (compact ? 34 : 48) : compact ? 96 : 130,
-                    objectFit: 'contain',
+                    display: 'inline-block',
+                    padding: qrForward ? 2 : 0,
+                    border: qrForward ? `2px solid ${qrFrameColor}` : undefined,
+                    background: '#FFFFFF',
                     flexShrink: 0,
+                    lineHeight: 0,
                   }}
-                />
+                >
+                  <img
+                    src={liveCodeImg}
+                    alt="Generated Barcode or QR"
+                    style={{
+                      height: item.codeType.startsWith('qr-') ? (compact ? 34 : 48) : compact ? 26 : 34,
+                      maxWidth: item.codeType.startsWith('qr-') ? (compact ? 34 : 48) : compact ? 96 : 130,
+                      objectFit: 'contain',
+                      flexShrink: 0,
+                    }}
+                  />
+                </span>
+                {item.codeType.startsWith('qr-') &&
+                  (item.qrCaption ||
+                    (item.qrAction === 'upi' && 'Scan to pay via UPI') ||
+                    (item.qrAction === 'whatsapp' && 'WhatsApp to reorder') ||
+                    (item.qrAction === 'instagram' && 'Follow on Instagram')) && (
+                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 7 : 8, fontWeight: 600, letterSpacing: '0.03em', color: itemAccent, textAlign: 'center', lineHeight: 1.2, maxWidth: compact ? 60 : 90, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {(item.qrCaption || (item.qrAction === 'upi' ? 'Scan to pay via UPI' : item.qrAction === 'whatsapp' ? 'WhatsApp to reorder' : 'Follow on Instagram')).toUpperCase()}
+                    </span>
+                  )}
               </span>
             )}
             {!isBack && !showCodeImg && item.codeValue && (
@@ -799,6 +1181,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         widthMm={preset.labelWidthMm}
         heightMm={preset.labelHeightMm}
         label={`LABEL ${preset.labelWidthMm} × ${preset.labelHeightMm} MM`}
+        units={units}
       />
       <header
         style={{
@@ -869,8 +1252,44 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <button
             className="btn-tactile"
+            style={{ padding: '9px 12px' }}
+            onClick={undo}
+            disabled={undoStack.length === 0}
+            title="Undo last edit"
+            aria-label="Undo"
+          >
+            <Undo2 size={15} />
+          </button>
+          <button
+            className="btn-tactile"
+            style={{ padding: '9px 12px' }}
+            onClick={redo}
+            disabled={redoStack.length === 0}
+            title="Redo"
+            aria-label="Redo"
+          >
+            <Redo2 size={15} />
+          </button>
+          <button
+            className="btn-tactile"
             style={{ padding: '9px 15px' }}
-            onClick={() => setData(randomSampleForTemplate(initialTemplate, (Math.random() * 0xffffffff) >>> 0))}
+            onClick={() => setShowBatchModal(true)}
+            title="CSV Batch Mail-Merge, Mix & Match & Auto-Sequence"
+          >
+            <FileText size={15} /> Batch{batchActive ? ` (${serializedBatch.length})` : ''}
+          </button>
+          <button
+            className="btn-tactile"
+            style={{ padding: '9px 15px' }}
+            onClick={() => setShowPrintGuide(true)}
+            title="How printing works — 100% scale, AirPrint & portable printers"
+          >
+            <BookOpen size={15} /> Print Guide
+          </button>
+          <button
+            className="btn-tactile"
+            style={{ padding: '9px 15px' }}
+            onClick={() => setData(randomSampleForTemplate(initialTemplate, (Math.random() * 0xffffffff) >>> 0, data.language))}
             title="Shuffle sample — fill this label with new random sample content"
           >
             <Shuffle size={15} /> Shuffle sample
@@ -923,7 +1342,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               if (!showCloud) void loadCloudPresets();
             }}
           >
-            <Cloud size={15} /> Cloud Presets
+            <Cloud size={15} /> Library{cloudPresets.length > 0 ? ` (${cloudPresets.length})` : ''}
           </button>
           <button
             className="btn-tactile"
@@ -954,7 +1373,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           [
             ['1', 'Sheet', 'sheet'],
             ['2', 'Content', 'content'],
-            ['3', 'Batch', 'batch'],
+            ['3', 'Style', 'style'],
             ['4', 'Print', null],
           ] as const
         ).map(([num, label, tab]) => (
@@ -985,6 +1404,145 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       {exportNote && (
         <div style={{ background: 'var(--bg-surface-primary)', borderBottom: '1px solid var(--border-hairline)', padding: '10px 24px', fontSize: 13, color: 'var(--ink-secondary)' }}>
           {exportNote}
+        </div>
+      )}
+
+      {/* Studio top toolbar — sheet summary + quick actions (all working). */}
+      <div
+        style={{
+          background: 'var(--bg-surface-primary)',
+          borderBottom: '1px solid var(--border-hairline)',
+          padding: '10px 24px',
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: 10,
+          alignItems: 'center',
+          justifyContent: 'space-between',
+        }}
+      >
+        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--ink-secondary)' }}>
+          {preset.pageWidthMm}×{preset.pageHeightMm} mm · {preset.cols}×{preset.rows}, {totalSlots}/pg · {formatDim(preset.labelWidthMm, units)} × {formatDim(preset.labelHeightMm, units)}
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={handleMixFlavors} title="Re-randomise samples across all labels on the sheet">
+            <Shuffle size={13} /> Mix Flavors
+          </button>
+          <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={() => setActiveTab('content')} title="Open the auto-number panel">
+            #{serialEnabled && serializedBatch.length > 0 ? `${serializedBatch[0].serialNumber}→${serializedBatch[serializedBatch.length - 1].serialNumber}` : '001→030'}
+          </button>
+          <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={handleScanTest} title="Validate every barcode checksum + QR payload on this sheet">
+            <ScanLine size={13} /> Scan-Test
+          </button>
+          <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={handleTestGridPdf} title="Download the 1-page alignment test grid">
+            <Grid size={13} /> Test Grid PDF
+          </button>
+          <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={() => setShowCalibration((v) => !v)} title="Open printer calibration (nudge X/Y)">
+            <Sliders size={13} /> Fix Drift ±mm
+          </button>
+          <button
+            className="btn-tactile"
+            style={{ padding: '7px 12px', fontSize: 12, background: data.cropMarks ? 'var(--bg-surface-recessed)' : undefined }}
+            onClick={() => setData({ ...data, cropMarks: !(data.cropMarks ?? showCutGuides) })}
+            title="Toggle corner crop marks in the PDF"
+          >
+            Crop Marks {data.cropMarks ?? showCutGuides ? 'On' : 'Off'}
+          </button>
+          <button
+            className="btn-tactile"
+            style={{ padding: '7px 12px', fontSize: 12 }}
+            onClick={() => (skippedSlots.size > 0 ? setSkippedSlots(new Set()) : applyStartSlot(1))}
+            title="Skip already-used stickers on page 1"
+          >
+            Skip Used Slots{skippedSlots.size > 0 ? ` (${skippedSlots.size})` : ''}
+          </button>
+          <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={() => setShowShareModal(true)} title="Open this exact sheet on your PC or phone — no login">
+            <Share2 size={13} /> Open on PC
+          </button>
+          <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={() => void handleWhatsAppProof()} title="Share a proof PNG of this label on WhatsApp">
+            <MessageCircle size={13} /> WhatsApp Proof
+          </button>
+        </div>
+      </div>
+
+      {/* Guided checklist bar — 3 steps with check states. */}
+      <div
+        style={{
+          background: 'var(--bg-surface-primary)',
+          borderBottom: '1px solid var(--border-hairline)',
+          padding: '10px 24px',
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: 12,
+          alignItems: 'center',
+        }}
+      >
+        {[
+          { done: true, label: '1. Sheet Ready', hint: preset.name },
+          { done: customized, label: '2. Text Customized', hint: customized ? 'Edited' : 'Edit any field or Shuffle' },
+        ].map((s) => (
+          <span key={s.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: s.done ? '#15803D' : 'var(--ink-secondary)' }}>
+            <span style={{ width: 20, height: 20, borderRadius: '50%', background: s.done ? '#15803D' : 'var(--bg-surface-recessed)', color: s.done ? '#FFFFFF' : 'var(--ink-secondary)', display: 'inline-grid', placeItems: 'center', fontSize: 11 }}>
+              {s.done ? '✓' : '·'}
+            </span>
+            {s.label} <span style={{ fontWeight: 400, color: 'var(--ink-secondary)' }}>{s.hint}</span>
+          </span>
+        ))}
+        <button className="btn-vermilion" style={{ padding: '8px 16px' }} onClick={() => void handleExportPdf()} disabled={isExporting}>
+          <Download size={15} /> 3. Download PDF ({exactQty || (batchActive ? serializedBatch.length : activeCount)})
+        </button>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+          Need exact qty?
+          <input
+            type="number"
+            min={1}
+            max={9999}
+            value={exactQtyInput}
+            placeholder={String(exactQty || totalSlots)}
+            onChange={(e) => setExactQtyInput(e.target.value)}
+            style={{ width: 64, padding: '6px 8px', borderRadius: 8, border: '1px solid #ccc', fontFamily: 'var(--font-mono)', fontSize: 12 }}
+          />
+          <button
+            className="btn-tactile"
+            style={{ padding: '7px 12px', fontSize: 12 }}
+            onClick={() => {
+              const n = parseInt(exactQtyInput, 10);
+              if (n > 0) {
+                setExactQty(n);
+                setExportNote(`Exact quantity set: ${n} label(s). The sheet + PDF contain exactly ${n} — last page partial, no duplicates.`);
+              }
+            }}
+          >
+            Set
+          </button>
+          {exactQty && (
+            <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={() => { setExactQty(null); setExactQtyInput(''); }}>
+              Clear
+            </button>
+          )}
+        </span>
+      </div>
+
+      {/* Scan-Test report */}
+      {scanReport && (
+        <div style={{ background: 'var(--bg-surface-primary)', borderBottom: '1px solid var(--border-hairline)', padding: '12px 24px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <span style={{ fontWeight: 600, fontSize: 13 }}>
+              Scan-Test — {scanReport.filter((r) => r.ok).length}/{scanReport.length} pass
+            </span>
+            <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => setScanReport(null)}>
+              <X size={13} /> Dismiss
+            </button>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 160, overflowY: 'auto' }}>
+            {scanReport.map((r, i) => (
+              <div key={i} style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: r.ok ? '#15803D' : '#B91C1C' }}>
+                {r.ok ? '✓' : '✗'} {r.label} — {r.detail}
+              </div>
+            ))}
+          </div>
+          <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 8 }}>
+            Validation only — no phone scan was performed. Export a test row and scan it with your phone to confirm.
+          </div>
         </div>
       )}
 
@@ -1126,20 +1684,25 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           maxWidth: 1400,
           width: '100%',
           margin: '0 auto',
+          /* Preview must be visible on first paint: without
+             alignItems start the grid stretches the preview column to
+             the inspector's full height and the vertically-centred
+             label sits below the fold at 1920×1080. */
+          alignItems: 'start',
         }}
       >
         <aside className="tactile-card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(4, 1fr)',
+              gridTemplateColumns: 'repeat(3, 1fr)',
               gap: 6,
               background: 'var(--bg-surface-recessed)',
               padding: 5,
               borderRadius: 999,
             }}
           >
-            {(['content', 'code', 'sheet', 'batch'] as const).map((tab) => (
+            {(['content', 'style', 'sheet'] as const).map((tab) => (
               <button
                 key={tab}
                 onClick={() => setActiveTab(tab)}
@@ -1156,7 +1719,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   boxShadow: activeTab === tab ? 'var(--shadow-tactile-raised)' : 'none',
                 }}
               >
-                {tab === 'code' ? 'QR & Barcode' : tab}
+                {tab === 'sheet' ? 'Sheet & Grid' : tab}
               </button>
             ))}
           </div>
@@ -1226,6 +1789,133 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   </div>
                 </div>
               </div>
+              {/* Auto Dates — Mfg / Exp auto-compute, MRP & FSSAI */}
+              <div style={{ background: 'var(--bg-surface-recessed)', borderRadius: 14, padding: 12 }}>
+                <button
+                  type="button"
+                  onClick={() => setShowAutoDates((v) => !v)}
+                  style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'none', border: 'none', cursor: 'pointer', padding: 0, width: '100%', textAlign: 'left' }}
+                >
+                  <span style={{ fontWeight: 600, fontSize: 13 }}>Auto Mfg / Exp Date, MRP &amp; FSSAI</span>
+                  <span style={{ fontSize: 11, fontWeight: 700, background: '#15803D', color: '#FFFFFF', borderRadius: 999, padding: '2px 8px' }}>
+                    Today&apos;s PKD
+                  </span>
+                  <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--ink-secondary)' }}>{showAutoDates ? '▾' : '▸'}</span>
+                </button>
+                {showAutoDates && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+                      <div style={{ flex: 1, minWidth: 140 }}>
+                        <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Mfg / Packed Date</label>
+                        <input type="date" className="input-recessed-box" value={data.mfgDate} onChange={(e) => setData({ ...data, mfgDate: e.target.value })} />
+                      </div>
+                      <button
+                        className="btn-tactile"
+                        style={{ padding: '8px 14px', fontSize: 12 }}
+                        onClick={() => setData({ ...data, mfgDate: new Date().toISOString().slice(0, 10) })}
+                      >
+                        Today
+                      </button>
+                    </div>
+                    <div>
+                      <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Best Before / Shelf Life — auto-computes Exp from Mfg</span>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                        {([
+                          ['+7d', 7 / 30],
+                          ['+15d', 0.5],
+                          ['+30d', 1],
+                          ['+3m', 3],
+                          ['+6m', 6],
+                          ['+1yr', 12],
+                        ] as const).map(([label, months]) => (
+                          <button
+                            key={label}
+                            type="button"
+                            aria-pressed={shelfChip === label}
+                            onClick={() => {
+                              setShelfChip(label);
+                              setData({ ...data, shelfLifeMonths: months });
+                            }}
+                            style={{
+                              fontSize: 12, fontWeight: 600, padding: '7px 12px', borderRadius: 9999,
+                              border: `1px solid ${shelfChip === label ? 'var(--accent-orange-solid)' : 'rgba(17,18,21,0.12)'}`,
+                              background: shelfChip === label ? 'var(--accent-orange-solid)' : '#FFFFFF',
+                              color: shelfChip === label ? '#FFFFFF' : 'var(--ink-primary)', cursor: 'pointer',
+                            }}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      {bestBefore && (
+                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12, marginTop: 8, color: '#15803D', fontWeight: 600 }}>
+                          Best Before: {bestBefore} — stamped on the label + PDF
+                        </div>
+                      )}
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                      <div>
+                        <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>MRP Rs. (optional)</label>
+                        <input className="input-recessed-box" placeholder="299" value={data.mrp} onChange={(e) => setData({ ...data, mrp: e.target.value })} />
+                      </div>
+                      <div>
+                        <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Net Wt. (optional)</label>
+                        <input className="input-recessed-box" placeholder="250g" value={data.netWeight} onChange={(e) => setData({ ...data, netWeight: e.target.value })} />
+                      </div>
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>FSSAI Lic. No. (14 digits, optional)</label>
+                      <input
+                        className="input-recessed-box"
+                        placeholder="21524088001234"
+                        value={data.fssaiNumber}
+                        maxLength={14}
+                        onChange={(e) => setData({ ...data, fssaiNumber: e.target.value.replace(/\D/g, '').slice(0, 14) })}
+                      />
+                      {data.fssaiNumber && data.fssaiNumber.length !== 14 && (
+                        <div style={{ fontSize: 12, color: '#B45309', marginTop: 4 }}>
+                          FSSAI licence numbers are 14 digits — {data.fssaiNumber.length}/14 entered. It is stamped in the label footer when complete.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+              {/* Language picker */}
+              <div>
+                <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }} id="language-label">
+                  <Languages size={12} style={{ verticalAlign: -2, marginRight: 4 }} /> Label Language — हिंदी · मराठी · ગુજરાતી · தமிழ் · বাংলা · ಕನ್ನಡ in PDF
+                </span>
+                <div className="segmented-group" role="radiogroup" aria-labelledby="language-label" style={{ marginTop: 6, flexWrap: 'wrap' }}>
+                  {LANGUAGES.map((l) => (
+                    <button
+                      key={l.code}
+                      type="button"
+                      role="radio"
+                      aria-checked={(data.language || 'en') === l.code}
+                      className="segmented-option"
+                      onClick={() => {
+                        const lang = l.code as LabelLanguage;
+                        const next = { ...data, language: lang };
+                        // Switch the samples to the seeded generic text for
+                        // the new language (title/body in that script).
+                        const sampled = randomSampleForTemplate(initialTemplate, (Math.random() * 0xffffffff) >>> 0, lang);
+                        next.title = sampled.title;
+                        next.subtitle = sampled.subtitle;
+                        next.bodyText = sampled.bodyText;
+                        setData(next);
+                      }}
+                    >
+                      {l.native}
+                    </button>
+                  ))}
+                </div>
+                {(data.language || 'en') !== 'en' && (
+                  <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 6 }}>
+                    {languageDef(data.language).label} — on-screen uses {languageDef(data.language).googleFont} (OFL); the PDF embeds the same font so glyphs render, not boxes.
+                  </div>
+                )}
+              </div>
               <div>
                 <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Ingredients / Care Instructions</label>
                 <textarea rows={3} className="input-recessed-box" style={{ resize: 'vertical' }} value={data.bodyText} onChange={(e) => setData({ ...data, bodyText: e.target.value })} />
@@ -1280,112 +1970,531 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   onChange={(e) => setData({ ...data, backText: e.target.value })}
                 />
               </div>
-            </div>
-          )}
-
-          {activeTab === 'code' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {/* Safety icons picker — separate from the text care picker */}
               <div>
-                <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }} id="code-type-label">
-                  Barcode or Smart QR Mode
+                <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
+                  Vector Care &amp; Safety Icons — select up to 4 ({(data.safetyIcons || []).length}/{MAX_SAFETY_ICONS})
                 </span>
-                <div className="segmented-group" role="radiogroup" aria-labelledby="code-type-label" style={{ marginTop: 6 }}>
-                  {(
-                    [
-                      ['none', 'None', 'No code on the label'],
-                      ['code128', 'Code 128', 'SKU / FNSKU / AWB barcode'],
-                      ['ean13', 'EAN-13', 'Retail POS barcode'],
-                      ['upc-a', 'UPC-A', 'US retail barcode'],
-                      ['qr-upi', 'UPI QR', 'UPI instant payment'],
-                      ['qr-whatsapp', 'WhatsApp QR', '1-scan reorder'],
-                      ['qr-url', 'URL QR', 'Website / review link'],
-                      ['qr-wifi', 'Wi-Fi QR', 'Guest Wi-Fi connect'],
-                    ] as const
-                  ).map(([value, label, hint]) => (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                  {SAFETY_ICONS.map((icon) => {
+                    const on = (data.safetyIcons || []).includes(icon.id);
+                    const full = (data.safetyIcons || []).length >= MAX_SAFETY_ICONS;
+                    return (
+                      <button
+                        key={icon.id}
+                        type="button"
+                        aria-pressed={on}
+                        disabled={!on && full}
+                        title={full && !on ? 'Maximum 4 safety icons — remove one to add another' : icon.label}
+                        onClick={() => {
+                          const cur = data.safetyIcons || [];
+                          setData({
+                            ...data,
+                            safetyIcons: on ? cur.filter((k) => k !== icon.id) : [...cur, icon.id].slice(0, MAX_SAFETY_ICONS),
+                          });
+                        }}
+                        style={{
+                          display: 'inline-flex', alignItems: 'center', gap: 6,
+                          fontSize: 12, fontWeight: 600, padding: '7px 12px', borderRadius: 9999,
+                          border: `1px solid ${on ? 'var(--accent-orange-solid)' : 'rgba(17,18,21,0.12)'}`,
+                          background: on ? 'var(--accent-orange-solid)' : '#FFFFFF',
+                          color: on ? '#FFFFFF' : 'var(--ink-primary)',
+                          cursor: !on && full ? 'not-allowed' : 'pointer', opacity: !on && full ? 0.45 : 1,
+                        }}
+                      >
+                        <SafetyIcon id={icon.id} size={16} />
+                        {icon.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {(data.safetyIcons || []).length >= MAX_SAFETY_ICONS && (
+                  <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 6 }}>
+                    4 selected — remove one to add another.
+                  </div>
+                )}
+                {preset.labelHeightMm < SAFETY_ICON_MIN_HEIGHT_MM && (
+                  <div style={{ fontSize: 12, color: '#B45309', marginTop: 6 }}>
+                    Safety icons appear on labels ≥ 38 mm tall. Switch to a taller sheet preset to display selected icons.
+                  </div>
+                )}
+              </div>
+              {/* Brand logo & artwork */}
+              <div>
+                <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Brand Logo &amp; Custom Artwork</span>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6, alignItems: 'center' }}>
+                  <button className="btn-tactile" style={{ padding: '8px 14px', fontSize: 12 }} onClick={() => logoInputRef.current?.click()}>
+                    <Upload size={14} /> Upload PNG / JPG / SVG
+                  </button>
+                  <input
+                    ref={logoInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/svg+xml"
+                    style={{ display: 'none' }}
+                    onChange={(e) => { handleLogoUpload(e.target.files?.[0]); e.target.value = ''; }}
+                  />
+                  {data.logoDataUrl && (
+                    <button className="btn-tactile" style={{ padding: '8px 14px', fontSize: 12 }} onClick={() => setData({ ...data, logoDataUrl: '' })}>
+                      <Trash2 size={13} /> Remove logo
+                    </button>
+                  )}
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 6 }}>
+                  Client-side only — the artwork never leaves this device, and it is never included in a share link.
+                </div>
+                <div style={{ marginTop: 10 }}>
+                  <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Or start with a studio vector emblem:</span>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+                    {EMBLEMS.map((em) => (
+                      <button
+                        key={em.id}
+                        type="button"
+                        aria-pressed={data.emblem === em.id}
+                        onClick={() => setData({ ...data, emblem: data.emblem === em.id ? '' : (em.id as EmblemId), logoDataUrl: '' })}
+                        style={{
+                          display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4,
+                          padding: '10px 12px', borderRadius: 12, cursor: 'pointer',
+                          border: `1.5px solid ${data.emblem === em.id ? 'var(--accent-orange-solid)' : 'rgba(17,18,21,0.12)'}`,
+                          background: data.emblem === em.id ? '#FFF4ED' : '#FFFFFF',
+                          color: 'var(--ink-primary)',
+                        }}
+                      >
+                        <span style={{ color: 'var(--accent-orange-solid)' }}>
+                          <Emblem id={em.id} size={30} />
+                        </span>
+                        <span style={{ fontSize: 11, fontWeight: 600 }}>{em.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              {/* Structured QR editor */}
+              <div style={{ background: 'var(--bg-surface-recessed)', borderRadius: 14, padding: 12 }}>
+                <span style={{ fontSize: 13, fontWeight: 600 }}>Scannable QR Code</span>
+                <div className="segmented-group" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+                  {([
+                    ['link', 'Link'],
+                    ['whatsapp', 'WhatsApp'],
+                    ['upi', 'UPI Pay'],
+                    ['instagram', 'Instagram'],
+                  ] as const).map(([v, label]) => (
                     <button
-                      key={value}
+                      key={v}
                       type="button"
-                      role="radio"
-                      aria-checked={data.codeType === value}
-                      className="segmented-option"
-                      title={hint}
-                      onClick={() => setData({ ...data, codeType: value as LabelData['codeType'] })}
+                      className={`segmented-option ${(data.qrAction || (data.codeType === 'qr-upi' ? 'upi' : data.codeType === 'qr-whatsapp' ? 'whatsapp' : 'link')) === v ? 'selected' : ''}`}
+                      onClick={() => {
+                        const codeType = v === 'upi' ? 'qr-upi' : v === 'whatsapp' ? 'qr-whatsapp' : 'qr-url';
+                        setData({ ...data, qrAction: v, codeType });
+                      }}
                     >
                       {label}
                     </button>
                   ))}
                 </div>
+                {(() => {
+                  const action = data.qrAction || (data.codeType === 'qr-upi' ? 'upi' : data.codeType === 'qr-whatsapp' ? 'whatsapp' : 'link');
+                  if (action === 'link') {
+                    return (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
+                        <div>
+                          <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Destination URL or Text</label>
+                          <input className="input-recessed-box" placeholder="https://your-shop.example" value={data.codeValue} onChange={(e) => setData({ ...data, codeValue: e.target.value })} />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>QR Caption</label>
+                          <input className="input-recessed-box" placeholder="Scan to visit" value={data.qrCaption || ''} onChange={(e) => setData({ ...data, qrCaption: e.target.value })} />
+                        </div>
+                      </div>
+                    );
+                  }
+                  if (action === 'whatsapp') {
+                    return (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: '90px 1fr', gap: 10 }}>
+                          <div>
+                            <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Country</label>
+                            <input className="input-recessed-box" value={data.whatsappCountryCode || '+91'} onChange={(e) => setData({ ...data, whatsappCountryCode: e.target.value })} />
+                          </div>
+                          <div>
+                            <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>WhatsApp Number</label>
+                            <input className="input-recessed-box" placeholder="98765 43210" value={data.whatsappNumber || ''} onChange={(e) => setData({ ...data, whatsappNumber: e.target.value })} />
+                          </div>
+                        </div>
+                        <div>
+                          <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Pre-filled Reorder Message (optional)</label>
+                          <input className="input-recessed-box" placeholder="Hi! I would like to reorder." value={data.whatsappMessage} onChange={(e) => setData({ ...data, whatsappMessage: e.target.value })} />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>QR Caption</label>
+                          <input className="input-recessed-box" placeholder="WhatsApp to reorder" value={data.qrCaption || ''} onChange={(e) => setData({ ...data, qrCaption: e.target.value })} />
+                        </div>
+                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)', overflowWrap: 'anywhere' }}>
+                          Payload: {buildSmartQrPayload({ ...data, qrAction: 'whatsapp' })}
+                        </div>
+                      </div>
+                    );
+                  }
+                  if (action === 'upi') {
+                    const vpaOk = isValidVpa(data.codeValue);
+                    return (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
+                        <div>
+                          <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>UPI ID (VPA)</label>
+                          <input className="input-recessed-box" placeholder="yourname@okhdfcbank" value={data.codeValue} onChange={(e) => setData({ ...data, codeValue: e.target.value })} />
+                          {data.codeValue && !vpaOk && (
+                            <div style={{ fontSize: 12, color: '#B91C1C', marginTop: 4 }}>
+                              Enter a valid UPI ID with @ (works with GPay, PhonePe, Paytm &amp; BHIM)
+                            </div>
+                          )}
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                          <div>
+                            <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Payee / Shop Name</label>
+                            <input className="input-recessed-box" value={data.upiPayeeName} onChange={(e) => setData({ ...data, upiPayeeName: e.target.value })} />
+                          </div>
+                          <div>
+                            <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Amount ₹ (optional)</label>
+                            <input className="input-recessed-box" placeholder="299" value={data.upiAmount} onChange={(e) => setData({ ...data, upiAmount: e.target.value })} />
+                          </div>
+                        </div>
+                        <div>
+                          <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Payment Note (optional)</label>
+                          <input className="input-recessed-box" placeholder="Thanks for shopping with us" value={data.footerNote} onChange={(e) => setData({ ...data, footerNote: e.target.value })} />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>QR Caption</label>
+                          <input className="input-recessed-box" placeholder="Scan to pay via UPI" value={data.qrCaption || ''} onChange={(e) => setData({ ...data, qrCaption: e.target.value })} />
+                        </div>
+                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)', overflowWrap: 'anywhere' }}>
+                          Payload: {buildSmartQrPayload({ ...data, qrAction: 'upi' })}
+                        </div>
+                      </div>
+                    );
+                  }
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
+                      <div>
+                        <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Instagram Username</label>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 14, color: 'var(--ink-secondary)' }}>@</span>
+                          <input className="input-recessed-box" placeholder="yourshop" value={(data.instagramHandle || '').replace(/^@/, '')} onChange={(e) => setData({ ...data, instagramHandle: e.target.value.replace(/^@/, '') })} />
+                        </div>
+                        <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 4 }}>
+                          Links directly to instagram.com/{(data.instagramHandle || 'yourshop').replace(/^@/, '')}
+                        </div>
+                      </div>
+                      <div>
+                        <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>QR Caption</label>
+                        <input className="input-recessed-box" placeholder="Follow on Instagram" value={data.qrCaption || ''} onChange={(e) => setData({ ...data, qrCaption: e.target.value })} />
+                      </div>
+                      <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)', overflowWrap: 'anywhere' }}>
+                        Payload: {buildSmartQrPayload({ ...data, qrAction: 'instagram' })}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
-              {data.codeType !== 'none' && (
+              {/* Barcode + Auto-Number */}
+              <div style={{ background: 'var(--bg-surface-recessed)', borderRadius: 14, padding: 12 }}>
+                <span style={{ fontSize: 13, fontWeight: 600 }}>Retail Barcode (Code 128 / EAN-13 / UPC-A)</span>
+                <div className="segmented-group" style={{ marginTop: 8 }}>
+                  {([
+                    ['code128', 'Code 128'],
+                    ['ean13', 'EAN-13'],
+                    ['upc-a', 'UPC-A'],
+                  ] as const).map(([v, label]) => (
+                    <button
+                      key={v}
+                      type="button"
+                      className={`segmented-option ${data.codeType === v ? 'selected' : ''}`}
+                      onClick={() => setData({ ...data, codeType: v, qrAction: undefined })}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, marginTop: 10, cursor: 'pointer' }}>
+                  <input type="checkbox" checked={Boolean(data.syncBarcode)} onChange={(e) => setData({ ...data, syncBarcode: e.target.checked })} />
+                  Sync barcode with Auto-Number — each label encodes its own unique barcode
+                </label>
+                <div style={{ marginTop: 12 }}>
+                  <span style={{ fontSize: 13, fontWeight: 600 }}>Auto-Numbered Batch / Serial IDs</span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                    {AUTO_NUMBER_PRESETS.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className="btn-tactile"
+                        style={{ padding: '7px 12px', fontSize: 12 }}
+                        onClick={() => {
+                          setSerialPrefix(p.prefix);
+                          setSerialStart(p.start);
+                          setSerialEnabled(true);
+                        }}
+                      >
+                        {p.name}
+                      </button>
+                    ))}
+                  </div>
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginTop: 10 }}>
+                    <label style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>
+                      Prefix:{' '}
+                      <input value={serialPrefix} onChange={(e) => setSerialPrefix(e.target.value)} style={{ width: 72, padding: '4px 8px', borderRadius: 8, border: '1px solid #ccc' }} />
+                    </label>
+                    <label style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>
+                      Start #:{' '}
+                      <input type="number" min={0} value={serialStart} onChange={(e) => setSerialStart(parseInt(e.target.value, 10) || 1)} style={{ width: 70, padding: '4px 8px', borderRadius: 8, border: '1px solid #ccc' }} />
+                    </label>
+                    <label style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>
+                      Digits:{' '}
+                      <input type="number" min={1} max={6} value={4} onChange={() => undefined} style={{ width: 52, padding: '4px 8px', borderRadius: 8, border: '1px solid #ccc' }} />
+                    </label>
+                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--ink-secondary)' }}>
+                      {serialEnabled && serializedBatch.length > 0
+                        ? `e.g. ${serializedBatch[0].serialNumber} → ${serializedBatch[serializedBatch.length - 1].serialNumber}`
+                        : 'e.g. #0001 → #0030'}
+                    </span>
+                  </div>
+                  <button
+                    className="btn-tactile"
+                    style={{ padding: '8px 14px', fontSize: 12, marginTop: 10 }}
+                    onClick={() => {
+                      const next = serialStart + totalSlots;
+                      setSerialStart(next);
+                      setExportNote(`Advanced to the next sheet — serials now start at ${serialPrefix}${String(next).padStart(4, '0')}.`);
+                    }}
+                  >
+                    <ArrowRight size={14} /> Advance to Next Sheet (+{totalSlots})
+                  </button>
+                  <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 8 }}>
+                    CSV rows still win over auto-number when present — a batch row&apos;s own code is never overwritten.
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'style' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              {/* Style section */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div style={{ fontWeight: 600, fontSize: 14 }}>Style</div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(data.inkSaver || data.monochromeThermal)}
+                    onChange={(e) => setData({ ...data, inkSaver: e.target.checked, monochromeThermal: e.target.checked })}
+                  />
+                  Ink-Saver / Thermal B&amp;W — pure white background + black ink only, for laser &amp; thermal printers
+                </label>
+                <div>
+                  <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Colour Palette — overrides the category accent (default stays the template&apos;s accent)</span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
+                    {PALETTES.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        aria-pressed={data.palette === p.id}
+                        onClick={() => setData({ ...data, palette: data.palette === p.id ? undefined : p.id })}
+                        style={{
+                          display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 10px', borderRadius: 9999,
+                          border: `1.5px solid ${data.palette === p.id ? p.color : 'rgba(17,18,21,0.12)'}`,
+                          background: '#FFFFFF', cursor: 'pointer', fontSize: 12, fontWeight: 600,
+                        }}
+                      >
+                        <span style={{ width: 14, height: 14, borderRadius: '50%', background: p.color, display: 'inline-block' }} />
+                        {p.name}
+                      </button>
+                    ))}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+                    <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Custom Brand #HEX</label>
+                    <input
+                      type="color"
+                      value={data.paletteColor || '#111215'}
+                      onChange={(e) => setData({ ...data, palette: 'custom', paletteColor: e.target.value })}
+                      style={{ width: 40, height: 32, padding: 2, borderRadius: 8, border: '1px solid #ccc', background: '#FFFFFF' }}
+                    />
+                    <input
+                      className="input-recessed-box"
+                      style={{ maxWidth: 110, fontFamily: 'var(--font-mono)', fontSize: 12 }}
+                      placeholder="#111215"
+                      value={data.paletteColor || ''}
+                      onChange={(e) => setData({ ...data, palette: 'custom', paletteColor: e.target.value })}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Typography Style</span>
+                  <div className="segmented-group" style={{ marginTop: 6 }}>
+                    {([
+                      ['editorial', 'Editorial (Serif)'],
+                      ['modern', 'Modern (Inter)'],
+                      ['mono', 'Mono'],
+                    ] as const).map(([v, label]) => (
+                      <button
+                        key={v}
+                        type="button"
+                        className={`segmented-option ${(data.typography || 'modern') === v ? 'selected' : ''}`}
+                        onClick={() => setData({ ...data, typography: v })}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Card Alignment</span>
+                  <div className="segmented-group" style={{ marginTop: 6 }}>
+                    {([
+                      ['split', 'Split QR'],
+                      ['left', 'Left'],
+                      ['center', 'Centered'],
+                    ] as const).map(([v, label]) => (
+                      <button
+                        key={v}
+                        type="button"
+                        className={`segmented-option ${(data.alignment || 'split') === v ? 'selected' : ''}`}
+                        onClick={() => setData({ ...data, alignment: v as LabelData['alignment'] })}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <div>
                   <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
-                    {data.codeType === 'qr-upi' ? 'Merchant UPI ID (VPA)' : data.codeType === 'qr-whatsapp' ? 'WhatsApp Number (with 91 country code)' : 'Barcode / URL Value'}
+                    Text Scale — {Math.round((data.textScale || 1) * 100)}%
                   </label>
-                  <input className="input-recessed-box" value={data.codeValue} onChange={(e) => setData({ ...data, codeValue: e.target.value })} />
-                </div>
-              )}
-              {data.codeType === 'qr-upi' && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Payee Name</label>
-                    <input className="input-recessed-box" value={data.upiPayeeName} onChange={(e) => setData({ ...data, upiPayeeName: e.target.value })} />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6 }}>
+                    <input
+                      type="range"
+                      min={80}
+                      max={130}
+                      step={5}
+                      value={Math.round((data.textScale || 1) * 100)}
+                      onChange={(e) => setData({ ...data, textScale: parseInt(e.target.value, 10) / 100 })}
+                      style={{ flex: 1 }}
+                    />
+                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, minWidth: 44, textAlign: 'right' }}>
+                      {Math.round((data.textScale || 1) * 100)}%
+                    </span>
                   </div>
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Fixed Amount (Rs.)</label>
-                    <input className="input-recessed-box" placeholder="Optional" value={data.upiAmount} onChange={(e) => setData({ ...data, upiAmount: e.target.value })} />
-                  </div>
                 </div>
-              )}
-              {data.codeType === 'qr-whatsapp' && (
+              </div>
+              <hr className="dotted-divider" />
+              {/* Finish section */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div style={{ fontWeight: 600, fontSize: 14 }}>Finish</div>
                 <div>
-                  <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Pre-Filled Customer Reorder Message</label>
-                  <input className="input-recessed-box" value={data.whatsappMessage} onChange={(e) => setData({ ...data, whatsappMessage: e.target.value })} />
-                </div>
-              )}
-              {data.codeType === 'qr-wifi' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Wi-Fi Network Name (SSID)</label>
-                    <input className="input-recessed-box" value={data.wifiSsid || ''} onChange={(e) => setData({ ...data, wifiSsid: e.target.value })} />
-                  </div>
-                  <div>
-                    <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Wi-Fi Password</label>
-                    <input className="input-recessed-box" value={data.wifiPassword || ''} onChange={(e) => setData({ ...data, wifiPassword: e.target.value })} />
-                  </div>
-                  <div>
-                    <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Security</span>
-                    <div className="segmented-group" style={{ marginTop: 6 }}>
-                      {(['WPA', 'WEP', 'nopass'] as const).map((v) => (
-                        <button
-                          key={v}
-                          type="button"
-                          role="radio"
-                          aria-checked={(data.wifiAuth || 'WPA') === v}
-                          className="segmented-option"
-                          onClick={() => setData({ ...data, wifiAuth: v })}
-                        >
-                          {v === 'nopass' ? 'Open' : v}
-                        </button>
-                      ))}
-                    </div>
+                  <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Full-Bleed Pattern &amp; Watermark</span>
+                  <div className="segmented-group" style={{ marginTop: 6, flexWrap: 'wrap' }}>
+                    {PATTERNS.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className={`segmented-option ${(data.pattern || 'none') === p.id ? 'selected' : ''}`}
+                        onClick={() => setData({ ...data, pattern: p.id })}
+                      >
+                        {p.name}
+                      </button>
+                    ))}
                   </div>
                 </div>
-              )}
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, marginTop: 8, cursor: 'pointer' }}>
-                <input type="checkbox" checked={data.monochromeThermal} onChange={(e) => setData({ ...data, monochromeThermal: e.target.checked })} />
-                Monochrome Thermal Ink-Saver Mode (Pure B&W)
-              </label>
+                <div>
+                  <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Diagonal Text Watermark (optional — e.g. SMALL BATCH, PROOF)</label>
+                  <input
+                    className="input-recessed-box"
+                    placeholder="PROOF"
+                    value={data.watermark || ''}
+                    onChange={(e) => setData({ ...data, watermark: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Border, Bleed &amp; Cut Marks</span>
+                  <div className="segmented-group" style={{ marginTop: 6, flexWrap: 'wrap' }}>
+                    {BORDER_STYLES.map((b) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        className={`segmented-option ${(data.borderStyle || 'none') === b.id ? 'selected' : ''}`}
+                        onClick={() => setData({ ...data, borderStyle: b.id })}
+                      >
+                        {b.name}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="segmented-group" style={{ marginTop: 8 }}>
+                    {([0, 2, 3] as const).map((mm) => (
+                      <button
+                        key={mm}
+                        type="button"
+                        className={`segmented-option ${(data.bleedMm ?? 0) === mm ? 'selected' : ''}`}
+                        onClick={() => setData({ ...data, bleedMm: mm })}
+                      >
+                        Bleed {mm === 0 ? 'None' : `${mm}mm`}
+                      </button>
+                    ))}
+                  </div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, marginTop: 10, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={Boolean(data.cropMarks ?? showCutGuides)} onChange={(e) => setData({ ...data, cropMarks: e.target.checked })} />
+                    Include corner crop / cut marks in PDF
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, marginTop: 8, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={data.showMarginBoundary !== false} onChange={(e) => setData({ ...data, showMarginBoundary: e.target.checked })} />
+                    Show margin boundary on screen (preview only, never print / PDF)
+                  </label>
+                </div>
+              </div>
             </div>
           )}
 
           {activeTab === 'sheet' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div>
+                <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Paper / Roll Format</span>
+                <div className="segmented-group" style={{ marginTop: 6, flexWrap: 'wrap' }}>
+                  {(['Letter', 'A4', 'Thermal', 'Custom'] as const).map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      className={`segmented-option ${paperFilter === f ? 'selected' : ''}`}
+                      onClick={() => setPaperFilter(paperFilter === f ? 'all' : f)}
+                    >
+                      {f}
+                    </button>
+                  ))}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10 }}>
+                  <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Display Units</span>
+                  <div className="segmented-group">
+                    {(['mm', 'in'] as const).map((u) => (
+                      <button key={u} type="button" className={`segmented-option ${units === u ? 'selected' : ''}`} onClick={() => setUnits(u)}>
+                        {u === 'mm' ? 'Millimetres' : 'Inches'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div style={{ fontSize: 12, marginTop: 8 }}>
+                  <button type="button" className="btn-tactile" style={{ padding: '6px 12px', fontSize: 12 }} onClick={() => document.getElementById('custom-grid-builder')?.scrollIntoView({ behavior: 'smooth' })}>
+                    Custom Sheet Builder ↓
+                  </button>
+                </div>
+              </div>
+              <div>
                 <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }} id="preset-label">
                   Physical Paper / Thermal Preset
                 </span>
                 <div className="preset-listbox" role="listbox" aria-labelledby="preset-label" style={{ marginTop: 6 }}>
-                  {presetGroups.map((group) => (
+                  {presetGroups
+                    .filter((group) => {
+                      if (paperFilter === 'all') return true;
+                      if (paperFilter === 'Letter') return group.cat === 'Avery US Letter';
+                      if (paperFilter === 'A4') return group.cat === 'Oddy A4 India' || group.cat === 'A4 Standard';
+                      if (paperFilter === 'Thermal') return group.cat === 'Direct Thermal';
+                      return group.cat === 'A4 Standard';
+                    })
+                    .map((group) => (
                     <div key={group.cat}>
                       <div className="preset-group-label">{group.cat}</div>
                       {group.items.map((s) => (
@@ -1398,11 +2507,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                           onClick={() => {
                             setPreset(s);
                             setSkippedSlots(new Set());
+                            setStartSlot(0);
                           }}
                         >
                           <span>{s.name}</span>
                           <span className="preset-size">
-                            {s.labelWidthMm}×{s.labelHeightMm} mm · {s.cols * s.rows} per sheet · {s.code}
+                            {formatDim(s.labelWidthMm, units)}×{formatDim(s.labelHeightMm, units)} · {s.cols * s.rows} per sheet · {s.code}
                           </span>
                         </button>
                       ))}
@@ -1411,10 +2521,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 </div>
               </div>
               <div style={{ background: 'var(--bg-surface-recessed)', padding: 14, borderRadius: 14, fontFamily: 'var(--font-mono)', fontSize: 12, lineHeight: 1.6 }}>
-                <div>Page: {preset.pageWidthMm} × {preset.pageHeightMm} mm</div>
+                <div>Page: {formatDim(preset.pageWidthMm, units)} × {formatDim(preset.pageHeightMm, units)}</div>
                 <div>Grid: {preset.cols} cols × {preset.rows} rows ({totalSlots}/sheet)</div>
-                <div>Slot: {preset.labelWidthMm} × {preset.labelHeightMm} mm</div>
-                <div>Margins: T {preset.marginTopMm}mm · L {preset.marginLeftMm}mm</div>
+                <div>Slot: {formatDim(preset.labelWidthMm, units)} × {formatDim(preset.labelHeightMm, units)}</div>
+                <div>Margins: T {formatDim(preset.marginTopMm, units)} · L {formatDim(preset.marginLeftMm, units)}</div>
               </div>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
                 <input type="checkbox" checked={duplexEnabled} onChange={(e) => setDuplexEnabled(e.target.checked)} />
@@ -1479,104 +2589,247 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   Apply Custom Grid
                 </button>
               </div>
+              <hr className="dotted-divider" />
+              {/* Grid Dimensions editor (in current display units) */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>Grid Dimensions — {units === 'in' ? 'inches' : 'mm'}</div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  {(
+                    [
+                      ['cols', 'Columns'],
+                      ['rows', 'Rows'],
+                      ['labelW', `Item Width (${units})`],
+                      ['labelH', `Item Height (${units})`],
+                      ['gapX', `Col Gap (${units})`],
+                      ['gapY', `Row Gap (${units})`],
+                      ['marginTop', `Top Margin (${units})`],
+                      ['marginLeft', `Left Margin (${units})`],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <div key={key}>
+                      <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>{label}</label>
+                      <input
+                        type="number"
+                        step={key === 'cols' || key === 'rows' ? 1 : units === 'in' ? 0.02 : 0.5}
+                        min={0}
+                        className="input-recessed-box"
+                        placeholder={
+                          key === 'cols' ? String(preset.cols)
+                            : key === 'rows' ? String(preset.rows)
+                            : key === 'labelW' ? (units === 'in' ? (preset.labelWidthMm / 25.4).toFixed(2) : String(preset.labelWidthMm))
+                            : key === 'labelH' ? (units === 'in' ? (preset.labelHeightMm / 25.4).toFixed(2) : String(preset.labelHeightMm))
+                            : key === 'gapX' ? (units === 'in' ? (preset.gapXMm / 25.4).toFixed(2) : String(preset.gapXMm))
+                            : key === 'gapY' ? (units === 'in' ? (preset.gapYMm / 25.4).toFixed(2) : String(preset.gapYMm))
+                            : key === 'marginTop' ? (units === 'in' ? (preset.marginTopMm / 25.4).toFixed(2) : String(preset.marginTopMm))
+                            : (units === 'in' ? (preset.marginLeftMm / 25.4).toFixed(2) : String(preset.marginLeftMm))
+                        }
+                        value={gridForm[key] || ''}
+                        onChange={(e) => setGridForm({ ...gridForm, [key]: parseFloat(e.target.value) || 0 })}
+                      />
+                    </div>
+                  ))}
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    className="btn-tactile"
+                    onClick={() => {
+                      const toMm = (v: number, fallback: number) => (v > 0 ? (units === 'in' ? v * 25.4 : v) : fallback);
+                      const cols = Math.max(1, Math.floor(gridForm.cols) || preset.cols);
+                      const rows = Math.max(1, Math.floor(gridForm.rows) || preset.rows);
+                      const labelW = Math.round(toMm(gridForm.labelW, preset.labelWidthMm) * 10) / 10;
+                      const labelH = Math.round(toMm(gridForm.labelH, preset.labelHeightMm) * 10) / 10;
+                      const gapX = toMm(gridForm.gapX, preset.gapXMm);
+                      const gapY = toMm(gridForm.gapY, preset.gapYMm);
+                      const marginTop = toMm(gridForm.marginTop, preset.marginTopMm);
+                      const marginLeft = toMm(gridForm.marginLeft, preset.marginLeftMm);
+                      const needW = marginLeft * 2 + cols * labelW + (cols - 1) * gapX;
+                      const needH = marginTop * 2 + rows * labelH + (rows - 1) * gapY;
+                      if (cols * rows <= 0) {
+                        setGridMsg('Columns × rows must be at least 1 — nothing changed.');
+                        return;
+                      }
+                      if (needW > preset.pageWidthMm + 0.5 || needH > preset.pageHeightMm + 0.5) {
+                        setGridMsg(
+                          `That grid needs ${Math.round(needW)}×${Math.round(needH)} mm — bigger than the ${preset.pageWidthMm}×${preset.pageHeightMm} mm page. Reduce columns, rows or label size.`
+                        );
+                        return;
+                      }
+                      const custom: SheetPreset = {
+                        ...preset,
+                        id: `custom-grid-${Date.now()}`,
+                        name: `Custom Grid ${cols}×${rows}`,
+                        code: 'CUSTOM',
+                        cols, rows, labelWidthMm: labelW, labelHeightMm: labelH,
+                        gapXMm: Math.round(gapX * 10) / 10, gapYMm: Math.round(gapY * 10) / 10,
+                        marginTopMm: Math.round(marginTop * 10) / 10, marginLeftMm: Math.round(marginLeft * 10) / 10,
+                      };
+                      setCustomPreset(custom);
+                      setPreset(custom);
+                      setSkippedSlots(new Set());
+                      setGridMsg(`Grid applied — ${cols}×${rows}, ${labelW}×${labelH} mm labels. Sheet preview + PDF update live.`);
+                    }}
+                  >
+                    Apply Grid
+                  </button>
+                  <button
+                    className="btn-tactile"
+                    onClick={() => {
+                      // Center Grid: recompute margins to centre the grid.
+                      const gapX = preset.gapXMm;
+                      const gapY = preset.gapYMm;
+                      const ml = Math.max(0, (preset.pageWidthMm - (preset.cols * preset.labelWidthMm + (preset.cols - 1) * gapX)) / 2);
+                      const mt = Math.max(0, (preset.pageHeightMm - (preset.rows * preset.labelHeightMm + (preset.rows - 1) * gapY)) / 2);
+                      const custom: SheetPreset = {
+                        ...preset,
+                        id: `custom-grid-${Date.now()}`,
+                        name: `Custom Grid ${preset.cols}×${preset.rows} (centred)`,
+                        code: 'CUSTOM',
+                        marginLeftMm: Math.round(ml * 10) / 10,
+                        marginTopMm: Math.round(mt * 10) / 10,
+                      };
+                      setCustomPreset(custom);
+                      setPreset(custom);
+                      setGridMsg(`Grid centred — margins T ${Math.round(mt * 10) / 10} mm · L ${Math.round(ml * 10) / 10} mm.`);
+                    }}
+                  >
+                    Center Grid
+                  </button>
+                </div>
+                {gridMsg && <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>{gridMsg}</div>}
+                {/* Die-Cut Shape: Sharp / Rounded / Circle + radius slider (mm). */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, background: 'var(--bg-surface-recessed)', borderRadius: 14, padding: 12 }}>
+                  <div style={{ fontWeight: 600, fontSize: 13 }}>Die-Cut Shape</div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} role="group" aria-label="Die-cut shape">
+                    {(['sharp', 'rounded', 'circle'] as const).map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        aria-pressed={(data.dieCutShape || 'rounded') === s}
+                        onClick={() => setData({ ...data, dieCutShape: s, dieCutRadiusMm: s === 'rounded' ? data.dieCutRadiusMm ?? 3 : data.dieCutRadiusMm })}
+                        style={{
+                          minHeight: 44, padding: '8px 14px', borderRadius: 999, border: '1px solid #ccc', cursor: 'pointer', textTransform: 'capitalize',
+                          background: (data.dieCutShape || 'rounded') === s ? 'var(--ink-primary)' : '#FFFFFF',
+                          color: (data.dieCutShape || 'rounded') === s ? '#FFFFFF' : 'var(--ink-primary)',
+                        }}
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                  {(data.dieCutShape || 'rounded') === 'rounded' && (
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12 }}>
+                      Radius (mm):
+                      <input
+                        type="range"
+                        min={0}
+                        max={10}
+                        step={0.5}
+                        value={data.dieCutRadiusMm ?? 3}
+                        onChange={(e) => setData({ ...data, dieCutShape: 'rounded', dieCutRadiusMm: parseFloat(e.target.value) })}
+                        style={{ flex: 1, minWidth: 120 }}
+                      />
+                      <span style={{ fontFamily: 'var(--font-mono)', minWidth: 48 }}>{data.dieCutRadiusMm ?? 3} mm</span>
+                    </label>
+                  )}
+                  <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
+                    {data.dieCutShape === 'circle'
+                      ? 'Circle — corner radius is half the short side (round presets).'
+                      : data.dieCutShape === 'sharp'
+                        ? 'Sharp — square corners, no radius.'
+                        : `Rounded — ${data.dieCutRadiusMm ?? 3} mm corners (clamped to half the short side). Preview + PDF.`}
+                  </div>
+                </div>
+              </div>
+              <hr className="dotted-divider" />
+              {/* Printer Calibration & Pages */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>Printer Calibration &amp; Pages</div>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <label style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>
+                    Nudge X ({units}):{' '}
+                    <input
+                      type="number"
+                      step={0.5}
+                      value={units === 'in' ? Math.round((calibration.xMm / 25.4) * 100) / 100 : calibration.xMm}
+                      onChange={(e) => setCalibration({ ...calibration, xMm: units === 'in' ? (parseFloat(e.target.value) || 0) * 25.4 : parseFloat(e.target.value) || 0 })}
+                      style={{ width: 68, padding: '4px 8px', borderRadius: 8, border: '1px solid #ccc' }}
+                    />
+                  </label>
+                  <label style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>
+                    Nudge Y ({units}):{' '}
+                    <input
+                      type="number"
+                      step={0.5}
+                      value={units === 'in' ? Math.round((calibration.yMm / 25.4) * 100) / 100 : calibration.yMm}
+                      onChange={(e) => setCalibration({ ...calibration, yMm: units === 'in' ? (parseFloat(e.target.value) || 0) * 25.4 : parseFloat(e.target.value) || 0 })}
+                      style={{ width: 68, padding: '4px 8px', borderRadius: 8, border: '1px solid #ccc' }}
+                    />
+                  </label>
+                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--ink-secondary)' }}>
+                    Pages (PDF): {pagesCount}
+                  </span>
+                  <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={handleTestGridPdf}>
+                    <Printer size={14} /> Test Sheet PDF
+                  </button>
+                </div>
+                <div>
+                  <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Saved Printer Profiles</span>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6, alignItems: 'center' }}>
+                    {printerProfiles.length === 0 ? (
+                      <span style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>No profiles saved yet.</span>
+                    ) : (
+                      printerProfiles.map((p) => (
+                        <button
+                          key={p.name}
+                          type="button"
+                          className="btn-tactile"
+                          style={{ padding: '7px 12px', fontSize: 12, background: activeProfile === p.name ? 'var(--bg-surface-recessed)' : undefined }}
+                          onClick={() => applyPrinterProfile(p.name)}
+                        >
+                          {p.name} ({p.xMm}, {p.yMm}mm)
+                        </button>
+                      ))
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                    <input
+                      className="input-recessed-box"
+                      style={{ maxWidth: 180, padding: '7px 10px', fontSize: 12 }}
+                      placeholder="Printer name, e.g. HP LaserJet"
+                      value={profileName}
+                      onChange={(e) => setProfileName(e.target.value)}
+                    />
+                    <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={savePrinterProfile} disabled={!profileName.trim()}>
+                      <Save size={14} /> Save Current
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Start at slot on Page 1 (skip already-used stickers)</label>
+                  <select
+                    className="input-recessed-box"
+                    style={{ marginTop: 6 }}
+                    value={startSlot}
+                    onChange={(e) => applyStartSlot(parseInt(e.target.value, 10))}
+                  >
+                    <option value={0}>Full fresh sheet</option>
+                    {Array.from({ length: totalSlots - 1 }, (_, i) => (
+                      <option key={i + 1} value={i + 1}>
+                        Start at Slot #{i + 2} (skip {i + 1} used)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
             </div>
           )}
 
-          {activeTab === 'batch' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
-                  Paste CSV — header row: title, subtitle, brandName, codeValue, mrp, netWeight, mfgDate, shelfLifeMonths, fssaiNumber, dietaryMark, codeType
-                </label>
-                <textarea
-                  rows={6}
-                  className="input-recessed-box"
-                  style={{ resize: 'vertical', fontFamily: 'var(--font-mono)', fontSize: 12 }}
-                  placeholder={'title,subtitle,codeValue,mrp\nHomestyle Pickle,100% Preservative Free,8901234560013,299'}
-                  value={batchText}
-                  onChange={(e) => setBatchText(e.target.value)}
-                />
-              </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button className="btn-tactile" style={{ padding: '8px 14px', fontSize: 12 }} onClick={handleParseBatch}>
-                  <FileText size={14} /> Parse CSV
-                </button>
-                <button
-                  className="btn-tactile"
-                  style={{ padding: '8px 14px', fontSize: 12 }}
-                  onClick={() => {
-                    setBatchText(SAMPLE_CSV);
-                    setBatchRows(parseCsvBatch(SAMPLE_CSV, data));
-                  }}
-                >
-                  Load sample
-                </button>
-                <button
-                  className="btn-tactile"
-                  style={{ padding: '8px 14px', fontSize: 12 }}
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <Upload size={14} /> Upload .csv
-                </button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".csv,text/csv"
-                  style={{ display: 'none' }}
-                  onChange={(e) => {
-                    handleBatchFile(e.target.files?.[0]);
-                    e.target.value = '';
-                  }}
-                />
-                {batchRows.length > 0 && (
-                  <button className="btn-tactile" style={{ padding: '8px 14px', fontSize: 12 }} onClick={() => setBatchRows([])}>
-                    <X size={14} /> Clear batch
-                  </button>
-                )}
-              </div>
-              <div style={{ background: 'var(--bg-surface-recessed)', padding: 14, borderRadius: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
-                  <input type="checkbox" checked={serialEnabled} onChange={(e) => setSerialEnabled(e.target.checked)} />
-                  Auto-serialization — sequential codes on every label
-                </label>
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-                  <label style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>
-                    Prefix:{' '}
-                    <input value={serialPrefix} onChange={(e) => setSerialPrefix(e.target.value)} style={{ width: 52, padding: '4px 8px', borderRadius: 8, border: '1px solid #ccc' }} />
-                  </label>
-                  <label style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>
-                    Start at:{' '}
-                    <input type="number" min={0} value={serialStart} onChange={(e) => setSerialStart(parseInt(e.target.value, 10) || 1)} style={{ width: 70, padding: '4px 8px', borderRadius: 8, border: '1px solid #ccc' }} />
-                  </label>
-                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--ink-secondary)' }}>
-                    {serialEnabled && serializedBatch.length > 0
-                      ? `e.g. ${serializedBatch[0].serialNumber} → ${serializedBatch[serializedBatch.length - 1].serialNumber}`
-                      : 'e.g. #0001 → #0030'}
-                  </span>
-                </div>
-              </div>
-              {serializedBatch.length > 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-secondary)' }}>
-                    {serializedBatch.length} row(s) — fills sequential slots across multi-page PDFs. Click a row to inspect it.
-                  </div>
-                  {serializedBatch.slice(0, 10).map((row, i) => (
-                    <button
-                      key={i}
-                      className="btn-tactile"
-                      style={{ justifyContent: 'space-between', padding: '8px 12px', fontSize: 12 }}
-                      onClick={() => setData(row)}
-                    >
-                      <span style={{ fontFamily: 'var(--font-mono)' }}>{row.serialNumber || `#${i + 1}`}</span>
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, textAlign: 'left', marginLeft: 8 }}>{row.title}</span>
-                      <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--ink-secondary)' }}>{row.codeValue}</span>
-                    </button>
-                  ))}
-                  {serializedBatch.length > 10 && (
-                    <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>…and {serializedBatch.length - 10} more rows.</div>
-                  )}
-                </div>
-              )}
+          {batchActive && (
+            <div style={{ background: 'var(--bg-surface-recessed)', borderRadius: 14, padding: 12, fontSize: 12, color: 'var(--ink-secondary)' }}>
+              Batch active: {serializedBatch.length} row(s) — fills sequential slots across multi-page PDFs. CSV rows win over auto-number; skipped slots apply to page 1 only.
+              <button className="btn-tactile" style={{ padding: '6px 12px', fontSize: 12, marginLeft: 8 }} onClick={() => setBatchRows([])}>
+                <X size={13} /> Clear batch
+              </button>
             </div>
           )}
         </aside>
@@ -1592,6 +2845,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             backgroundImage: 'radial-gradient(circle, rgba(17, 18, 21, 0.10) 1px, transparent 1.3px)',
             backgroundSize: '14px 14px',
             overflow: 'auto',
+            /* Sticky preview: stays at the top while the long inspector
+               scrolls, so the label/sheet is visible on first paint. */
+            position: 'sticky',
+            top: 12,
           }}
         >
           <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)', marginBottom: 14 }}>
@@ -1605,18 +2862,18 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             <div
               className="single-label-card"
               style={{
-                /* The label fills its inspector: render at 4.6 px/mm, then
-                   transform-scale the whole card (fonts, code and all) to
-                   contain 900×760 — the section is 938×822 at 1920px, so
-                   a wide label (Avery 5371) fills ~96% of its width and
-                   a tall label (4×6 thermal) fills ~92% of its height.
-                   The old 760×460 box left a tall label at ~32% width. */
+                /* 20% padding rule: the label occupies at most 80% of its
+                   inspector frame (720×608 of the 900×760 box), centred
+                   both axes with equal padding all round — large tall or
+                   wide labels never touch the frame edge. Full preview:
+                   contain-fit, never cropped (singleFit shrinks content
+                   inside the fixed label box). */
                 width:
                   preset.labelWidthMm *
-                  Math.min(900 / preset.labelWidthMm, 760 / preset.labelHeightMm),
+                  Math.min(576 / preset.labelWidthMm, 486.4 / preset.labelHeightMm),
                 height:
                   preset.labelHeightMm *
-                  Math.min(900 / preset.labelWidthMm, 760 / preset.labelHeightMm),
+                  Math.min(576 / preset.labelWidthMm, 486.4 / preset.labelHeightMm),
                 borderRadius: 14,
                 overflow: 'hidden',
                 boxShadow: '0 14px 34px rgba(17,18,21,0.12)',
@@ -1629,7 +2886,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   width: preset.labelWidthMm * 4.6,
                   height: preset.labelHeightMm * 4.6,
                   transform: `scale(${
-                    Math.min(900 / preset.labelWidthMm, 760 / preset.labelHeightMm) / 4.6
+                    Math.min(576 / preset.labelWidthMm, 486.4 / preset.labelHeightMm) / 4.6
                   })`,
                   transformOrigin: 'top left',
                 }}
@@ -1761,11 +3018,14 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       {/* Sticky export bar — always reachable, even on a phone */}
       <div id="export-bar" className="export-bar" style={{ bottom: 26 }}>
         <span className="export-summary">
-          {preset.name} · {preset.labelWidthMm}×{preset.labelHeightMm} mm · {pagesCount} page{pagesCount === 1 ? '' : 's'}
+          {preset.name} · {formatDim(preset.labelWidthMm, units)}×{formatDim(preset.labelHeightMm, units)} · {pagesCount} page{pagesCount === 1 ? '' : 's'}
         </span>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button className="btn-vermilion" onClick={handlePrint} title="Print this sheet now — one tap">
             <Printer size={16} /> Print
+          </button>
+          <button className="btn-tactile" onClick={() => void handleTestRowPdf()} disabled={isExporting} title="Print/export only the first row">
+            Test Row 1
           </button>
           <button className="btn-tactile" onClick={() => void handleExportPng()} disabled={isExporting}>
             <ImageIcon size={15} /> PNG 300 DPI
@@ -1773,12 +3033,132 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           <button className="btn-tactile" onClick={() => void handleExportSvg()} disabled={isExporting}>
             <FileText size={15} /> SVG
           </button>
+          <button className="btn-tactile" onClick={() => void handleExportZip()} disabled={isExporting} title="All labels as 300 DPI PNGs in one .zip">
+            ZIP
+          </button>
+          <button className="btn-tactile" onClick={handleTestGridPdf} title="Low-ink alignment test grid PDF">
+            <Grid size={15} /> Test Grid
+          </button>
+          <button className="btn-tactile" onClick={() => setShowShareModal(true)} title="Open this exact sheet on PC or phone — no login">
+            <Share2 size={15} /> Open on PC
+          </button>
           <button className="btn-tactile" onClick={() => void handleExportPdf()} disabled={isExporting}>
             <Download size={15} />
-            {isExporting ? 'Rendering…' : 'Export 100% PDF'}
+            {isExporting ? 'Rendering…' : `Export 100% PDF (${exactQty || (batchActive ? serializedBatch.length : activeCount)})`}
           </button>
         </div>
       </div>
+
+      {/* Quick-Edit bar — sticky bottom, edits ALL labels on the sheet at once */}
+      <div
+        style={{
+          position: 'sticky', bottom: 0, zIndex: 30, margin: '0 auto', maxWidth: 1400, width: '100%',
+          padding: '10px 24px', background: 'var(--bg-surface-primary)', borderTop: '1px solid var(--border-hairline)',
+          display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center',
+        }}
+      >
+        <span style={{ fontWeight: 600, fontSize: 13 }}>Quick-Edit ({exactQty || (batchActive ? serializedBatch.length : activeCount)} labels)</span>
+        <input
+          className="input-recessed-box"
+          style={{ maxWidth: 150, padding: '7px 10px', fontSize: 12 }}
+          placeholder="BRAND"
+          value={data.brandName}
+          onChange={(e) => setData({ ...data, brandName: e.target.value })}
+        />
+        <input
+          className="input-recessed-box"
+          style={{ maxWidth: 150, padding: '7px 10px', fontSize: 12 }}
+          placeholder="TITLE"
+          value={data.title}
+          onChange={(e) => setData({ ...data, title: e.target.value })}
+        />
+        <input
+          className="input-recessed-box"
+          style={{ maxWidth: 110, padding: '7px 10px', fontSize: 12 }}
+          placeholder="MRP / SPEC"
+          value={data.mrp}
+          onChange={(e) => setData({ ...data, mrp: e.target.value })}
+        />
+        <button
+          className="btn-tactile"
+          style={{ padding: '7px 12px', fontSize: 12 }}
+          onClick={() => {
+            const chips = randomSampleChips(1);
+            if (chips[0]) setData({ ...data, brandName: chips[0].brand, title: chips[0].title, mrp: chips[0].mrp });
+          }}
+        >
+          <Shuffle size={13} /> Try sample
+        </button>
+        <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={() => setViewMode('single')}>
+          Zoom Single Label →
+        </button>
+        <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', marginLeft: 'auto' }}>
+          <span style={{ fontSize: 11, fontWeight: 700, background: '#15803D', color: '#FFFFFF', borderRadius: 999, padding: '3px 9px' }}>✓ 100% Scale ({preset.pageWidthMm > 200 ? 'A4' : 'Letter'})</span>
+          <span style={{ fontSize: 11, fontWeight: 700, background: marginsSafe ? '#15803D' : '#B45309', color: '#FFFFFF', borderRadius: 999, padding: '3px 9px' }}>{marginsSafe ? '✓ Margins Safe' : '! Grid exceeds page'}</span>
+          <span style={{ fontSize: 11, fontWeight: 700, background: data.codeType.startsWith('qr-') && buildSmartQrPayload(data) ? '#15803D' : '#B45309', color: '#FFFFFF', borderRadius: 999, padding: '3px 9px' }}>
+            {data.codeType.startsWith('qr-') && buildSmartQrPayload(data) ? '✓ Scannable QR' : '! QR empty'}
+          </span>
+        </span>
+        <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={() => void handleTestRowPdf()} disabled={isExporting}>
+          Test Row 1
+        </button>
+        <button className="btn-vermilion" style={{ padding: '8px 16px' }} onClick={() => void handleExportPdf()} disabled={isExporting}>
+          <Download size={15} /> Download Print-Ready PDF ({exactQty || (batchActive ? serializedBatch.length : activeCount)} Labels)
+        </button>
+      </div>
+
+      {/* Modals */}
+      {showBatchModal && (
+        <BatchModal
+          template={initialTemplate}
+          base={data}
+          slotsPerPage={totalSlots}
+          onClose={() => setShowBatchModal(false)}
+          onApply={(rows) => {
+            setBatchRows(rows);
+            setExportNote(`${rows.length} label(s) applied from the batch table.`);
+          }}
+        />
+      )}
+      {showShareModal && (
+        <ShareModal templateId={initialTemplate.id} preset={preset} data={data} exactQty={exactQty || undefined} onClose={() => setShowShareModal(false)} />
+      )}
+      {showCalibrationModal && (
+        <CalibrationModal
+          preset={preset}
+          offset={calibration}
+          units={units}
+          labelCount={exactQty || (batchActive ? serializedBatch.length : activeCount)}
+          activeProfileName={activeProfile || undefined}
+          onNudge={handleNudge}
+          onExportPdf={() => { setShowCalibrationModal(false); void handleExportPdf(); }}
+          onPrintRow1={() => { setShowCalibrationModal(false); void handleTestRowPdf(); }}
+          onClose={() => setShowCalibrationModal(false)}
+        />
+      )}
+      {showPrintGuide && (
+        <div
+          role="dialog"
+          aria-label="Print Guide"
+          style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(17,18,21,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px 12px', overflowY: 'auto' }}
+          onClick={(e) => { if (e.target === e.currentTarget) setShowPrintGuide(false); }}
+        >
+          <div className="tactile-card" style={{ width: 'min(560px, 100%)', padding: 24 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+              <div style={{ fontWeight: 700, fontSize: 17 }}>How printing works</div>
+              <button className="btn-tactile" style={{ padding: '6px 10px' }} onClick={() => setShowPrintGuide(false)} aria-label="Close">
+                <X size={15} />
+              </button>
+            </div>
+            <div style={{ fontSize: 14, lineHeight: 1.7, color: 'var(--ink-secondary)', marginTop: 12 }}>
+              <p><strong>1. Print at 100% / Actual Size.</strong> Never &ldquo;Fit to page&rdquo; — the PDF is already at true size.</p>
+              <p><strong>2. One-tap print.</strong> Tap Print and your phone or computer&apos;s print dialog does the rest — it lists AirPrint printers on iPhone and Android system printers, including portable Bluetooth / Wi-Fi printers. Browsers can&apos;t talk to a Bluetooth printer directly, so the system dialog is the route.</p>
+              <p><strong>3. Test first.</strong> Print Row 1 only, or download the Test Grid PDF and hold it over your sticker sheet against a window. If it drifts, nudge X/Y by 0.5 mm in calibration.</p>
+              <p><strong>4. Nothing uploads.</strong> Every label, barcode and QR is generated on this device.</p>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
