@@ -1,0 +1,83 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+:root {
+  /* 1. Surface & Canvas Tokens */
+  --bg-canvas-base: #F6F7F9;
+  --bg-canvas-aura: radial-gradient(120% 45% at 50% 0%, rgba(255, 198, 165, 0.38) 0%, rgba(246, 247, 249, 0) 100%);
+  --bg-surface-primary: #FFFFFF;
+  --bg-surface-recessed: #ECEEF2;
+  --bg-surface-dock: #1C1E22;
+  --bg-surface-dock-well: #2B2E35;
+
+  /* 2. Stepped Elevation Swatch Scale */
+  --step-1-obsidian: #181A1F;
+  --step-2-graphite: #454954;
+  --step-3-slate: #8E94A2;
+  --step-4-mist: #CED3DC;
+  --step-5-alabaster: #EFF1F5;
+
+  /* 3. Accent & Hardware Status Tokens */
+  --accent-orange-start: #FF6B2B;
+  --accent-orange-end: #FF3B00;
+  --accent-orange-solid: #FF4D00;
+  --accent-orange-glow: rgba(255, 77, 0, 0.28);
+
+  --hardware-lime-start: #A3F024;
+  --hardware-lime-end: #65C308;
+  --hardware-lime-glow: rgba(132, 225, 22, 0.35);
+
+  /* 4. Typography Tokens */
+  --ink-primary: #111215;
+  --ink-secondary: #5C606B;
+  --ink-muted: #8C919E;
+  --ink-inverse: #FFFFFF;
+
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+
+  /* 5. Borders, Specular Highlights & Tactile Shadows */
+  --border-hairline: rgba(17, 18, 21, 0.08);
+  --border-strong: rgba(17, 18, 21, 0.16);
+  --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --specular-dark-top: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+
+  --shadow-tactile-raised:
+    0 1px 2px rgba(17, 18, 21, 0.07),
+    0 4px 12px rgba(17, 18, 21, 0.05),
+    var(--specular-top);
+
+  --shadow-tactile-recessed:
+    inset 0 1.5px 3px rgba(17, 18, 21, 0.09),
+    inset 0 0 0 1px rgba(17, 18, 21, 0.06),
+    0 1px 0 rgba(255, 255, 255, 0.85);
+
+  --shadow-orange-pill:
+    0 4px 14px rgba(255, 77, 0, 0.32),
+    0 1px 2px rgba(255, 77, 0, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+
+  /* 6. Radii & Spacing Scale */
+  --radius-card: 22px;
+  --radius-control: 14px;
+  --radius-pill: 9999px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg-canvas-base);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
