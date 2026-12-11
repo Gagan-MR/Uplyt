@@ -32,6 +32,12 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
     'SKU & Barcodes',
     'Amazon FBA',
     'E-Commerce Dispatch',
+    'Thank-You & Care',
+    'Skincare & Soap',
+    'Bakery & Allergen',
+    'Warehouse & Batch',
+    'Retail POS',
+    'Round Jar Lids',
   ];
 
   const filteredTemplates = STARTER_TEMPLATES.filter((t) => {

@@ -16,12 +16,231 @@ export interface CalibrationOffset {
   yMm: number;
 }
 
+export interface PdfExportOptions {
+  /** Batch rows: one label per row, filled sequentially across pages. Omit for the single-label repeat. */
+  batch?: LabelData[];
+  /** Generate a horizontally-mirrored back page after every front page (Flip on Long Edge). */
+  duplex?: boolean;
+  /** Bleed around each label in mm (default 0). Crop marks are drawn when > 0 or cropMarks is set. */
+  bleedMm?: number;
+  cropMarks?: boolean;
+}
+
+async function codeImageForItem(item: LabelData, cache: Map<string, string>): Promise<string> {
+  const ink = item.monochromeThermal ? '#000000' : item.textColor || '#111215';
+  const key = `${item.codeType}|${item.codeValue}|${item.upiPayeeName}|${item.upiAmount}|${item.whatsappMessage}|${ink}`;
+  const hit = cache.get(key);
+  if (hit !== undefined) return hit;
+  let img = '';
+  if (item.codeType === 'code128') {
+    img = generateBarcodeDataUrl(item.codeValue, 'CODE128', ink);
+  } else if (item.codeType === 'ean13') {
+    img = generateBarcodeDataUrl(item.codeValue, 'EAN13', ink);
+  } else if (item.codeType.startsWith('qr-')) {
+    img = await generateQrDataUrl(buildSmartQrPayload(item), ink);
+  }
+  cache.set(key, img);
+  return img;
+}
+
+function drawCropMarks(doc: jsPDF, x: number, y: number, w: number, h: number, bleed: number): void {
+  const t = 2;
+  const b = Math.max(bleed, 0.5);
+  doc.setDrawColor(120, 120, 120);
+  doc.setLineWidth(0.15);
+  // Four corner ticks, just outside the label rect.
+  doc.line(x - b - t, y - b, x - b, y - b);
+  doc.line(x - b, y - b - t, x - b, y - b);
+  doc.line(x + w + b, y - b, x + w + b + t, y - b);
+  doc.line(x + w + b, y - b - t, x + w + b, y - b);
+  doc.line(x - b - t, y + h + b, x - b, y + h + b);
+  doc.line(x - b, y + h + b, x - b, y + h + b + t);
+  doc.line(x + w + b, y + h + b, x + w + b + t, y + h + b);
+  doc.line(x + w + b, y + h + b, x + w + b, y + h + b + t);
+}
+
+function drawLabel(
+  doc: jsPDF,
+  preset: SheetPreset,
+  item: LabelData,
+  x: number,
+  y: number,
+  codeImg: string,
+  showCutGuides: boolean,
+  bleedMm: number,
+  cropMarks: boolean
+): void {
+  const w = preset.labelWidthMm;
+  const h = preset.labelHeightMm;
+  const pad = Math.min(3, w * 0.05);
+  const inkHex = item.monochromeThermal ? '#000000' : item.textColor || '#111215';
+  const bestBefore = computeBestBefore(item.mfgDate, item.shelfLifeMonths);
+  const mfgFormatted = formatDisplayDate(item.mfgDate);
+
+  if (showCutGuides) {
+    doc.setDrawColor(210, 210, 210);
+    doc.setLineWidth(0.15);
+    doc.rect(x, y, w, h);
+  }
+  if (cropMarks || bleedMm > 0) drawCropMarks(doc, x, y, w, h, bleedMm);
+
+  // 1. Brand Header
+  doc.setTextColor(inkHex);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(w < 60 ? 6.5 : 8);
+  doc.text((item.brandName || '').toUpperCase(), x + pad, y + pad + 2.5, {
+    maxWidth: w - pad * 2 - 6,
+  });
+
+  // 2. FSSAI Veg / Non-Veg Vector Symbol (Top-Right)
+  if (item.dietaryMark !== 'none') {
+    const boxSize = 3.6;
+    const bx = x + w - pad - boxSize;
+    const by = y + pad;
+    const markColor = item.monochromeThermal
+      ? '#000000'
+      : item.dietaryMark === 'veg'
+        ? '#15803D'
+        : '#9A3412';
+    doc.setDrawColor(markColor);
+    doc.setFillColor(markColor);
+    doc.setLineWidth(0.35);
+    doc.rect(bx, by, boxSize, boxSize);
+    if (item.dietaryMark === 'veg') {
+      doc.circle(bx + boxSize / 2, by + boxSize / 2, 1.0, 'F');
+    } else {
+      doc.triangle(
+        bx + boxSize / 2,
+        by + 0.7,
+        bx + 0.7,
+        by + boxSize - 0.7,
+        bx + boxSize - 0.7,
+        by + boxSize - 0.7,
+        'F'
+      );
+    }
+  }
+
+  // 3. Product Title
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(w < 60 ? 8 : 10.5);
+  const titleLines = doc.splitTextToSize(item.title || '', w - pad * 2 - (codeImg && item.codeType.startsWith('qr-') ? 16 : 0));
+  doc.text(titleLines.slice(0, 2), x + pad, y + pad + 7);
+
+  // 4. Subtitle / Net Wt / MRP
+  let cursorY = y + pad + 7 + titleLines.slice(0, 2).length * 4;
+  const metaParts: string[] = [];
+  if (item.subtitle) metaParts.push(item.subtitle);
+  if (item.netWeight) metaParts.push(`Net: ${item.netWeight}`);
+  if (item.mrp) metaParts.push(`MRP Rs. ${item.mrp}`);
+  if (metaParts.length > 0) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(w < 60 ? 6 : 7.5);
+    doc.text(metaParts.join(' · '), x + pad, cursorY, {
+      maxWidth: w - pad * 2 - (codeImg && item.codeType.startsWith('qr-') ? 16 : 0),
+    });
+    cursorY += 4;
+  }
+
+  // 5. Body / Ingredients (only on larger labels)
+  if (item.bodyText && h >= 32) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.5);
+    const bodyLines = doc.splitTextToSize(
+      item.bodyText.replace(/\n/g, ' '),
+      w - pad * 2 - (codeImg && item.codeType.startsWith('qr-') ? 16 : 0)
+    );
+    doc.text(bodyLines.slice(0, 3), x + pad, cursorY);
+  }
+
+  // 6. Barcode or QR Placement
+  if (codeImg) {
+    if (item.codeType.startsWith('qr-')) {
+      const qrSize = Math.min(14, h * 0.42);
+      doc.addImage(codeImg, 'PNG', x + w - pad - qrSize, y + h - pad - qrSize - 2, qrSize, qrSize);
+    } else {
+      const bcW = Math.min(w - pad * 2, 46);
+      const bcH = Math.min(11, h * 0.36);
+      doc.addImage(codeImg, 'PNG', x + pad, y + h - pad - bcH - 2.5, bcW, bcH);
+    }
+  }
+
+  // 7. Compliance & Footer Line
+  const footerParts: string[] = [];
+  if (mfgFormatted) footerParts.push(`Mfg: ${mfgFormatted}`);
+  if (bestBefore) footerParts.push(`Exp: ${bestBefore}`);
+  if (item.fssaiNumber) footerParts.push(`FSSAI: ${item.fssaiNumber}`);
+  if (item.serialNumber) footerParts.push(`Serial: ${item.serialNumber}`);
+  if (footerParts.length === 0 && item.footerNote) footerParts.push(item.footerNote);
+  if (footerParts.length > 0) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(5.8);
+    doc.text(footerParts.join(' · '), x + pad, y + h - pad, { maxWidth: w - pad * 2 });
+  }
+}
+
+function drawBackLabel(
+  doc: jsPDF,
+  preset: SheetPreset,
+  item: LabelData,
+  x: number,
+  y: number,
+  showCutGuides: boolean,
+  bleedMm: number,
+  cropMarks: boolean
+): void {
+  const w = preset.labelWidthMm;
+  const h = preset.labelHeightMm;
+  const pad = Math.min(3, w * 0.05);
+  const inkHex = item.monochromeThermal ? '#000000' : item.textColor || '#111215';
+  if (showCutGuides) {
+    doc.setDrawColor(210, 210, 210);
+    doc.setLineWidth(0.15);
+    doc.rect(x, y, w, h);
+  }
+  if (cropMarks || bleedMm > 0) drawCropMarks(doc, x, y, w, h, bleedMm);
+
+  doc.setTextColor(inkHex);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(w < 60 ? 6.5 : 8);
+  doc.text((item.brandName || '').toUpperCase(), x + pad, y + pad + 2.5, { maxWidth: w - pad * 2 - 6 });
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(w < 60 ? 8 : 10.5);
+  const titleLines = doc.splitTextToSize(item.title || '', w - pad * 2);
+  doc.text(titleLines.slice(0, 2), x + pad, y + pad + 7);
+
+  let cursorY = y + pad + 7 + titleLines.slice(0, 2).length * 4;
+  const backText = (item.backText || '').trim() || item.bodyText || '';
+  if (backText && h >= 32) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.5);
+    const lines = doc.splitTextToSize(backText.replace(/\n/g, ' '), w - pad * 2);
+    doc.text(lines.slice(0, 5), x + pad, cursorY);
+    cursorY += lines.slice(0, 5).length * 3.5;
+  } else if (backText) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.5);
+    doc.text(doc.splitTextToSize(backText.replace(/\n/g, ' '), w - pad * 2).slice(0, 2), x + pad, cursorY);
+  }
+
+  const footerParts: string[] = [];
+  if (item.serialNumber) footerParts.push(`Serial: ${item.serialNumber}`);
+  if (item.footerNote) footerParts.push(item.footerNote);
+  if (footerParts.length > 0) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(5.8);
+    doc.text(footerParts.join(' · '), x + pad, y + h - pad, { maxWidth: w - pad * 2 });
+  }
+}
+
 export async function exportSheetToPdf(
   preset: SheetPreset,
   data: LabelData,
   skippedSlots: Set<number>,
   calibration: CalibrationOffset,
-  showCutGuides = false
+  showCutGuides = false,
+  options: PdfExportOptions = {}
 ): Promise<void> {
   const orientation = preset.pageWidthMm > preset.pageHeightMm ? 'landscape' : 'portrait';
   const doc = new jsPDF({
@@ -31,147 +250,67 @@ export async function exportSheetToPdf(
     compress: true,
   });
 
-  // Pre-generate barcode or QR graphic once for crisp vector-like embedding
-  const inkHex = data.monochromeThermal ? '#000000' : data.textColor || '#111215';
-  let codeImg = '';
-  if (data.codeType === 'code128') {
-    codeImg = generateBarcodeDataUrl(data.codeValue, 'CODE128', inkHex);
-  } else if (data.codeType === 'ean13') {
-    codeImg = generateBarcodeDataUrl(data.codeValue, 'EAN13', inkHex);
-  } else if (data.codeType.startsWith('qr-')) {
-    const payload = buildSmartQrPayload(data);
-    codeImg = await generateQrDataUrl(payload, inkHex);
-  }
+  const batch = options.batch && options.batch.length > 0 ? options.batch : null;
+  const slotsPerPage = preset.rows * preset.cols;
+  const totalPages = batch ? Math.max(1, Math.ceil(batch.length / slotsPerPage)) : 1;
+  const bleedMm = options.bleedMm ?? (options.duplex ? 2 : 0);
+  const cropMarks = options.cropMarks ?? showCutGuides;
+  const cache = new Map<string, string>();
 
-  const bestBefore = computeBestBefore(data.mfgDate, data.shelfLifeMonths);
-  const mfgFormatted = formatDisplayDate(data.mfgDate);
+  const slotXY = (slot: number, mirrorCol: boolean) => {
+    const row = Math.floor(slot / preset.cols);
+    const col = mirrorCol ? preset.cols - 1 - (slot % preset.cols) : slot % preset.cols;
+    return {
+      x: preset.marginLeftMm + col * (preset.labelWidthMm + preset.gapXMm) + calibration.xMm,
+      y: preset.marginTopMm + row * (preset.labelHeightMm + preset.gapYMm) + calibration.yMm,
+    };
+  };
 
-  let slotIndex = 0;
-  for (let row = 0; row < preset.rows; row++) {
-    for (let col = 0; col < preset.cols; col++) {
-      const currentSlot = slotIndex++;
-      if (skippedSlots.has(currentSlot)) continue;
-
-      const x =
-        preset.marginLeftMm +
-        col * (preset.labelWidthMm + preset.gapXMm) +
-        calibration.xMm;
-      const y =
-        preset.marginTopMm +
-        row * (preset.labelHeightMm + preset.gapYMm) +
-        calibration.yMm;
-
-      const w = preset.labelWidthMm;
-      const h = preset.labelHeightMm;
-      const pad = Math.min(3, w * 0.05);
-
-      // Optional faint cut border
-      if (showCutGuides) {
-        doc.setDrawColor(210, 210, 210);
-        doc.setLineWidth(0.15);
-        doc.rect(x, y, w, h);
-      }
-
-      // 1. Brand Header
-      doc.setTextColor(inkHex);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(w < 60 ? 6.5 : 8);
-      doc.text((data.brandName || '').toUpperCase(), x + pad, y + pad + 2.5, {
-        maxWidth: w - pad * 2 - 6,
-      });
-
-      // 2. FSSAI Veg / Non-Veg Vector Symbol (Top-Right)
-      if (data.dietaryMark !== 'none') {
-        const boxSize = 3.6;
-        const bx = x + w - pad - boxSize;
-        const by = y + pad;
-        const markColor = data.monochromeThermal
-          ? '#000000'
-          : data.dietaryMark === 'veg'
-          ? '#15803D'
-          : '#9A3412';
-
-        doc.setDrawColor(markColor);
-        doc.setFillColor(markColor);
-        doc.setLineWidth(0.35);
-        doc.rect(bx, by, boxSize, boxSize);
-
-        if (data.dietaryMark === 'veg') {
-          doc.circle(bx + boxSize / 2, by + boxSize / 2, 1.0, 'F');
-        } else {
-          doc.triangle(
-            bx + boxSize / 2,
-            by + 0.7,
-            bx + 0.7,
-            by + boxSize - 0.7,
-            bx + boxSize - 0.7,
-            by + boxSize - 0.7,
-            'F'
-          );
-        }
-      }
-
-      // 3. Product Title
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(w < 60 ? 8 : 10.5);
-      const titleLines = doc.splitTextToSize(data.title || '', w - pad * 2 - (codeImg && data.codeType.startsWith('qr-') ? 16 : 0));
-      doc.text(titleLines.slice(0, 2), x + pad, y + pad + 7);
-
-      // 4. Subtitle / Net Wt / MRP
-      let cursorY = y + pad + 7 + titleLines.slice(0, 2).length * 4;
-      const metaParts: string[] = [];
-      if (data.subtitle) metaParts.push(data.subtitle);
-      if (data.netWeight) metaParts.push(`Net: ${data.netWeight}`);
-      if (data.mrp) metaParts.push(`MRP Rs. ${data.mrp}`);
-
-      if (metaParts.length > 0) {
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(w < 60 ? 6 : 7.5);
-        doc.text(metaParts.join(' · '), x + pad, cursorY, {
-          maxWidth: w - pad * 2 - (codeImg && data.codeType.startsWith('qr-') ? 16 : 0),
-        });
-        cursorY += 4;
-      }
-
-      // 5. Body / Ingredients (only on larger labels)
-      if (data.bodyText && h >= 32) {
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(6.5);
-        const bodyLines = doc.splitTextToSize(
-          data.bodyText.replace(/\n/g, ' '),
-          w - pad * 2 - (codeImg && data.codeType.startsWith('qr-') ? 16 : 0)
-        );
-        doc.text(bodyLines.slice(0, 3), x + pad, cursorY);
-      }
-
-      // 6. Barcode or QR Placement
-      if (codeImg) {
-        if (data.codeType.startsWith('qr-')) {
-          const qrSize = Math.min(14, h * 0.42);
-          doc.addImage(codeImg, 'PNG', x + w - pad - qrSize, y + h - pad - qrSize - 2, qrSize, qrSize);
-        } else {
-          const bcW = Math.min(w - pad * 2, 46);
-          const bcH = Math.min(11, h * 0.36);
-          doc.addImage(codeImg, 'PNG', x + pad, y + h - pad - bcH - 2.5, bcW, bcH);
-        }
-      }
-
-      // 7. Compliance & Footer Line
-      const footerParts: string[] = [];
-      if (mfgFormatted) footerParts.push(`Mfg: ${mfgFormatted}`);
-      if (bestBefore) footerParts.push(`Exp: ${bestBefore}`);
-      if (data.fssaiNumber) footerParts.push(`FSSAI: ${data.fssaiNumber}`);
-      if (footerParts.length === 0 && data.footerNote) footerParts.push(data.footerNote);
-
-      if (footerParts.length > 0) {
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(5.8);
-        doc.text(footerParts.join(' · '), x + pad, y + h - pad);
+  for (let page = 0; page < totalPages; page++) {
+    if (page > 0) doc.addPage();
+    const pageItems: LabelData[] = batch
+      ? batch.slice(page * slotsPerPage, (page + 1) * slotsPerPage)
+      : Array.from({ length: slotsPerPage }, () => data);
+    // Front page
+    for (let slot = 0; slot < slotsPerPage; slot++) {
+      if (page === 0 && skippedSlots.has(slot)) continue;
+      const item = pageItems[slot];
+      if (!item) continue;
+      const { x, y } = slotXY(slot, false);
+      const codeImg = await codeImageForItem(item, cache);
+      drawLabel(doc, preset, item, x, y, codeImg, showCutGuides, bleedMm, cropMarks);
+    }
+    // Paired, horizontally-mirrored back page (Flip on Long Edge)
+    if (options.duplex) {
+      doc.addPage();
+      for (let slot = 0; slot < slotsPerPage; slot++) {
+        if (page === 0 && skippedSlots.has(slot)) continue;
+        const item = pageItems[slot];
+        if (!item) continue;
+        const { x, y } = slotXY(slot, true);
+        drawBackLabel(doc, preset, item, x, y, showCutGuides, bleedMm, cropMarks);
       }
     }
   }
 
-  doc.save(`Uplyt-${preset.code}-${data.templateId}.pdf`);
+  doc.save(`Uplyt-${preset.code}-${data.templateId}${options.duplex ? '-duplex' : ''}.pdf`);
+}
+
+/** Convenience wrapper: paired front + mirrored back pages, 2 mm bleed + crop marks. */
+export async function exportDuplexPdf(
+  preset: SheetPreset,
+  data: LabelData,
+  skippedSlots: Set<number>,
+  calibration: CalibrationOffset,
+  showCutGuides = false,
+  batch?: LabelData[]
+): Promise<void> {
+  await exportSheetToPdf(preset, data, skippedSlots, calibration, showCutGuides, {
+    batch,
+    duplex: true,
+    bleedMm: 2,
+    cropMarks: true,
+  });
 }
 
 export function exportCalibrationTestPdf(): void {

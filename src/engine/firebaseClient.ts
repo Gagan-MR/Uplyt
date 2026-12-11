@@ -29,6 +29,9 @@ const firebaseConfig = {
 
 const isConfigured = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId);
 
+/** True only when VITE_FIREBASE_API_KEY + PROJECT_ID are set. UI must never block when false. */
+export const isFirebaseConfigured = isConfigured;
+
 const app = isConfigured
   ? getApps().length === 0
     ? initializeApp(firebaseConfig)

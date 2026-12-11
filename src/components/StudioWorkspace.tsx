@@ -1,14 +1,24 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  Download,
-  Sliders,
-  Grid,
-  Eye,
-  RotateCcw,
-  Printer,
   Check,
+  Cloud,
+  Download,
+  Eye,
+  FileText,
+  Grid,
+  Image as ImageIcon,
+  LogIn,
+  LogOut,
+  Printer,
+  RotateCcw,
+  Save,
+  Sliders,
+  Trash2,
+  Upload,
+  X,
 } from 'lucide-react';
+import type { User } from 'firebase/auth';
 import {
   LabelData,
   SHEET_PRESETS,
@@ -17,6 +27,11 @@ import {
   computeBestBefore,
   formatDisplayDate,
 } from '../engine/sheetPresets';
+import {
+  SAMPLE_CSV,
+  applySerialization,
+  parseCsvBatch,
+} from '../engine/batchCsv';
 import {
   buildSmartQrPayload,
   generateBarcodeDataUrl,
@@ -27,10 +42,36 @@ import {
   exportCalibrationTestPdf,
   exportSheetToPdf,
 } from '../engine/pdfExporter';
+import { exportLabelPng, exportLabelSvg } from '../engine/imageExporter';
+import {
+  SavedCloudPreset,
+  deleteCloudPreset,
+  isFirebaseConfigured,
+  loadUserPresetsFromCloud,
+  logOutUser,
+  savePresetToCloud,
+  signInWithGoogle,
+  subscribeToAuth,
+} from '../engine/firebaseClient';
 
 interface StudioWorkspaceProps {
   initialTemplate: StarterTemplate;
   onBackHome: () => void;
+}
+
+interface CustomGridForm {
+  pageW: number;
+  pageH: number;
+  rows: number;
+  cols: number;
+  marginTop: number;
+  marginLeft: number;
+  gapX: number;
+  gapY: number;
+  corner: number;
+  labelW: number;
+  labelH: number;
+  autoLabel: boolean;
 }
 
 export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
@@ -40,29 +81,103 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [preset, setPreset] = useState<SheetPreset>(
     () => SHEET_PRESETS.find((s) => s.id === initialTemplate.sheetId) || SHEET_PRESETS[0]
   );
+  const [customPreset, setCustomPreset] = useState<SheetPreset | null>(null);
+  const allPresets = useMemo(
+    () => (customPreset ? [...SHEET_PRESETS, customPreset] : SHEET_PRESETS),
+    [customPreset]
+  );
   const [data, setData] = useState<LabelData>(initialTemplate.defaultData);
-  const [activeTab, setActiveTab] = useState<'sheet' | 'content' | 'code'>('content');
+  const [activeTab, setActiveTab] = useState<'sheet' | 'content' | 'code' | 'batch'>('content');
   const [viewMode, setViewMode] = useState<'single' | 'sheet'>('sheet');
+  const [side, setSide] = useState<'front' | 'back'>('front');
+  const [duplexEnabled, setDuplexEnabled] = useState<boolean>(false);
   const [skippedSlots, setSkippedSlots] = useState<Set<number>>(new Set());
   const [showCutGuides, setShowCutGuides] = useState<boolean>(true);
   const [showCalibration, setShowCalibration] = useState<boolean>(false);
   const [calibration, setCalibration] = useState<CalibrationOffset>(() => {
-    const saved = localStorage.getItem('uplyt_calibration');
-    return saved ? JSON.parse(saved) : { xMm: 0, yMm: 0 };
+    try {
+      const saved = localStorage.getItem('uplyt_calibration');
+      return saved ? JSON.parse(saved) : { xMm: 0, yMm: 0 };
+    } catch {
+      return { xMm: 0, yMm: 0 };
+    }
   });
   const [liveCodeImg, setLiveCodeImg] = useState<string>('');
   const [isExporting, setIsExporting] = useState<boolean>(false);
+  const [exportNote, setExportNote] = useState<string>('');
 
-  // Save calibration offsets locally
+  // --- Batch CSV ---
+  const [batchText, setBatchText] = useState<string>('');
+  const [batchRows, setBatchRows] = useState<LabelData[]>([]);
+  const [serialEnabled, setSerialEnabled] = useState<boolean>(true);
+  const [serialPrefix, setSerialPrefix] = useState<string>('#');
+  const [serialStart, setSerialStart] = useState<number>(1);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const serializedBatch = useMemo(
+    () => applySerialization(batchRows, serialEnabled, serialPrefix, serialStart),
+    [batchRows, serialEnabled, serialPrefix, serialStart]
+  );
+  const batchActive = serializedBatch.length > 0;
+
+  // --- Custom Grid Builder ---
+  const [customForm, setCustomForm] = useState<CustomGridForm>({
+    pageW: 210,
+    pageH: 297,
+    rows: 8,
+    cols: 3,
+    marginTop: 10,
+    marginLeft: 7,
+    gapX: 2.5,
+    gapY: 2.5,
+    corner: 2,
+    labelW: 64,
+    labelH: 33.9,
+    autoLabel: true,
+  });
+  const computedLabelW =
+    customForm.cols > 0
+      ? Math.max(1, (customForm.pageW - 2 * customForm.marginLeft - (customForm.cols - 1) * customForm.gapX) / customForm.cols)
+      : customForm.labelW;
+  const computedLabelH =
+    customForm.rows > 0
+      ? Math.max(1, (customForm.pageH - 2 * customForm.marginTop - (customForm.rows - 1) * customForm.gapY) / customForm.rows)
+      : customForm.labelH;
+
+  // --- Firebase / Cloud Presets (offline-first: everything works without it) ---
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [showCloud, setShowCloud] = useState<boolean>(false);
+  const [cloudPresets, setCloudPresets] = useState<SavedCloudPreset[]>([]);
+  const [cloudLoading, setCloudLoading] = useState<boolean>(false);
+  const [cloudStatus, setCloudStatus] = useState<string>('');
+  const [cloudName, setCloudName] = useState<string>('');
+  const [firebaseNote, setFirebaseNote] = useState<string>('');
+
   useEffect(() => {
-    localStorage.setItem('uplyt_calibration', JSON.stringify(calibration));
+    let active = true;
+    try {
+      return subscribeToAuth((u) => {
+        if (active) setAuthUser(u);
+      });
+    } catch {
+      if (active) setAuthUser(null);
+      return () => {
+        active = false;
+      };
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('uplyt_calibration', JSON.stringify(calibration));
+    } catch {
+      // Private mode / storage unavailable: calibration just won't persist.
+    }
   }, [calibration]);
 
   // Regenerate live barcode / QR preview whenever inputs change
   useEffect(() => {
     let active = true;
     const ink = data.monochromeThermal ? '#000000' : data.textColor || '#111215';
-
     async function renderGraphic() {
       if (data.codeType === 'none') {
         if (active) setLiveCodeImg('');
@@ -82,7 +197,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       const url = await generateQrDataUrl(payload, ink);
       if (active) setLiveCodeImg(url);
     }
-
     renderGraphic();
     return () => {
       active = false;
@@ -109,10 +223,122 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
 
   const handleExportPdf = async () => {
     setIsExporting(true);
+    setExportNote('');
     try {
-      await exportSheetToPdf(preset, data, skippedSlots, calibration, showCutGuides);
+      await exportSheetToPdf(preset, data, skippedSlots, calibration, showCutGuides, {
+        batch: batchActive ? serializedBatch : undefined,
+        duplex: duplexEnabled,
+        bleedMm: duplexEnabled ? 2 : 0,
+        cropMarks: showCutGuides,
+      });
+    } catch {
+      setExportNote('PDF export failed in this browser — please try again.');
     } finally {
       setIsExporting(false);
+    }
+  };
+
+  const handleExportPng = async () => {
+    setIsExporting(true);
+    setExportNote('');
+    try {
+      await exportLabelPng(preset, data);
+    } catch {
+      setExportNote('PNG export failed in this browser — please try again.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleExportSvg = async () => {
+    setIsExporting(true);
+    setExportNote('');
+    try {
+      await exportLabelSvg(preset, data);
+    } catch {
+      setExportNote('SVG export failed in this browser — please try again.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleParseBatch = () => {
+    const rows = parseCsvBatch(batchText, data);
+    setBatchRows(rows);
+    setExportNote(rows.length > 0 ? '' : 'No rows parsed — check the header row (title, subtitle, brandName, codeValue, mrp …).');
+  };
+
+  const handleBatchFile = (file: File | undefined) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result || '');
+      setBatchText(text);
+      setBatchRows(parseCsvBatch(text, data));
+    };
+    reader.readAsText(file);
+  };
+
+  const applyCustomGrid = () => {
+    const labelW = customForm.autoLabel ? Math.round(computedLabelW * 10) / 10 : customForm.labelW;
+    const labelH = customForm.autoLabel ? Math.round(computedLabelH * 10) / 10 : customForm.labelH;
+    const custom: SheetPreset = {
+      id: 'custom-grid',
+      name: `Custom Grid ${customForm.cols}×${customForm.rows} (${labelW}×${labelH}mm)`,
+      code: 'CUSTOM',
+      category: 'A4 Standard',
+      pageWidthMm: customForm.pageW,
+      pageHeightMm: customForm.pageH,
+      cols: Math.max(1, customForm.cols),
+      rows: Math.max(1, customForm.rows),
+      labelWidthMm: labelW,
+      labelHeightMm: labelH,
+      marginTopMm: customForm.marginTop,
+      marginLeftMm: customForm.marginLeft,
+      gapXMm: customForm.gapX,
+      gapYMm: customForm.gapY,
+      cornerRadiusMm: customForm.corner,
+    };
+    setCustomPreset(custom);
+    setPreset(custom);
+    setSkippedSlots(new Set());
+  };
+
+  const loadCloudPresets = async () => {
+    if (!authUser) return;
+    setCloudLoading(true);
+    try {
+      setCloudPresets(await loadUserPresetsFromCloud(authUser.uid));
+    } catch {
+      setCloudStatus('Could not load cloud presets — check your connection. Studio still works offline.');
+    } finally {
+      setCloudLoading(false);
+    }
+  };
+
+  const handleSignIn = async () => {
+    setFirebaseNote('');
+    if (!isFirebaseConfigured) {
+      setFirebaseNote('Sign in is not set up yet — add your Firebase keys in Cloudflare (VITE_FIREBASE_*) to enable cloud presets. Everything else works offline.');
+      return;
+    }
+    try {
+      await signInWithGoogle();
+    } catch {
+      setFirebaseNote('Sign-in was cancelled or failed — studio still works offline.');
+    }
+  };
+
+  const handleSaveCloud = async () => {
+    if (!authUser) return;
+    const name = cloudName.trim() || `${data.title || 'Untitled label'}`;
+    try {
+      await savePresetToCloud(authUser.uid, `preset-${Date.now()}`, name, preset.id, data);
+      setCloudName('');
+      setCloudStatus(`Saved “${name}” to your cloud presets.`);
+      await loadCloudPresets();
+    } catch {
+      setCloudStatus('Could not save — check your connection. Your label is safe on this device.');
     }
   };
 
@@ -121,160 +347,122 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const bestBefore = computeBestBefore(data.mfgDate, data.shelfLifeMonths);
   const mfgFormatted = formatDisplayDate(data.mfgDate);
 
-  const renderLabelCard = (compact = false) => (
-    <div
-      style={{
-        width: '100%',
-        height: '100%',
-        background: '#FFFFFF',
-        color: data.monochromeThermal ? '#000000' : data.textColor,
-        padding: compact ? 6 : 16,
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'space-between',
-        overflow: 'hidden',
-        fontFamily: 'var(--font-sans)',
-      }}
-    >
-      <div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
-          <span
-            style={{
-              fontFamily: 'var(--font-mono)',
-              fontSize: compact ? 7 : 10,
-              fontWeight: 600,
-              letterSpacing: '0.05em',
-              color: data.monochromeThermal ? '#000000' : data.accentColor,
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}
-          >
-            {data.brandName.toUpperCase()}
-          </span>
+  const itemForSlot = (idx: number): LabelData | null =>
+    batchActive ? serializedBatch[idx] ?? null : data;
 
-          {data.dietaryMark !== 'none' && (
+  const renderLabelCard = (item: LabelData, compact = false, isBack = false) => {
+    const showCodeImg =
+      liveCodeImg !== '' && item.codeValue === data.codeValue && item.codeType === data.codeType;
+    const body = isBack ? (item.backText || '').trim() || item.bodyText : item.bodyText;
+    const itemBestBefore = computeBestBefore(item.mfgDate, item.shelfLifeMonths);
+    const itemMfg = formatDisplayDate(item.mfgDate);
+    return (
+      <div
+        style={{
+          width: '100%',
+          height: '100%',
+          background: '#FFFFFF',
+          color: item.monochromeThermal ? '#000000' : item.textColor,
+          padding: compact ? 6 : 16,
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between',
+          overflow: 'hidden',
+          fontFamily: 'var(--font-sans)',
+        }}
+      >
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
             <span
               style={{
-                width: compact ? 10 : 14,
-                height: compact ? 10 : 14,
-                border: `1.5px solid ${
-                  data.monochromeThermal
-                    ? '#000000'
-                    : data.dietaryMark === 'veg'
-                    ? '#15803D'
-                    : '#9A3412'
-                }`,
-                display: 'inline-grid',
-                placeItems: 'center',
-                flexShrink: 0,
+                fontFamily: 'var(--font-mono)',
+                fontSize: compact ? 7 : 10,
+                fontWeight: 600,
+                letterSpacing: '0.05em',
+                color: item.monochromeThermal ? '#000000' : item.accentColor,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
               }}
             >
-              <span
-                style={{
-                  width: compact ? 5 : 7,
-                  height: compact ? 5 : 7,
-                  borderRadius: data.dietaryMark === 'veg' ? '50%' : '0',
-                  background: data.monochromeThermal
-                    ? '#000000'
-                    : data.dietaryMark === 'veg'
-                    ? '#15803D'
-                    : '#9A3412',
-                }}
-              />
+              {item.brandName.toUpperCase()}
+            </span>
+            {isBack ? (
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 6 : 9, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                BACK
+              </span>
+            ) : (
+              item.dietaryMark !== 'none' && (
+                <span
+                  style={{
+                    width: compact ? 10 : 14,
+                    height: compact ? 10 : 14,
+                    border: `1.5px solid ${item.monochromeThermal ? '#000000' : item.dietaryMark === 'veg' ? '#15803D' : '#9A3412'}`,
+                    display: 'inline-grid',
+                    placeItems: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <span
+                    style={{
+                      width: compact ? 5 : 7,
+                      height: compact ? 5 : 7,
+                      borderRadius: item.dietaryMark === 'veg' ? '50%' : '0',
+                      background: item.monochromeThermal ? '#000000' : item.dietaryMark === 'veg' ? '#15803D' : '#9A3412',
+                    }}
+                  />
+                </span>
+              )
+            )}
+          </div>
+          <div style={{ fontWeight: 600, fontSize: compact ? 9 : 15, lineHeight: 1.2, marginTop: compact ? 2 : 6 }}>
+            {item.title}
+          </div>
+          {!isBack && (item.subtitle || item.netWeight || item.mrp) && (
+            <div style={{ fontSize: compact ? 7 : 11, color: 'var(--ink-secondary)', marginTop: 2 }}>
+              {[item.subtitle, item.netWeight ? `Net: ${item.netWeight}` : '', item.mrp ? `MRP Rs. ${item.mrp}` : '']
+                .filter(Boolean)
+                .join(' · ')}
+            </div>
+          )}
+          {!compact && body && (
+            <div style={{ fontSize: 11, lineHeight: 1.4, marginTop: 8, whiteSpace: 'pre-line', color: 'var(--ink-primary)' }}>
+              {body}
+            </div>
+          )}
+        </div>
+        <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 6, marginTop: compact ? 2 : 8 }}>
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 6.5 : 9.5, fontWeight: 500, lineHeight: 1.3 }}>
+            {isBack
+              ? [item.serialNumber ? `Serial: ${item.serialNumber}` : '', item.footerNote].filter(Boolean).join(' · ')
+              : [itemMfg ? `Mfg: ${itemMfg}` : '', itemBestBefore ? `Exp: ${itemBestBefore}` : '', item.fssaiNumber ? `FSSAI: ${item.fssaiNumber}` : '', item.serialNumber ? `Serial: ${item.serialNumber}` : '']
+                  .filter(Boolean)
+                  .join(' · ') || item.footerNote}
+          </div>
+          {!isBack && showCodeImg && (
+            <img
+              src={liveCodeImg}
+              alt="Generated Barcode or QR"
+              style={{
+                height: item.codeType.startsWith('qr-') ? (compact ? 22 : 48) : compact ? 18 : 34,
+                maxWidth: item.codeType.startsWith('qr-') ? (compact ? 22 : 48) : compact ? 64 : 130,
+                objectFit: 'contain',
+                flexShrink: 0,
+              }}
+            />
+          )}
+          {!isBack && !showCodeImg && item.codeValue && (
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 6 : 9, color: 'var(--ink-secondary)' }}>
+              {item.codeValue}
             </span>
           )}
         </div>
-
-        <div
-          style={{
-            fontWeight: 600,
-            fontSize: compact ? 9 : 15,
-            lineHeight: 1.2,
-            marginTop: compact ? 2 : 6,
-          }}
-        >
-          {data.title}
-        </div>
-
-        {(data.subtitle || data.netWeight || data.mrp) && (
-          <div
-            style={{
-              fontSize: compact ? 7 : 11,
-              color: 'var(--ink-secondary)',
-              marginTop: 2,
-            }}
-          >
-            {[
-              data.subtitle,
-              data.netWeight ? `Net: ${data.netWeight}` : '',
-              data.mrp ? `MRP Rs. ${data.mrp}` : '',
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </div>
-        )}
-
-        {!compact && data.bodyText && (
-          <div
-            style={{
-              fontSize: 11,
-              lineHeight: 1.4,
-              marginTop: 8,
-              whiteSpace: 'pre-line',
-              color: 'var(--ink-primary)',
-            }}
-          >
-            {data.bodyText}
-          </div>
-        )}
       </div>
-
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'flex-end',
-          justifyContent: 'space-between',
-          gap: 6,
-          marginTop: compact ? 2 : 8,
-        }}
-      >
-        <div
-          style={{
-            fontFamily: 'var(--font-mono)',
-            fontSize: compact ? 6.5 : 9.5,
-            fontWeight: 500,
-            lineHeight: 1.3,
-          }}
-        >
-          {[
-            mfgFormatted ? `Mfg: ${mfgFormatted}` : '',
-            bestBefore ? `Exp: ${bestBefore}` : '',
-            data.fssaiNumber ? `FSSAI: ${data.fssaiNumber}` : '',
-          ]
-            .filter(Boolean)
-            .join(' · ') || data.footerNote}
-        </div>
-
-        {liveCodeImg && (
-          <img
-            src={liveCodeImg}
-            alt="Generated Barcode or QR"
-            style={{
-              height: data.codeType.startsWith('qr-') ? (compact ? 22 : 48) : compact ? 18 : 34,
-              maxWidth: data.codeType.startsWith('qr-') ? (compact ? 22 : 48) : compact ? 64 : 130,
-              objectFit: 'contain',
-              flexShrink: 0,
-            }}
-          />
-        )}
-      </div>
-    </div>
-  );
+    );
+  };
 
   return (
     <div className="tactile-shell">
-      {/* Studio Top Bar */}
       <header
         style={{
           padding: '14px 24px',
@@ -296,11 +484,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             <div style={{ fontWeight: 600, fontSize: 15 }}>{preset.name}</div>
             <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)' }}>
               {preset.pageWidthMm}×{preset.pageHeightMm}mm · {activeCount}/{totalSlots} active slots
+              {batchActive ? ` · Batch ${serializedBatch.length} rows` : ''}
+              {duplexEnabled ? ' · Duplex' : ''}
             </div>
           </div>
         </div>
 
-        {/* Anodized Matte-Black Hardware Dock (From Your Reference) */}
         <div className="hardware-dock">
           <button
             className={`dock-pill-btn ${viewMode === 'single' ? 'selected' : ''}`}
@@ -317,6 +506,20 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             <Grid size={14} /> {totalSlots}
           </button>
           <button
+            className={`dock-pill-btn ${side === 'front' ? 'selected' : ''}`}
+            onClick={() => setSide('front')}
+            title="Front side"
+          >
+            Front
+          </button>
+          <button
+            className={`dock-pill-btn ${side === 'back' ? 'selected' : ''}`}
+            onClick={() => setSide('back')}
+            title="Back side (duplex)"
+          >
+            Back
+          </button>
+          <button
             className="lime-hardware-switch"
             data-state={showCutGuides ? 'on' : 'off'}
             onClick={() => setShowCutGuides((v) => !v)}
@@ -326,7 +529,55 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           </button>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {authUser ? (
+            <button
+              className="btn-tactile"
+              style={{ padding: '9px 15px' }}
+              onClick={() => {
+                setShowCloud((v) => !v);
+                if (!showCloud) void loadCloudPresets();
+              }}
+              title={authUser.email || 'Signed in'}
+            >
+              <Cloud size={15} />
+              <span
+                style={{
+                  width: 22,
+                  height: 22,
+                  borderRadius: '50%',
+                  background: 'var(--step-1-obsidian)',
+                  color: '#FFFFFF',
+                  display: 'inline-grid',
+                  placeItems: 'center',
+                  fontSize: 11,
+                  fontWeight: 600,
+                }}
+              >
+                {(authUser.displayName || authUser.email || 'U').charAt(0).toUpperCase()}
+              </span>
+              {authUser.displayName ? authUser.displayName.split(' ')[0] : 'Cloud'}
+            </button>
+          ) : (
+            <button
+              className="btn-tactile"
+              style={{ padding: '9px 15px' }}
+              onClick={() => void handleSignIn()}
+              title={isFirebaseConfigured ? 'Sign in with Google to sync presets' : 'Sign in is not set up yet'}
+            >
+              <LogIn size={15} /> Sign in
+            </button>
+          )}
+          <button
+            className="btn-tactile"
+            style={{ padding: '9px 15px' }}
+            onClick={() => {
+              setShowCloud((v) => !v);
+              if (!showCloud) void loadCloudPresets();
+            }}
+          >
+            <Cloud size={15} /> Cloud Presets
+          </button>
           <button
             className="btn-tactile"
             style={{ padding: '9px 15px' }}
@@ -337,15 +588,111 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               ? `Offset (${calibration.xMm}, ${calibration.yMm}mm)`
               : 'Calibrate'}
           </button>
-
-          <button className="btn-vermilion" onClick={handleExportPdf} disabled={isExporting}>
+          <button className="btn-tactile" style={{ padding: '9px 15px' }} onClick={() => void handleExportPng()} disabled={isExporting}>
+            <ImageIcon size={15} /> PNG 300 DPI
+          </button>
+          <button className="btn-tactile" style={{ padding: '9px 15px' }} onClick={() => void handleExportSvg()} disabled={isExporting}>
+            <FileText size={15} /> SVG
+          </button>
+          <button className="btn-vermilion" onClick={() => void handleExportPdf()} disabled={isExporting}>
             <Download size={16} />
-            {isExporting ? 'Rendering PDF...' : 'Export 100% PDF'}
+            {isExporting ? 'Rendering…' : 'Export 100% PDF'}
           </button>
         </div>
       </header>
 
-      {/* Optional Calibration Drawer */}
+      {firebaseNote && (
+        <div style={{ background: 'var(--bg-surface-primary)', borderBottom: '1px solid var(--border-hairline)', padding: '10px 24px', fontSize: 13, color: 'var(--ink-secondary)', display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
+          <span>{firebaseNote}</span>
+          <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => setFirebaseNote('')}>
+            <X size={13} /> Dismiss
+          </button>
+        </div>
+      )}
+      {exportNote && (
+        <div style={{ background: 'var(--bg-surface-primary)', borderBottom: '1px solid var(--border-hairline)', padding: '10px 24px', fontSize: 13, color: 'var(--ink-secondary)' }}>
+          {exportNote}
+        </div>
+      )}
+
+      {showCloud && (
+        <div style={{ background: 'var(--bg-surface-primary)', borderBottom: '1px solid var(--border-hairline)', padding: '16px 24px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+            <span style={{ fontWeight: 600, fontSize: 14 }}>Cloud Presets</span>
+            <button className="btn-tactile" style={{ padding: '6px 12px', fontSize: 12 }} onClick={() => setShowCloud(false)}>
+              <X size={13} /> Close
+            </button>
+          </div>
+          {!isFirebaseConfigured ? (
+            <p style={{ fontSize: 13, color: 'var(--ink-secondary)', margin: 0 }}>
+              Sign in is not set up yet — add your Firebase keys in Cloudflare (VITE_FIREBASE_*) to enable cloud presets. Everything else works offline.
+            </p>
+          ) : !authUser ? (
+            <p style={{ fontSize: 13, color: 'var(--ink-secondary)', margin: 0 }}>
+              Sign in with Google to see and save your cloud presets. Your labels stay on this device until then.
+            </p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <input
+                  className="input-recessed-box"
+                  style={{ maxWidth: 280 }}
+                  placeholder="Preset name, e.g. Mango Pickle 250g"
+                  value={cloudName}
+                  onChange={(e) => setCloudName(e.target.value)}
+                />
+                <button className="btn-tactile" style={{ padding: '9px 15px' }} onClick={() => void handleSaveCloud()}>
+                  <Save size={15} /> Save current as cloud preset
+                </button>
+                <button className="btn-tactile" style={{ padding: '9px 15px' }} onClick={() => void loadCloudPresets()}>
+                  Refresh
+                </button>
+                <button className="btn-tactile" style={{ padding: '9px 15px' }} onClick={() => void logOutUser()}>
+                  <LogOut size={15} /> Sign out
+                </button>
+              </div>
+              {cloudStatus && <div style={{ fontSize: 13, color: 'var(--ink-secondary)' }}>{cloudStatus}</div>}
+              {cloudLoading ? (
+                <div style={{ fontSize: 13, color: 'var(--ink-secondary)' }}>Loading…</div>
+              ) : cloudPresets.length === 0 ? (
+                <div style={{ fontSize: 13, color: 'var(--ink-secondary)' }}>No cloud presets saved yet.</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {cloudPresets.map((p) => (
+                    <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', background: 'var(--bg-surface-recessed)', borderRadius: 14, padding: '10px 14px' }}>
+                      <span style={{ fontWeight: 600, fontSize: 13, flex: 1 }}>{p.name}</span>
+                      <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)' }}>{p.sheetId}</span>
+                      <button
+                        className="btn-tactile"
+                        style={{ padding: '6px 12px', fontSize: 12 }}
+                        onClick={() => {
+                          setData({ ...p.data });
+                          const sheet = allPresets.find((s) => s.id === p.sheetId);
+                          if (sheet) setPreset(sheet);
+                          setCloudStatus(`Loaded “${p.name}”.`);
+                        }}
+                      >
+                        Load
+                      </button>
+                      <button
+                        className="btn-tactile"
+                        style={{ padding: '6px 12px', fontSize: 12 }}
+                        onClick={() => {
+                          if (!authUser) return;
+                          void deleteCloudPreset(authUser.uid, p.id).then(() => void loadCloudPresets());
+                        }}
+                      >
+                        <Trash2 size={13} /> Delete
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {showCalibration && (
         <div
           style={{
@@ -369,9 +716,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 type="number"
                 step={0.5}
                 value={calibration.xMm}
-                onChange={(e) =>
-                  setCalibration({ ...calibration, xMm: parseFloat(e.target.value) || 0 })
-                }
+                onChange={(e) => setCalibration({ ...calibration, xMm: parseFloat(e.target.value) || 0 })}
                 style={{ width: 68, padding: '4px 8px', borderRadius: 8, border: '1px solid #ccc' }}
               />
             </label>
@@ -381,30 +726,22 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 type="number"
                 step={0.5}
                 value={calibration.yMm}
-                onChange={(e) =>
-                  setCalibration({ ...calibration, yMm: parseFloat(e.target.value) || 0 })
-                }
+                onChange={(e) => setCalibration({ ...calibration, yMm: parseFloat(e.target.value) || 0 })}
                 style={{ width: 68, padding: '4px 8px', borderRadius: 8, border: '1px solid #ccc' }}
               />
             </label>
           </div>
-
           <div style={{ display: 'flex', gap: 8 }}>
             <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={exportCalibrationTestPdf}>
               <Printer size={14} /> Download 20mm Ruler Test PDF
             </button>
-            <button
-              className="btn-tactile"
-              style={{ padding: '7px 12px', fontSize: 12 }}
-              onClick={() => setShowCalibration(false)}
-            >
+            <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={() => setShowCalibration(false)}>
               <Check size={14} /> Done
             </button>
           </div>
         </div>
       )}
 
-      {/* Main 2-Pane Studio Split */}
       <div
         style={{
           flex: 1,
@@ -417,27 +754,25 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           margin: '0 auto',
         }}
       >
-        {/* Left Inspector Panel */}
         <aside className="tactile-card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {/* Segmented Inspector Tabs */}
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(3, 1fr)',
+              gridTemplateColumns: 'repeat(4, 1fr)',
               gap: 6,
               background: 'var(--bg-surface-recessed)',
               padding: 5,
               borderRadius: 999,
             }}
           >
-            {(['content', 'code', 'sheet'] as const).map((tab) => (
+            {(['content', 'code', 'sheet', 'batch'] as const).map((tab) => (
               <button
                 key={tab}
                 onClick={() => setActiveTab(tab)}
                 style={{
                   border: 'none',
                   borderRadius: 999,
-                  padding: '8px 10px',
+                  padding: '8px 6px',
                   fontSize: 12,
                   fontWeight: 600,
                   textTransform: 'capitalize',
@@ -455,118 +790,48 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           {activeTab === 'content' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div>
-                <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
-                  Brand / Store Name
-                </label>
-                <input
-                  className="input-recessed-box"
-                  value={data.brandName}
-                  onChange={(e) => setData({ ...data, brandName: e.target.value })}
-                />
+                <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Brand / Store Name</label>
+                <input className="input-recessed-box" value={data.brandName} onChange={(e) => setData({ ...data, brandName: e.target.value })} />
               </div>
-
               <div>
-                <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
-                  Product / Card Title
-                </label>
-                <input
-                  className="input-recessed-box"
-                  value={data.title}
-                  onChange={(e) => setData({ ...data, title: e.target.value })}
-                />
+                <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Product / Card Title</label>
+                <input className="input-recessed-box" value={data.title} onChange={(e) => setData({ ...data, title: e.target.value })} />
               </div>
-
               <div>
-                <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
-                  Subtitle / Variant
-                </label>
-                <input
-                  className="input-recessed-box"
-                  value={data.subtitle}
-                  onChange={(e) => setData({ ...data, subtitle: e.target.value })}
-                />
+                <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Subtitle / Variant</label>
+                <input className="input-recessed-box" value={data.subtitle} onChange={(e) => setData({ ...data, subtitle: e.target.value })} />
               </div>
-
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <div>
-                  <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
-                    Net Weight / Qty
-                  </label>
-                  <input
-                    className="input-recessed-box"
-                    placeholder="250g"
-                    value={data.netWeight}
-                    onChange={(e) => setData({ ...data, netWeight: e.target.value })}
-                  />
+                  <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Net Weight / Qty</label>
+                  <input className="input-recessed-box" placeholder="250g" value={data.netWeight} onChange={(e) => setData({ ...data, netWeight: e.target.value })} />
                 </div>
                 <div>
-                  <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
-                    MRP (Rs.)
-                  </label>
-                  <input
-                    className="input-recessed-box"
-                    placeholder="299"
-                    value={data.mrp}
-                    onChange={(e) => setData({ ...data, mrp: e.target.value })}
-                  />
+                  <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>MRP (Rs.)</label>
+                  <input className="input-recessed-box" placeholder="299" value={data.mrp} onChange={(e) => setData({ ...data, mrp: e.target.value })} />
                 </div>
               </div>
-
-              {/* FSSAI & Expiry */}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <div>
-                  <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
-                    Mfg Date
-                  </label>
-                  <input
-                    type="date"
-                    className="input-recessed-box"
-                    value={data.mfgDate}
-                    onChange={(e) => setData({ ...data, mfgDate: e.target.value })}
-                  />
+                  <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Mfg Date</label>
+                  <input type="date" className="input-recessed-box" value={data.mfgDate} onChange={(e) => setData({ ...data, mfgDate: e.target.value })} />
                 </div>
                 <div>
-                  <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
-                    Shelf Life (Months)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={60}
-                    className="input-recessed-box"
-                    value={data.shelfLifeMonths}
-                    onChange={(e) =>
-                      setData({ ...data, shelfLifeMonths: parseInt(e.target.value, 10) || 0 })
-                    }
-                  />
+                  <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Shelf Life (Months)</label>
+                  <input type="number" min={0} max={60} className="input-recessed-box" value={data.shelfLifeMonths} onChange={(e) => setData({ ...data, shelfLifeMonths: parseInt(e.target.value, 10) || 0 })} />
                 </div>
               </div>
-
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <div>
-                  <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
-                    14-Digit FSSAI Lic.
-                  </label>
-                  <input
-                    className="input-recessed-box"
-                    placeholder="21524088001234"
-                    value={data.fssaiNumber}
-                    onChange={(e) => setData({ ...data, fssaiNumber: e.target.value })}
-                  />
+                  <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>14-Digit FSSAI Lic.</label>
+                  <input className="input-recessed-box" placeholder="21524088001234" value={data.fssaiNumber} onChange={(e) => setData({ ...data, fssaiNumber: e.target.value })} />
                 </div>
                 <div>
-                  <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
-                    FSSAI Dietary Mark
-                  </label>
+                  <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>FSSAI Dietary Mark</label>
                   <select
                     className="input-recessed-box"
                     value={data.dietaryMark}
-                    onChange={(e) =>
-                      setData({
-                        ...data,
-                        dietaryMark: e.target.value as 'none' | 'veg' | 'non-veg',
-                      })
-                    }
+                    onChange={(e) => setData({ ...data, dietaryMark: e.target.value as 'none' | 'veg' | 'non-veg' })}
                   >
                     <option value="none">None</option>
                     <option value="veg">Veg (Green Dot)</option>
@@ -574,17 +839,19 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   </select>
                 </div>
               </div>
-
               <div>
-                <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
-                  Ingredients / Care Instructions
-                </label>
+                <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Ingredients / Care Instructions</label>
+                <textarea rows={3} className="input-recessed-box" style={{ resize: 'vertical' }} value={data.bodyText} onChange={(e) => setData({ ...data, bodyText: e.target.value })} />
+              </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Back-Side Text (Duplex)</label>
                 <textarea
                   rows={3}
                   className="input-recessed-box"
                   style={{ resize: 'vertical' }}
-                  value={data.bodyText}
-                  onChange={(e) => setData({ ...data, bodyText: e.target.value })}
+                  placeholder="Shown on the back of double-sided cards — care, returns, or a thank-you note."
+                  value={data.backText || ''}
+                  onChange={(e) => setData({ ...data, backText: e.target.value })}
                 />
               </div>
             </div>
@@ -593,15 +860,11 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           {activeTab === 'code' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div>
-                <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
-                  Barcode or Smart QR Mode
-                </label>
+                <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Barcode or Smart QR Mode</label>
                 <select
                   className="input-recessed-box"
                   value={data.codeType}
-                  onChange={(e) =>
-                    setData({ ...data, codeType: e.target.value as LabelData['codeType'] })
-                  }
+                  onChange={(e) => setData({ ...data, codeType: e.target.value as LabelData['codeType'] })}
                 >
                   <option value="none">None</option>
                   <option value="code128">Code 128 Barcode (SKU / FNSKU / AWB)</option>
@@ -611,78 +874,34 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   <option value="qr-url">Standard Website / Review URL QR</option>
                 </select>
               </div>
-
               {data.codeType !== 'none' && (
                 <div>
                   <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
-                    {data.codeType === 'qr-upi'
-                      ? 'Merchant UPI ID (VPA)'
-                      : data.codeType === 'qr-whatsapp'
-                      ? 'WhatsApp Number (with 91 country code)'
-                      : 'Barcode / URL Value'}
+                    {data.codeType === 'qr-upi' ? 'Merchant UPI ID (VPA)' : data.codeType === 'qr-whatsapp' ? 'WhatsApp Number (with 91 country code)' : 'Barcode / URL Value'}
                   </label>
-                  <input
-                    className="input-recessed-box"
-                    value={data.codeValue}
-                    onChange={(e) => setData({ ...data, codeValue: e.target.value })}
-                  />
+                  <input className="input-recessed-box" value={data.codeValue} onChange={(e) => setData({ ...data, codeValue: e.target.value })} />
                 </div>
               )}
-
               {data.codeType === 'qr-upi' && (
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                   <div>
-                    <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
-                      Payee Name
-                    </label>
-                    <input
-                      className="input-recessed-box"
-                      value={data.upiPayeeName}
-                      onChange={(e) => setData({ ...data, upiPayeeName: e.target.value })}
-                    />
+                    <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Payee Name</label>
+                    <input className="input-recessed-box" value={data.upiPayeeName} onChange={(e) => setData({ ...data, upiPayeeName: e.target.value })} />
                   </div>
                   <div>
-                    <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
-                      Fixed Amount (Rs.)
-                    </label>
-                    <input
-                      className="input-recessed-box"
-                      placeholder="Optional"
-                      value={data.upiAmount}
-                      onChange={(e) => setData({ ...data, upiAmount: e.target.value })}
-                    />
+                    <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Fixed Amount (Rs.)</label>
+                    <input className="input-recessed-box" placeholder="Optional" value={data.upiAmount} onChange={(e) => setData({ ...data, upiAmount: e.target.value })} />
                   </div>
                 </div>
               )}
-
               {data.codeType === 'qr-whatsapp' && (
                 <div>
-                  <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
-                    Pre-Filled Customer Reorder Message
-                  </label>
-                  <input
-                    className="input-recessed-box"
-                    value={data.whatsappMessage}
-                    onChange={(e) => setData({ ...data, whatsappMessage: e.target.value })}
-                  />
+                  <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Pre-Filled Customer Reorder Message</label>
+                  <input className="input-recessed-box" value={data.whatsappMessage} onChange={(e) => setData({ ...data, whatsappMessage: e.target.value })} />
                 </div>
               )}
-
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  fontSize: 13,
-                  marginTop: 8,
-                  cursor: 'pointer',
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={data.monochromeThermal}
-                  onChange={(e) => setData({ ...data, monochromeThermal: e.target.checked })}
-                />
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, marginTop: 8, cursor: 'pointer' }}>
+                <input type="checkbox" checked={data.monochromeThermal} onChange={(e) => setData({ ...data, monochromeThermal: e.target.checked })} />
                 Monochrome Thermal Ink-Saver Mode (Pure B&W)
               </label>
             </div>
@@ -691,57 +910,196 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           {activeTab === 'sheet' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div>
-                <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
-                  Physical Paper / Thermal Preset
-                </label>
+                <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Physical Paper / Thermal Preset</label>
                 <select
                   className="input-recessed-box"
                   value={preset.id}
                   onChange={(e) => {
-                    const found = SHEET_PRESETS.find((s) => s.id === e.target.value);
+                    const found = allPresets.find((s) => s.id === e.target.value);
                     if (found) {
                       setPreset(found);
                       setSkippedSlots(new Set());
                     }
                   }}
                 >
-                  {SHEET_PRESETS.map((s) => (
+                  {allPresets.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name} ({s.labelWidthMm}×{s.labelHeightMm}mm)
                     </option>
                   ))}
                 </select>
               </div>
-
-              <div
-                style={{
-                  background: 'var(--bg-surface-recessed)',
-                  padding: 14,
-                  borderRadius: 14,
-                  fontFamily: 'var(--font-mono)',
-                  fontSize: 12,
-                  lineHeight: 1.6,
-                }}
-              >
+              <div style={{ background: 'var(--bg-surface-recessed)', padding: 14, borderRadius: 14, fontFamily: 'var(--font-mono)', fontSize: 12, lineHeight: 1.6 }}>
                 <div>Page: {preset.pageWidthMm} × {preset.pageHeightMm} mm</div>
                 <div>Grid: {preset.cols} cols × {preset.rows} rows ({totalSlots}/sheet)</div>
                 <div>Slot: {preset.labelWidthMm} × {preset.labelHeightMm} mm</div>
                 <div>Margins: T {preset.marginTopMm}mm · L {preset.marginLeftMm}mm</div>
               </div>
-
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
+                <input type="checkbox" checked={duplexEnabled} onChange={(e) => setDuplexEnabled(e.target.checked)} />
+                Double-sided (Duplex) — paired front + mirrored back pages, 2 mm bleed
+              </label>
               {skippedSlots.size > 0 && (
-                <button
-                  className="btn-tactile"
-                  onClick={() => setSkippedSlots(new Set())}
-                >
+                <button className="btn-tactile" onClick={() => setSkippedSlots(new Set())}>
                   <RotateCcw size={14} /> Restore {skippedSlots.size} Skipped Slot(s)
                 </button>
+              )}
+              <hr className="dotted-divider" />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>Custom Grid Builder</div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  {(
+                    [
+                      ['pageW', 'Page Width (mm)'],
+                      ['pageH', 'Page Height (mm)'],
+                      ['cols', 'Columns'],
+                      ['rows', 'Rows'],
+                      ['marginLeft', 'Margin Left (mm)'],
+                      ['marginTop', 'Margin Top (mm)'],
+                      ['gapX', 'Gap X (mm)'],
+                      ['gapY', 'Gap Y (mm)'],
+                      ['corner', 'Corner Radius (mm)'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <div key={key}>
+                      <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>{label}</label>
+                      <input
+                        type="number"
+                        step={key === 'cols' || key === 'rows' ? 1 : 0.5}
+                        min={0}
+                        className="input-recessed-box"
+                        value={customForm[key]}
+                        onChange={(e) => setCustomForm({ ...customForm, [key]: parseFloat(e.target.value) || 0 })}
+                      />
+                    </div>
+                  ))}
+                </div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
+                  <input type="checkbox" checked={customForm.autoLabel} onChange={(e) => setCustomForm({ ...customForm, autoLabel: e.target.checked })} />
+                  Auto-compute label size from page / margins / gaps
+                </label>
+                {customForm.autoLabel ? (
+                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--ink-secondary)' }}>
+                    Label: {Math.round(computedLabelW * 10) / 10} × {Math.round(computedLabelH * 10) / 10} mm
+                  </div>
+                ) : (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                    <div>
+                      <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Label Width (mm)</label>
+                      <input type="number" step={0.5} min={1} className="input-recessed-box" value={customForm.labelW} onChange={(e) => setCustomForm({ ...customForm, labelW: parseFloat(e.target.value) || 1 })} />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Label Height (mm)</label>
+                      <input type="number" step={0.5} min={1} className="input-recessed-box" value={customForm.labelH} onChange={(e) => setCustomForm({ ...customForm, labelH: parseFloat(e.target.value) || 1 })} />
+                    </div>
+                  </div>
+                )}
+                <button className="btn-tactile" onClick={applyCustomGrid}>
+                  Apply Custom Grid
+                </button>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'batch' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
+                  Paste CSV — header row: title, subtitle, brandName, codeValue, mrp, netWeight, mfgDate, shelfLifeMonths, fssaiNumber, dietaryMark, codeType
+                </label>
+                <textarea
+                  rows={6}
+                  className="input-recessed-box"
+                  style={{ resize: 'vertical', fontFamily: 'var(--font-mono)', fontSize: 12 }}
+                  placeholder={'title,subtitle,codeValue,mrp\nHomestyle Mango Pickle,100% Preservative Free,8901234560012,299'}
+                  value={batchText}
+                  onChange={(e) => setBatchText(e.target.value)}
+                />
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button className="btn-tactile" style={{ padding: '8px 14px', fontSize: 12 }} onClick={handleParseBatch}>
+                  <FileText size={14} /> Parse CSV
+                </button>
+                <button
+                  className="btn-tactile"
+                  style={{ padding: '8px 14px', fontSize: 12 }}
+                  onClick={() => {
+                    setBatchText(SAMPLE_CSV);
+                    setBatchRows(parseCsvBatch(SAMPLE_CSV, data));
+                  }}
+                >
+                  Load sample
+                </button>
+                <button
+                  className="btn-tactile"
+                  style={{ padding: '8px 14px', fontSize: 12 }}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Upload size={14} /> Upload .csv
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".csv,text/csv"
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    handleBatchFile(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+                {batchRows.length > 0 && (
+                  <button className="btn-tactile" style={{ padding: '8px 14px', fontSize: 12 }} onClick={() => setBatchRows([])}>
+                    <X size={14} /> Clear batch
+                  </button>
+                )}
+              </div>
+              <div style={{ background: 'var(--bg-surface-recessed)', padding: 14, borderRadius: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
+                  <input type="checkbox" checked={serialEnabled} onChange={(e) => setSerialEnabled(e.target.checked)} />
+                  Auto-serialization — sequential codes on every label
+                </label>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <label style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>
+                    Prefix:{' '}
+                    <input value={serialPrefix} onChange={(e) => setSerialPrefix(e.target.value)} style={{ width: 52, padding: '4px 8px', borderRadius: 8, border: '1px solid #ccc' }} />
+                  </label>
+                  <label style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>
+                    Start at:{' '}
+                    <input type="number" min={0} value={serialStart} onChange={(e) => setSerialStart(parseInt(e.target.value, 10) || 1)} style={{ width: 70, padding: '4px 8px', borderRadius: 8, border: '1px solid #ccc' }} />
+                  </label>
+                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--ink-secondary)' }}>
+                    {serialEnabled && serializedBatch.length > 0
+                      ? `e.g. ${serializedBatch[0].serialNumber} → ${serializedBatch[serializedBatch.length - 1].serialNumber}`
+                      : 'e.g. #0001 → #0030'}
+                  </span>
+                </div>
+              </div>
+              {serializedBatch.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+                    {serializedBatch.length} row(s) — fills sequential slots across multi-page PDFs. Click a row to inspect it.
+                  </div>
+                  {serializedBatch.slice(0, 10).map((row, i) => (
+                    <button
+                      key={i}
+                      className="btn-tactile"
+                      style={{ justifyContent: 'space-between', padding: '8px 12px', fontSize: 12 }}
+                      onClick={() => setData(row)}
+                    >
+                      <span style={{ fontFamily: 'var(--font-mono)' }}>{row.serialNumber || `#${i + 1}`}</span>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, textAlign: 'left', marginLeft: 8 }}>{row.title}</span>
+                      <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--ink-secondary)' }}>{row.codeValue}</span>
+                    </button>
+                  ))}
+                  {serializedBatch.length > 10 && (
+                    <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>…and {serializedBatch.length - 10} more rows.</div>
+                  )}
+                </div>
               )}
             </div>
           )}
         </aside>
 
-        {/* Right Interactive Sheet Canvas */}
         <section
           className="tactile-card"
           style={{
@@ -753,19 +1111,13 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             overflow: 'auto',
           }}
         >
-          <div
-            style={{
-              fontFamily: 'var(--font-mono)',
-              fontSize: 11,
-              color: 'var(--ink-secondary)',
-              marginBottom: 14,
-            }}
-          >
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)', marginBottom: 14 }}>
             {viewMode === 'sheet'
-              ? 'CLICK ANY SLOT BELOW TO SKIP ALREADY-PEELED STICKERS ON PARTIAL SHEETS'
-              : `SINGLE LABEL INSPECTOR · ${preset.labelWidthMm} × ${preset.labelHeightMm} MM`}
+              ? side === 'back'
+                ? 'BACK SIDE — MIRRORED FOR FLIP ON LONG EDGE · CLICK ANY SLOT TO SKIP IT'
+                : 'CLICK ANY SLOT BELOW TO SKIP ALREADY-PEELED STICKERS ON PARTIAL SHEETS'
+              : `SINGLE LABEL INSPECTOR · ${preset.labelWidthMm} × ${preset.labelHeightMm} MM${side === 'back' ? ' · BACK SIDE' : ''}`}
           </div>
-
           {viewMode === 'single' ? (
             <div
               style={{
@@ -777,7 +1129,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 border: '1px solid var(--border-hairline)',
               }}
             >
-              {renderLabelCard(false)}
+              {renderLabelCard(data, false, side === 'back')}
             </div>
           ) : (
             <div
@@ -787,28 +1139,23 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 aspectRatio: `${preset.pageWidthMm} / ${preset.pageHeightMm}`,
                 background: '#FFFFFF',
                 boxShadow: '0 16px 40px rgba(17,18,21,0.12)',
-                padding: `${(preset.marginTopMm / preset.pageHeightMm) * 100}% ${
-                  (preset.marginLeftMm / preset.pageWidthMm) * 100
-                }%`,
+                padding: `${(preset.marginTopMm / preset.pageHeightMm) * 100}% ${(preset.marginLeftMm / preset.pageWidthMm) * 100}%`,
                 display: 'grid',
                 gridTemplateColumns: `repeat(${preset.cols}, 1fr)`,
                 gridTemplateRows: `repeat(${preset.rows}, 1fr)`,
-                gap: `${(preset.gapYMm / preset.pageHeightMm) * 100}% ${
-                  (preset.gapXMm / preset.pageWidthMm) * 100
-                }%`,
+                gap: `${(preset.gapYMm / preset.pageHeightMm) * 100}% ${(preset.gapXMm / preset.pageWidthMm) * 100}%`,
               }}
             >
               {Array.from({ length: totalSlots }, (_, idx) => {
                 const isSkipped = skippedSlots.has(idx);
+                const item = itemForSlot(idx);
                 return (
                   <div
                     key={idx}
                     onClick={() => toggleSlotSkip(idx)}
                     title={isSkipped ? 'Click to restore slot' : 'Click to skip used slot'}
                     style={{
-                      border: showCutGuides
-                        ? '1px dashed rgba(17, 18, 21, 0.22)'
-                        : '1px solid transparent',
+                      border: showCutGuides ? '1px dashed rgba(17, 18, 21, 0.22)' : '1px solid transparent',
                       borderRadius: preset.cornerRadiusMm * 2,
                       cursor: 'pointer',
                       position: 'relative',
@@ -817,7 +1164,13 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                       overflow: 'hidden',
                     }}
                   >
-                    {renderLabelCard(totalSlots > 4)}
+                    {item ? (
+                      renderLabelCard(item, totalSlots > 4, side === 'back')
+                    ) : (
+                      <div style={{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--ink-muted)' }}>
+                        —
+                      </div>
+                    )}
                     {isSkipped && (
                       <div
                         style={{
