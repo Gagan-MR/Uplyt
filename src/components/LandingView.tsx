@@ -1,11 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowRight, Search, Sparkles } from 'lucide-react';
-import {
-  LabelData,
-  SHEET_PRESETS,
-  STARTER_TEMPLATES,
-  StarterTemplate,
-} from '../engine/sheetPresets';
+import { LabelData, SHEET_PRESETS, STARTER_TEMPLATES, StarterTemplate } from '../engine/sheetPresets';
+import { LabelPreview } from './LabelPreview';
 
 interface LandingViewProps {
   onOpenStudio: (
@@ -250,29 +246,23 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
             </div>
           </div>
 
-          {/* Live preview — what you typed, as a label */}
+          {/* Live preview — what you typed, as a real label */}
           <div className="tactile-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
               <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)' }}>
-                LIVE PREVIEW · 99.1 × 42.3 MM
+                LIVE PREVIEW · {(SHEET_PRESETS.find((s) => s.id === (STARTER_TEMPLATES.find((t) => t.id === quickTemplateId) || STARTER_TEMPLATES[0]).sheetId) || SHEET_PRESETS[0]).labelWidthMm} × {(SHEET_PRESETS.find((s) => s.id === (STARTER_TEMPLATES.find((t) => t.id === quickTemplateId) || STARTER_TEMPLATES[0]).sheetId) || SHEET_PRESETS[0]).labelHeightMm} MM
               </span>
               <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: '#15803D', fontWeight: 600 }}>● 1:1 SCALE</span>
             </div>
-            <div style={{ background: '#FFFFFF', border: '1.5px solid rgba(17,18,21,0.14)', borderRadius: 12, padding: 20, boxShadow: '0 6px 18px rgba(17,18,21,0.06)' }}>
-              <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 600, letterSpacing: '0.06em', color: 'var(--accent-orange-text)', marginBottom: 6, overflowWrap: 'anywhere' }}>
-                {(brand || 'YOUR BRAND NAME').toUpperCase()}
-              </div>
-              <div style={{ fontSize: 18, fontWeight: 600, marginBottom: 4, overflowWrap: 'anywhere' }}>
-                {product || 'Your Product Name'}
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginBottom: 12 }}>
-                {mrp ? `MRP Rs. ${mrp} · Incl. of all taxes` : 'MRP, weight & batch go here — set them in the Studio.'}
-              </div>
-              <div style={{ fontSize: 12, lineHeight: 1.5, color: 'var(--ink-primary)', background: 'var(--bg-canvas-base)', padding: '10px 12px', borderRadius: 8 }}>
-                Fill in the three fields, tap “Make my label”, and the Studio opens with this
-                label ready to print.
-              </div>
-            </div>
+            <LabelPreview
+              data={{
+                ...(STARTER_TEMPLATES.find((t) => t.id === quickTemplateId) || STARTER_TEMPLATES[0]).defaultData,
+                brandName: brand.trim() || (STARTER_TEMPLATES.find((t) => t.id === quickTemplateId) || STARTER_TEMPLATES[0]).defaultData.brandName,
+                title: product.trim() || (STARTER_TEMPLATES.find((t) => t.id === quickTemplateId) || STARTER_TEMPLATES[0]).defaultData.title,
+                mrp: mrp.trim() || (STARTER_TEMPLATES.find((t) => t.id === quickTemplateId) || STARTER_TEMPLATES[0]).defaultData.mrp,
+              }}
+              preset={SHEET_PRESETS.find((s) => s.id === (STARTER_TEMPLATES.find((t) => t.id === quickTemplateId) || STARTER_TEMPLATES[0]).sheetId) || SHEET_PRESETS[0]}
+            />
             <p style={{ fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.5, margin: '16px 0 0' }}>
               Nothing uploads. Your brand, prices and addresses never leave this device unless
               you sign in to sync presets.
@@ -379,7 +369,22 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
                     const sheet = SHEET_PRESETS.find((s) => s.id === tpl.sheetId);
                     const perSheet = sheet ? sheet.cols * sheet.rows : null;
                     return (
-                      <div key={tpl.id} className="tactile-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 16 }}>
+                      <div
+                        key={tpl.id}
+                        className="tactile-card"
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Open ${tpl.title} in Studio`}
+                        onClick={() => onOpenStudio(tpl)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onOpenStudio(tpl);
+                          }
+                        }}
+                        style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 16, cursor: 'pointer' }}
+                      >
+                        <LabelPreview data={tpl.defaultData} preset={sheet || SHEET_PRESETS[0]} />
                         <div>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12 }}>
                             <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--accent-orange-text)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
@@ -397,9 +402,9 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
                             </div>
                           )}
                         </div>
-                        <button className="btn-vermilion" style={{ width: '100%', minHeight: 44 }} onClick={() => onOpenStudio(tpl)}>
+                        <span className="btn-vermilion" style={{ width: '100%', minHeight: 44 }} aria-hidden="true">
                           Open in Studio <ArrowRight size={15} />
-                        </button>
+                        </span>
                       </div>
                     );
                   })}
