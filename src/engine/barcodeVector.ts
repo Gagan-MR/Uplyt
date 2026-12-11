@@ -33,11 +33,12 @@ export async function generateQrDataUrl(payload: string, darkColor = '#111215'):
   }
 }
 
-export function generateBarcodeDataUrl(
+export function generateBarcodeDataUrlWithSize(
   value: string,
   format: 'CODE128' | 'EAN13' = 'CODE128',
   lineColor = '#111215'
-): string {
+): { url: string; width: number; height: number } {
+  const empty = { url: '', width: 0, height: 0 };
   try {
     const canvas = document.createElement('canvas');
     const safeVal = value.trim() || (format === 'EAN13' ? '8901234560012' : 'UPLYT-001');
@@ -45,14 +46,14 @@ export function generateBarcodeDataUrl(
       format,
       lineColor,
       width: 2,
-      height: 44,
+      height: 56,
       displayValue: true,
-      fontSize: 12,
+      fontSize: 16,
       font: 'JetBrains Mono, monospace',
-      margin: 2,
+      margin: 3,
       background: 'transparent',
     });
-    return canvas.toDataURL('image/png');
+    return { url: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height };
   } catch {
     // Fallback to CODE128 if user enters partial EAN digits
     try {
@@ -61,15 +62,27 @@ export function generateBarcodeDataUrl(
         format: 'CODE128',
         lineColor,
         width: 2,
-        height: 44,
+        height: 56,
         displayValue: true,
-        fontSize: 12,
-        margin: 2,
+        fontSize: 16,
+        margin: 3,
         background: 'transparent',
       });
-      return fallbackCanvas.toDataURL('image/png');
+      return {
+        url: fallbackCanvas.toDataURL('image/png'),
+        width: fallbackCanvas.width,
+        height: fallbackCanvas.height,
+      };
     } catch {
-      return '';
+      return empty;
     }
   }
+}
+
+export function generateBarcodeDataUrl(
+  value: string,
+  format: 'CODE128' | 'EAN13' = 'CODE128',
+  lineColor = '#111215'
+): string {
+  return generateBarcodeDataUrlWithSize(value, format, lineColor).url;
 }

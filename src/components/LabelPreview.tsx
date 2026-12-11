@@ -20,10 +20,16 @@ import { buildSmartQrPayload } from '../engine/barcodeVector';
  * - Template CARDS use COVER: the label is scaled up to fill the frame
  *   (width = max(zone width, frameH × aspect)) and the zone centre-crops
  *   the overflow, so there are no empty bands — tall labels fill the
- *   width, wide labels fill the height. Cover content is a centred
- *   stacked column with text capped at 300px wide, so the crop cannot
- *   slice a line at an edge. (The earlier "label is the frame" contain
- *   sizing left tall labels at 41% width — live-checked FAIL.)
+ *   width, wide labels fill the height. COVER IS FOR CARD PREVIEWS ONLY
+ *   (marketing thumbnails): Studio sheet / single view, PDF and print
+ *   must NEVER crop — there the label fits whole by contain. Wide cards
+ *   (aspect >= 1.5) also STRETCH their content: the inner column uses
+ *   space-between so brand sits at the top and the code at the bottom
+ *   instead of a small centred cluster (30-Up SKU was 58% fill).
+ * - CORNER RADIUS: never use % — a % radius is elliptical on a
+ *   non-square label (7% of a 468×200 label = 33px across, 14px down).
+ *   Radius is set in cqw (1cqw = 1% of the label width, the same px
+ *   value on both axes), so corners stay truly circular at any aspect.
  * - HERO and ROUND labels use CONTAIN (width = min(zone width,
  *   frameH × aspect)): hero passed live, and a circle must stay whole.
  * - Fonts use clamp() over container-query units, so text stays legible
@@ -40,7 +46,7 @@ import { buildSmartQrPayload } from '../engine/barcodeVector';
  *   inset box (19% each side — inside the inscribed square), with
  *   smaller type, so no text can cross the curved edge even with a
  *   wider fallback font. Rectangular labels keep the normal 4cqw padding.
- * - Hero body clamp is 4 lines (the 2-line clamp cut Soy's 2nd bullet
+ * - Hero body clamp is 4 lines (the 2-line clamp cut the candle's 2nd bullet
  *   mid-sentence, hidden behind the QR); card body clamp stays 2.
  */
 
@@ -123,7 +129,7 @@ function FssaiMark({ data, size }: { data: LabelData; size: string }) {
 }
 
 /** CSS barcode stripes: alternating black bars, widths 1–3 units, seeded by the code. */
-function CssBarcode({ value, ink, height, width }: { value: string; ink: string; height: string; width: string }) {
+function CssBarcode({ value, ink, numInk, height, width }: { value: string; ink: string; numInk?: string; height: string; width: string }) {
   const bars = useMemo(() => {
     const rand = mulberry32(hashString(value || 'UPLYT-001'));
     const out: { w: number; black: boolean }[] = [];
@@ -150,7 +156,8 @@ function CssBarcode({ value, ink, height, width }: { value: string; ink: string;
           fontSize: 'clamp(6px, 2.6cqw, 10px)',
           lineHeight: 1.2,
           textAlign: 'center',
-          color: ink,
+          color: numInk || ink,
+          fontWeight: numInk ? 600 : undefined,
           whiteSpace: 'nowrap',
           overflow: 'hidden',
           textOverflow: 'ellipsis',
@@ -264,7 +271,11 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   const bodyClamp = variant === 'hero' ? 4 : 2;
   // Round when the corner radius is (nearly) half the short side — a circle.
   const round = preset.cornerRadiusMm >= Math.min(w, h) / 2 - 0.01;
-  const radiusPct = Math.min(50, (preset.cornerRadiusMm / Math.min(w, h)) * 100);
+  // Corner radius in cqw, NEVER %: a % radius is elliptical on a
+  // non-square label (horizontal % of width, vertical % of height).
+  // cqw is a length — the same px on both axes — so the corner is a
+  // true circular arc: radiusMm × (label px width / labelWidthMm).
+  const radiusCqw = (preset.cornerRadiusMm / w) * 100;
 
   // COVER mode (template cards only — hero keeps contain, it passed live):
   // the preview must FILL its frame like a PressGrid thumbnail. The label
@@ -277,6 +288,18 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   // exception: a circle must stay whole, so they keep contain sizing and
   // get a deeper inset + smaller type instead (see below).
   const cover = variant === 'card' && !round;
+  // Wide-cover FILL: aspect >= 1.5 means the label's height is (nearly)
+  // the frame height, so the content column stretches top-to-bottom
+  // (space-between) instead of clustering in the middle. Tall labels
+  // keep the centred cluster — their label is taller than the frame and
+  // the frame only shows the middle band, so spreading would push the
+  // brand/barcode out of view.
+  const wideFill = cover && aspect >= 1.5;
+  // Generous inner padding, tighter top/bottom on wide-fill cards so the
+  // content can reach ~90% of the frame height. Type floors are never
+  // lowered to fit — the crop eats padding, not type.
+  const padV = wideFill ? '2cqw' : '4cqw';
+  const padH = '4.5cqw';
   // Round labels get smaller type so every line fits the inscribed square
   // even with a wider fallback font (live browsers don't always load Inter).
   const brandSize = round ? 'clamp(7px, 3cqw, 11px)' : 'clamp(8px, 3.4cqw, 14px)';
@@ -306,6 +329,17 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   const ruled = layout === 'ruled-grid' || layout === 'script-rules';
   const showStat = (layout === 'ruled-grid' || layout === 'stamp') && Boolean(data.statValue);
   const colourBand = layout === 'colour-block' && !cover && !round;
+  // Category compositions — colour lives in the label artwork, flat
+  // accents only, white base stays:
+  //  - barcode-bottom: full-width barcode at the bottom (SKU / price tags)
+  //  - qr-script: QR-forward pay/review card, big QR + CTA line
+  //  - food (veg mark set): the Veg mark is prominent, expiry is a stamp
+  const barcodeBottom = layout === 'barcode-bottom';
+  const qrForward = layout === 'qr-script';
+  const foodLabel = data.dietaryMark !== 'none' && (layout === 'ruled-grid' || layout === 'standard' || layout === 'script-rules');
+  // QR frame: green for UPI pay, the label's own accent otherwise.
+  const qrFrameColor = data.codeType === 'qr-upi' ? '#15803D' : accent;
+  const fssaiSize = foodLabel ? 'clamp(12px, 6cqw, 20px)' : 'clamp(10px, 5cqw, 16px)';
   const hairline: React.CSSProperties = ruled
     ? { borderTop: '1px solid rgba(17, 18, 21, 0.35)', paddingTop: '1cqh' }
     : {};
@@ -316,6 +350,25 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
       {data.title}
     </div>
   );
+
+  // Care steps (centred-serif, non-cover): each line gets a small
+  // accent-coloured square bullet instead of a plain "•".
+  const careSteps =
+    centreAll && !cover && data.bodyText.includes('\n') ? (
+      <div style={{ marginTop: '1.2cqh', display: 'flex', flexDirection: 'column', gap: '0.9cqh', ...hairline }}>
+        {data.bodyText
+          .split('\n')
+          .map((l) => l.replace(/^[•\-]\s*/, '').trim())
+          .filter(Boolean)
+          .slice(0, 3)
+          .map((l, i) => (
+            <div key={i} style={{ display: 'flex', gap: '2cqw', alignItems: 'baseline', fontSize: bodySize, lineHeight: 1.4, textAlign: 'center', justifyContent: 'center' }}>
+              <span style={{ width: '1.6cqw', height: '1.6cqw', minWidth: 5, minHeight: 5, background: accent, flexShrink: 0, display: 'inline-block' }} />
+              <span>{l}</span>
+            </div>
+          ))}
+      </div>
+    ) : null;
 
   const metaStatBody = (
     <>
@@ -330,7 +383,8 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
           <span style={{ fontFamily: 'var(--font-mono)', fontSize: metaSize, letterSpacing: '0.08em', color: 'var(--ink-secondary)' }}>{data.statLabel}</span>
         </div>
       )}
-      {showBody && (
+      {careSteps}
+      {showBody && !careSteps && (
         <div style={{ fontSize: bodySize, lineHeight: 1.4, marginTop: '1.2cqh', color: 'var(--ink-primary)', textAlign: centreAll || cover ? 'center' : undefined, ...hairline, ...clampLines(bodyClamp) }}>
           {data.bodyText.replace(/\n/g, ' ')}
         </div>
@@ -348,9 +402,36 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   const codeBlock = (
     <>
       {isBarcode && data.codeValue && (
-        <CssBarcode value={data.codeValue} ink={ink} height={cover ? 'min(8cqw, 10cqh)' : 'min(10cqw, 13cqh)'} width={cover ? 'min(42cqw, 200px)' : wide ? 'min(40cqw, 60cqh)' : '42cqw'} />
+        <CssBarcode
+          value={data.codeValue}
+          ink={ink}
+          numInk={barcodeBottom ? accent : ink}
+          height={cover ? (barcodeBottom ? 'min(12cqw, 20cqh)' : 'min(10cqw, 18cqh)') : 'min(10cqw, 13cqh)'}
+          // Cover cap 300px (was 340): the visible window is 315px, so a
+          // 340px barcode lost its outer bars to the frame crop on the
+          // widest labels (30-Up, EAN-13, 65-Up). 300px keeps every bar
+          // inside the window at every viewport.
+          width={cover ? (barcodeBottom ? 'min(88cqw, 300px)' : 'min(42cqw, 200px)') : wide ? 'min(40cqw, 60cqh)' : '42cqw'}
+        />
       )}
-      {isQr && <CssQr payload={qrPayload} ink={ink} size={cover ? 'min(18cqw, 56px)' : wide ? 'min(26cqw, 46cqh)' : 'min(24cqw, 30cqh)'} />}
+      {isQr && (
+        <span
+          style={{
+            display: 'inline-block',
+            padding: qrForward ? '1.2cqw' : 0,
+            border: qrForward ? `2px solid ${qrFrameColor}` : undefined,
+            background: '#FFFFFF',
+            flexShrink: 0,
+            lineHeight: 0,
+          }}
+        >
+          {/* Cover QR-forward cap 60px (was 72): the UPI card's stack
+              (brand + title/meta/body + 2-line footer + framed QR + CTA)
+              ran ~16px past the label bottom, slicing the CTA. 60px keeps
+              the QR large and scannable while the stack fits. */}
+          <CssQr payload={qrPayload} ink={ink} size={cover ? (qrForward ? 'min(20cqw, 60px)' : 'min(18cqw, 56px)') : wide ? 'min(26cqw, 46cqh)' : 'min(24cqw, 30cqh)'} />
+        </span>
+      )}
       {!isBarcode && !isQr && data.codeValue && (
         <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'clamp(7px, 2.8cqw, 11px)', color: 'var(--ink-secondary)', flexShrink: 0 }}>
           {data.codeValue}
@@ -376,16 +457,39 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
       >
         {data.brandName.toUpperCase()}
       </span>
-      <FssaiMark data={data} size="clamp(10px, 5cqw, 16px)" />
+      <FssaiMark data={data} size={fssaiSize} />
     </div>
   );
 
-  // FRAGILE strip — icon-shipping style: black handling strip above the brand.
+  // QR-forward CTA line (pay / review cards): the reorder/pay line in
+  // the label's accent, under the code.
+  const qrCta =
+    qrForward && data.footerNote ? (
+      <div
+        style={{
+          fontFamily: 'var(--font-mono)',
+          fontSize: footerSize,
+          fontWeight: 600,
+          letterSpacing: '0.04em',
+          color: accent,
+          textAlign: 'center',
+          marginTop: cover ? '0.8cqh' : '1.2cqh',
+          flexShrink: 0,
+          overflow: 'hidden',
+          whiteSpace: 'nowrap',
+          textOverflow: 'ellipsis',
+        }}
+      >
+        {data.footerNote.toUpperCase()}
+      </div>
+    ) : null;
+
+  // FRAGILE strip — icon-shipping style: red handling strip above the brand.
   const fragileStrip =
     layout === 'icon-shipping' ? (
       <div
         style={{
-          background: '#111215',
+          background: '#B91C1C',
           color: '#FFFFFF',
           fontFamily: 'var(--font-mono)',
           fontSize: 'clamp(8px, 3.4cqw, 13px)',
@@ -399,11 +503,22 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
           textOverflow: 'ellipsis',
         }}
       >
-        FRAGILE · THIS SIDE UP ↑↑
+        {(data.stripLabel || 'FRAGILE · THIS SIDE UP ↑↑').toUpperCase()}
       </div>
     ) : null;
 
   const footerPartsSplit = footerLine.split('·').map((p) => p.trim()).filter(Boolean);
+  // Expiry stamp (FSSAI food labels): the Best-Before date renders as a
+  // dashed green stamp chip instead of a plain "Exp:" in the footer line.
+  // COVER CAP: in card previews the label is wider than the visible
+  // window, and the footer line + chip on one row (~420px) got cropped
+  // at both ends ("Mfg:" cut left, chip cut right). Capped at 300px —
+  // the same window the title uses — the text wraps and the chip drops
+  // to its own line, centred, never sliced. Non-cover (Studio/PDF)
+  // shows the whole label, so no cap there.
+  const expPart = footerPartsSplit.find((p) => p.startsWith('Exp:'));
+  const showExpStamp = Boolean(foodLabel && expPart && bestBefore);
+  const footerOtherParts = showExpStamp ? footerPartsSplit.filter((p) => !p.startsWith('Exp:')) : footerPartsSplit;
   const footerBlock = (
     <div
       style={{
@@ -411,24 +526,43 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
         fontSize: footerSize,
         fontWeight: 500,
         lineHeight: 1.35,
-        marginTop: '1.5cqh',
+        marginTop: cover ? '1cqh' : '1.5cqh',
         flexShrink: 0,
         overflowWrap: 'anywhere',
         textAlign: centreAll || cover ? 'center' : undefined,
+        ...(cover ? { maxWidth: 300, width: '100%', marginLeft: 'auto', marginRight: 'auto' } : {}),
       }}
     >
-      {centreAll && footerPartsSplit.length === 3 ? (
+      {centreAll && footerOtherParts.length === 3 ? (
         // Centred-serif footer: three columns, like the candle label's
         // "120G / SOY WAX / 20 HOURS" footer row.
         <span style={{ display: 'flex', justifyContent: 'space-between', gap: '2cqw' }}>
-          {footerPartsSplit.map((p, i) => (
+          {footerOtherParts.map((p, i) => (
             <span key={i} style={{ flex: 1, borderLeft: i === 0 ? undefined : '1px solid rgba(17, 18, 21, 0.25)', paddingLeft: i === 0 ? 0 : '2cqw' }}>
               {p}
             </span>
           ))}
         </span>
       ) : (
-        footerLine
+        <>
+          {footerOtherParts.join(' · ')}
+          {showExpStamp && (
+            <span
+              style={{
+                display: 'inline-block',
+                border: '1.5px dashed #15803D',
+                color: '#15803D',
+                borderRadius: 2,
+                padding: '0.4cqh 1.5cqw',
+                marginLeft: '2cqw',
+                fontWeight: 600,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              BEST BEFORE {bestBefore.toUpperCase()}
+            </span>
+          )}
+        </>
       )}
     </div>
   );
@@ -445,16 +579,19 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
 
   const content = cover ? (
     // COVER: centred stacked column, text capped at 300px so the centre
-    // crop can never slice a line. Content clusters in the middle of the
-    // (taller) label, which is exactly the band the zone shows.
+    // crop can never slice a line. Wide-fill cards stretch the column
+    // top-to-bottom (space-between on the wrapper) instead of clustering
+    // in the middle — that is the crop-fill. Content clusters in the
+    // middle of the (taller) label only for tall labels.
     <>
       {fragileStrip}
       {brandRow}
       <div style={{ flex: '0 0 auto', minHeight: 0, marginTop: '1.5cqh', overflow: 'hidden', maxWidth: 300, marginLeft: 'auto', marginRight: 'auto', width: '100%' }}>{titleBlock}</div>
       {footerBlock}
       {(isBarcode || isQr || data.codeValue) && (
-        <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'center', marginTop: '1.5cqh' }}>{codeBlock}</div>
+        <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'center', marginTop: '1cqh' }}>{codeBlock}</div>
       )}
+      {qrCta}
     </>
   ) : (
     <>
@@ -468,7 +605,17 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
         </>
       )}
 
-      {wide ? (
+      {barcodeBottom ? (
+        <>
+          {/* Barcode-bottom: text up top, full-width barcode at the bottom. */}
+          <div style={{ flex: '1 1 auto', minHeight: 0, marginTop: '1.5cqh', overflow: 'hidden' }}>{colourBand ? metaStatBody : titleBlock}</div>
+          {footerBlock}
+          {(isBarcode || isQr || data.codeValue) && (
+            <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'center', marginTop: '1.5cqh' }}>{codeBlock}</div>
+          )}
+          {qrCta}
+        </>
+      ) : wide ? (
         <>
           {/* Wide: text left, code right — the middle fills. */}
           <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', gap: '3cqw', marginTop: '1.5cqh', overflow: 'hidden' }}>
@@ -477,6 +624,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
               <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>{codeBlock}</div>
             )}
           </div>
+          {qrCta}
           {footerBlock}
         </>
       ) : (
@@ -499,6 +647,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
             </div>
             {codeBlock}
           </div>
+          {qrCta}
         </>
       )}
     </>
@@ -545,15 +694,17 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
             height: '100%',
             background: '#FFFFFF',
             color: ink,
-            // Stamp style: perforated dashed edge instead of a hairline.
-            border: layout === 'stamp' ? '2px dashed rgba(17, 18, 21, 0.55)' : '1.5px solid rgba(17, 18, 21, 0.14)',
-            borderRadius: `${radiusPct}%`,
+            // Stamp style: perforated dashed edge in the label's accent.
+            border: layout === 'stamp' ? `2px dashed ${accent}` : '1.5px solid rgba(17, 18, 21, 0.14)',
+            borderRadius: round ? '50%' : `${radiusCqw}cqw`,
             boxSizing: 'border-box',
-            padding: round ? 0 : '4cqw 4.5cqw',
+            padding: round ? 0 : `${padV} ${padH}`,
             display: 'flex',
             flexDirection: 'column',
-            // Cover: content clusters in the middle — the band the zone
-            // actually shows. Non-cover keeps the spread layout.
+            // Cover: wide-fill cards stretch the content top-to-bottom
+            // (space-between on the inner wrapper); tall labels keep the
+            // centred cluster — the band the zone actually shows.
+            // Non-cover keeps the spread layout.
             justifyContent: cover ? 'center' : undefined,
             overflow: 'hidden',
             position: 'relative',
@@ -561,7 +712,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
             boxShadow: '0 8px 20px rgba(17, 18, 21, 0.10)',
           }}
         >
-          <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, justifyContent: cover ? 'center' : undefined }}>
+          <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, justifyContent: cover ? (wideFill ? 'space-between' : 'center') : undefined }}>
             {round ? (
               // Round label: content inside the inscribed square — 19% inset
               // each side (was 15%) + smaller type, so no text can cross

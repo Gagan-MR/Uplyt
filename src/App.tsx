@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { LabelData, STARTER_TEMPLATES, StarterTemplate } from './engine/sheetPresets';
+import { randomSampleForTemplate } from './engine/randomSamples';
 import { LandingView } from './components/LandingView';
 import { StudioWorkspace } from './components/StudioWorkspace';
 
@@ -19,7 +20,9 @@ export function App() {
     const overrides: Partial<LabelData> = { ...(customData || {}) };
     if (brand) overrides.brandName = brand;
     if (Object.keys(overrides).length === 0) {
-      setActiveTemplate(base);
+      // No user input: open with the template's deterministic random
+      // sample, never the fixed demo identity in defaultData.
+      setActiveTemplate({ ...base, defaultData: randomSampleForTemplate(base) });
     } else {
       setActiveTemplate({
         ...base,

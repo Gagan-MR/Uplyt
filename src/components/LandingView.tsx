@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { ArrowRight, Printer, Search, Sparkles } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { ArrowRight, Dices, Printer, Search, Sparkles } from 'lucide-react';
 import { LabelData, SHEET_PRESETS, STARTER_TEMPLATES, StarterTemplate } from '../engine/sheetPresets';
+import { randomHeroSample, randomSampleForTemplate } from '../engine/randomSamples';
 import { LabelPreview } from './LabelPreview';
 import { Logo } from './Logo';
 import { Rulers } from './Rulers';
@@ -14,17 +15,21 @@ interface LandingViewProps {
   ) => void;
 }
 
-/** Templates grouped by the job the maker is doing — not by marketing category. */
+/** Templates grouped by the job the maker is doing — not by marketing category.
+ * chipColor is the group's flat accent (label artwork + section identity):
+ * Ship = ink, Sell = burnt vermilion, Food & Care = veg green, Pay = amber. */
 const JOB_GROUPS: {
   id: string;
   title: string;
   blurb: string;
+  chipColor: string;
   templateIds: string[];
 }[] = [
   {
     id: 'ship',
     title: 'Ship It',
     blurb: 'Parcels, couriers and cartons — out the door, scanned clean.',
+    chipColor: '#111215',
     templateIds: [
       'courier-awb',
       'meesho-sku-3x2',
@@ -41,6 +46,7 @@ const JOB_GROUPS: {
     id: 'sell',
     title: 'Sell It',
     blurb: 'SKUs, MRP and price tags — for shelves, shops and marketplaces.',
+    chipColor: '#C2410C',
     templateIds: [
       'sku-barcode-30up',
       'fba-fnsku',
@@ -57,6 +63,7 @@ const JOB_GROUPS: {
     id: 'food',
     title: 'Food & Care',
     blurb: 'FSSAI food, skincare and candles — ingredients, expiry and care, done right.',
+    chipColor: '#15803D',
     templateIds: [
       'fssai-pickle',
       'bakery-allergen',
@@ -75,38 +82,37 @@ const JOB_GROUPS: {
     id: 'pay',
     title: 'Pay & Review',
     blurb: 'One scan to pay, reorder or review — no app, no sign-up.',
+    chipColor: '#B45309',
     templateIds: ['upi-smart-qr', 'google-review-wifi', 'thank-you-insert'],
   },
 ];
 
-const QUICK_SAMPLES: { label: string; templateId: string; brand: string; title: string; mrp: string }[] = [
-  { label: 'Mango Pickle · 250g', templateId: 'fssai-pickle', brand: "GRANDMA'S ACHAR CO.", title: 'Homestyle Mango Pickle', mrp: '299' },
-  { label: 'Soy Candle', templateId: 'candle-care', brand: 'CEDAR & WICK STUDIO', title: 'Soy Candle Care Guide', mrp: '' },
-  { label: 'Cotton Kurta (M)', templateId: 'sku-barcode-30up', brand: 'VERVE APPAREL STUDIO', title: 'Cotton Kurta - Indigo (M)', mrp: '899' },
-];
 
 export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
   const [brand, setBrand] = useState('');
   const [product, setProduct] = useState('');
   const [mrp, setMrp] = useState('');
-  const [quickTemplateId, setQuickTemplateId] = useState('fssai-pickle');
+  const [quickTemplateId] = useState('fssai-pickle');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeJob, setActiveJob] = useState<string>('All');
 
   const quickTpl = STARTER_TEMPLATES.find((t) => t.id === quickTemplateId) || STARTER_TEMPLATES[0];
   const quickSheet = SHEET_PRESETS.find((s) => s.id === quickTpl.sheetId) || SHEET_PRESETS[0];
+  // Hero preview base: the template's deterministic random sample — never
+  // the fixed demo identity. The typed fields override it when filled.
+  const quickSample = useMemo(() => randomSampleForTemplate(quickTpl), [quickTpl]);
 
   const openQuick = () => {
     const tpl = quickTpl;
     onOpenStudio(tpl, undefined, {
-      brandName: brand.trim() || tpl.defaultData.brandName,
-      title: product.trim() || tpl.defaultData.title,
-      mrp: mrp.trim() || tpl.defaultData.mrp,
+      brandName: brand.trim() || quickSample.brandName,
+      title: product.trim() || quickSample.title,
+      mrp: mrp.trim() || quickSample.mrp,
     });
   };
 
-  const applySample = (s: (typeof QUICK_SAMPLES)[number]) => {
-    setQuickTemplateId(s.templateId);
+  const surpriseMe = () => {
+    const s = randomHeroSample();
     setBrand(s.brand);
     setProduct(s.title);
     setMrp(s.mrp);
@@ -180,7 +186,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
             gap: 36,
             alignItems: 'center',
             paddingTop: 12,
-            paddingBottom: 24,
+            paddingBottom: 40,
           }}
         >
           <div>
@@ -224,11 +230,11 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
               <div style={{ fontWeight: 600, fontSize: 15 }}>Make a label right now</div>
               <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
                 Brand / Store Name
-                <input className="input-recessed-box" style={{ marginTop: 6 }} value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="e.g. Grandma's Achar Co." />
+                <input className="input-recessed-box" style={{ marginTop: 6 }} value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="e.g. Homestyle Foods Co." />
               </label>
               <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
                 Product
-                <input className="input-recessed-box" style={{ marginTop: 6 }} value={product} onChange={(e) => setProduct(e.target.value)} placeholder="e.g. Homestyle Mango Pickle" />
+                <input className="input-recessed-box" style={{ marginTop: 6 }} value={product} onChange={(e) => setProduct(e.target.value)} placeholder="e.g. Homestyle Pickle" />
               </label>
               <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
                 MRP (Rs.) — optional
@@ -237,14 +243,9 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
               <button className="btn-vermilion" style={{ width: '100%' }} onClick={openQuick}>
                 Make my label <ArrowRight size={16} />
               </button>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                <span style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>Try one:</span>
-                {QUICK_SAMPLES.map((s) => (
-                  <button key={s.label} className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={() => applySample(s)}>
-                    {s.label}
-                  </button>
-                ))}
-              </div>
+              <button className="btn-tactile" style={{ width: '100%' }} onClick={surpriseMe}>
+                <Dices size={15} /> Surprise me — random sample
+              </button>
             </div>
           </div>
 
@@ -259,10 +260,10 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
             <LabelPreview
               variant="hero"
               data={{
-                ...quickTpl.defaultData,
-                brandName: brand.trim() || quickTpl.defaultData.brandName,
-                title: product.trim() || quickTpl.defaultData.title,
-                mrp: mrp.trim() || quickTpl.defaultData.mrp,
+                ...quickSample,
+                brandName: brand.trim() || quickSample.brandName,
+                title: product.trim() || quickSample.title,
+                mrp: mrp.trim() || quickSample.mrp,
               }}
               preset={quickSheet}
             />
@@ -276,7 +277,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
         <hr className="dotted-divider" />
 
         {/* How printing works — 3 steps, nothing else */}
-        <section style={{ marginBottom: 40 }}>
+        <section style={{ marginBottom: 56 }}>
           <h2 style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-0.02em', margin: '0 0 14px' }}>
             How printing works
           </h2>
@@ -298,7 +299,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
         </section>
 
         {/* Stepped format bar */}
-        <section style={{ marginBottom: 40 }}>
+        <section style={{ marginBottom: 56 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 14 }}>
             <h2 style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-0.02em', margin: 0 }}>Calibrated Sheet Geometries</h2>
             <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--ink-muted)' }}>Click a sheet standard to launch</span>
@@ -323,7 +324,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
         </section>
 
         {/* Templates, grouped by job */}
-        <section id="templates" style={{ marginBottom: 48 }}>
+        <section id="templates" style={{ marginBottom: 64 }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
             <div>
               <h2 style={{ fontSize: 22, fontWeight: 600, letterSpacing: '-0.025em', margin: 0 }}>
@@ -360,14 +361,15 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
               .filter(matches);
             if (templates.length === 0) return null;
             return (
-              <div key={group.id} style={{ marginBottom: 36 }}>
-                <div style={{ marginBottom: 14 }}>
-                  <h3 style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-0.02em', margin: '0 0 4px' }}>
+              <div key={group.id} style={{ marginBottom: 56 }}>
+                <div style={{ marginBottom: 20 }}>
+                  <h3 style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-0.02em', margin: '0 0 4px', display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ width: 10, height: 10, background: group.chipColor, flexShrink: 0, display: 'inline-block' }} />
                     {group.title} <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--ink-muted)', fontWeight: 500 }}>· {templates.length}</span>
                   </h3>
                   <p style={{ fontSize: 13, color: 'var(--ink-secondary)', margin: 0 }}>{group.blurb}</p>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 20 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 28 }}>
                   {templates.map((tpl) => {
                     const sheet = SHEET_PRESETS.find((s) => s.id === tpl.sheetId);
                     const perSheet = sheet ? sheet.cols * sheet.rows : null;
@@ -387,10 +389,10 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
                         }}
                         style={{ display: 'flex', flexDirection: 'column', gap: 16, cursor: 'pointer', height: '100%' }}
                       >
-                        <LabelPreview data={tpl.defaultData} preset={sheet || SHEET_PRESETS[0]} />
+                        <LabelPreview data={randomSampleForTemplate(tpl)} preset={sheet || SHEET_PRESETS[0]} frameHeight={240} />
                         <div style={{ flex: '1 1 auto', minHeight: 0 }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-                            <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--accent-orange-text)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                            <span style={{ fontSize: 11, fontWeight: 600, color: group.chipColor, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                               {tpl.category}
                             </span>
                             <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)', background: 'var(--bg-surface-recessed)', padding: '3px 8px', borderRadius: 6, whiteSpace: 'nowrap' }}>
@@ -398,7 +400,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
                             </span>
                           </div>
                           <h3 style={{ fontSize: 17, fontWeight: 600, margin: '0 0 8px', lineHeight: 1.25, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{tpl.title}</h3>
-                          <p style={{ fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.5, margin: '0 0 12px', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{tpl.description}</p>
+                          <p style={{ fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.5, margin: '0 0 12px', display: '-webkit-box', WebkitLineClamp: 1, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{tpl.description}</p>
                           {sheet && perSheet !== null && (
                             <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)' }}>
                               {perSheet} label{perSheet === 1 ? '' : 's'} / sheet · {sheet.code}

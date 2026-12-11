@@ -178,6 +178,6 @@ export function applySerialization(rows: LabelData[], enabled: boolean, prefix: 
 }
 
 export const SAMPLE_CSV = `title,subtitle,brandName,codeValue,mrp,netWeight,mfgDate,shelfLifeMonths,fssaiNumber,dietaryMark,codeType
-Homestyle Mango Pickle,100% Preservative Free,GRANDMA'S ACHAR CO.,8901234560012,299,250g,2026-12-11,6,21524088001234,veg,ean13
-Roasted Almond Butter,No added sugar,AROMA KITCHEN STUDIO,8901234560029,299,250g,2026-12-11,6,21524088001234,veg,ean13
-Sourdough Country Loaf,Baked fresh today,CRUMB & CRAFT BAKERY,,180,500g,2026-12-11,1,21524088001234,veg,none`;
+Homestyle Pickle,100% Preservative Free,HOMESTYLE FOODS CO.,8901234560012,299,250g,2026-12-11,6,21524088001234,veg,ean13
+Roasted Almond Butter,No added sugar,PANTRY NO. 5,8901234560029,299,250g,2026-12-11,6,21524088001234,veg,ean13
+Sourdough Country Loaf,Baked fresh today,THE BAKEHOUSE CO.,,180,500g,2026-12-11,1,21524088001234,veg,none`;

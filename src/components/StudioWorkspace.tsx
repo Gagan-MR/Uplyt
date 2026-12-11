@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -13,6 +13,7 @@ import {
   Printer,
   RotateCcw,
   Save,
+  Shuffle,
   Sliders,
   Trash2,
   Upload,
@@ -43,6 +44,7 @@ import {
   exportSheetToPdf,
 } from '../engine/pdfExporter';
 import { exportLabelPng, exportLabelSvg } from '../engine/imageExporter';
+import { randomSampleForTemplate } from '../engine/randomSamples';
 import { Rulers } from './Rulers';
 import {
   SavedCloudPreset,
@@ -108,6 +110,47 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [activeTab, setActiveTab] = useState<'sheet' | 'content' | 'code' | 'batch'>('content');
   const [viewMode, setViewMode] = useState<'single' | 'sheet'>('sheet');
   const [side, setSide] = useState<'front' | 'back'>('front');
+
+  /* Sheet CONTAIN-fit (never crop — the urgent sheet-clipping fix):
+     the sheet grid is measured on mount and on resize; every slot
+     renders its label at natural 4.6 px/mm size, uniformly
+     transform-scaled to CONTAIN the slot, centred. The old code sized
+     each label 100%×100% of its slot, so when the sheet shrank below
+     720px the fixed-px content (fonts, barcode) overflowed the slot
+     and the slot's overflow:hidden sliced brand/footer/barcode.
+     Uniform scaling only — the label's aspect and corner radius are
+     never stretched. */
+  const sheetGridRef = useRef<HTMLDivElement | null>(null);
+  const [sheetScale, setSheetScale] = useState(1);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = sheetGridRef.current;
+      if (!el) return;
+      const gw = el.clientWidth;
+      const gh = el.clientHeight;
+      if (gw <= 0 || gh <= 0) return;
+      const padX = (preset.marginLeftMm / preset.pageWidthMm) * gw;
+      const padY = (preset.marginTopMm / preset.pageHeightMm) * gw;
+      const gapX = (preset.gapXMm / preset.pageWidthMm) * gw;
+      const gapY = (preset.gapYMm / preset.pageHeightMm) * gh;
+      const slotW = (gw - padX * 2 - gapX * (preset.cols - 1)) / preset.cols;
+      const slotH = (gh - padY * 2 - gapY * (preset.rows - 1)) / preset.rows;
+      if (slotW <= 0 || slotH <= 0) return;
+      setSheetScale(
+        Math.min(
+          slotW / (preset.labelWidthMm * 4.6),
+          slotH / (preset.labelHeightMm * 4.6)
+        )
+      );
+    };
+    measure();
+    const el = sheetGridRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preset, viewMode]);
   const [duplexEnabled, setDuplexEnabled] = useState<boolean>(false);
   const [skippedSlots, setSkippedSlots] = useState<Set<number>>(new Set());
   const [showCutGuides, setShowCutGuides] = useState<boolean>(true);
@@ -403,6 +446,21 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     const bandPad = compact ? 8 : 16;
     const hairline = ruled ? { borderTop: '1px solid rgba(17, 18, 21, 0.35)', paddingTop: 4 } : {};
     const itemAccent = item.monochromeThermal ? '#000000' : item.accentColor;
+    // Category compositions (parity with LabelPreview): barcode-bottom
+    // puts a full-width barcode at the bottom; qr-script is QR-forward
+    // with a coloured QR frame + CTA; food labels get a prominent Veg
+    // mark and a Best-Before stamp chip.
+    const barcodeBottom = layout === 'barcode-bottom';
+    const qrForward = layout === 'qr-script';
+    const foodLabel = item.dietaryMark !== 'none' && (layout === 'ruled-grid' || layout === 'standard' || layout === 'script-rules');
+    const qrFrameColor = item.codeType === 'qr-upi' ? '#15803D' : itemAccent;
+    const expStamp = foodLabel && itemBestBefore ? `BEST BEFORE ${itemBestBefore.toUpperCase()}` : '';
+    // Corner radius: the label carries its own radius at true scale
+    // (4.6 px/mm, uniform) — a circle for round presets, px otherwise.
+    // % radii would go elliptical on wide labels; the slot must NOT
+    // impose its own radius (it used to clip round labels).
+    const isRound = preset.cornerRadiusMm >= Math.min(preset.labelWidthMm, preset.labelHeightMm) / 2 - 0.01;
+    const labelRadius = isRound ? '50%' : preset.cornerRadiusMm * 4.6;
     return (
       <div
         style={{
@@ -418,15 +476,16 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           overflowWrap: 'anywhere',
           minWidth: 0,
           fontFamily: 'var(--font-sans)',
-          // Stamp style: perforated dashed edge.
-          border: layout === 'stamp' ? '2px dashed rgba(17, 18, 21, 0.5)' : undefined,
+          // Stamp style: perforated dashed edge in the label's accent.
+          border: layout === 'stamp' ? `2px dashed ${itemAccent}` : undefined,
+          borderRadius: labelRadius,
           boxSizing: 'border-box',
         }}
       >
         {layout === 'icon-shipping' && !isBack && (
           <div
             style={{
-              background: '#111215',
+              background: '#B91C1C',
               color: '#FFFFFF',
               fontFamily: 'var(--font-mono)',
               fontSize: compact ? 8 : 10,
@@ -441,7 +500,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               textOverflow: 'ellipsis',
             }}
           >
-            FRAGILE · THIS SIDE UP ↑↑
+            {(item.stripLabel || 'FRAGILE · THIS SIDE UP ↑↑').toUpperCase()}
           </div>
         )}
         {colourBand && !isBack ? (
@@ -466,8 +525,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               {item.dietaryMark !== 'none' && (
                 <span
                   style={{
-                    width: compact ? 12 : 14,
-                    height: compact ? 12 : 14,
+                    width: compact ? (foodLabel ? 14 : 12) : (foodLabel ? 16 : 14),
+                    height: compact ? (foodLabel ? 14 : 12) : (foodLabel ? 16 : 14),
                     aspectRatio: '1 / 1',
                     border: `1.5px solid #FFFFFF`,
                     display: 'inline-grid',
@@ -509,8 +568,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               item.dietaryMark !== 'none' && (
                 <span
                   style={{
-                    width: compact ? 12 : 14,
-                    height: compact ? 12 : 14,
+                    width: compact ? (foodLabel ? 14 : 12) : (foodLabel ? 16 : 14),
+                    height: compact ? (foodLabel ? 14 : 12) : (foodLabel ? 16 : 14),
                     aspectRatio: '1 / 1',
                     border: `1.5px solid ${item.monochromeThermal ? '#000000' : item.dietaryMark === 'veg' ? '#15803D' : '#9A3412'}`,
                     display: 'inline-grid',
@@ -557,37 +616,105 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             // body too — without it the slot is brand/title at the top,
             // footer at the bottom, and ~60% empty middle. Tiny slots
             // (65-up, 21mm) stay top-only so they cannot overflow.
-            <div style={{ fontSize: compact ? 8.5 : 11, lineHeight: 1.4, marginTop: compact ? 4 : 8, whiteSpace: 'pre-line', color: 'var(--ink-primary)', textAlign: centreAll ? 'center' : undefined, minWidth: 0, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: compact ? 2 : 6, WebkitBoxOrient: 'vertical', overflow: 'hidden', ...hairline }}>
-              {body}
-            </div>
-          )}
-        </div>
-        <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 6, marginTop: compact ? 4 : 8, flexShrink: 0 }}>
-          <div style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 8 : 9.5, fontWeight: 500, lineHeight: 1.3, minWidth: 0, overflowWrap: 'anywhere' }}>
-            {isBack
-              ? [item.serialNumber ? `Serial: ${item.serialNumber}` : '', item.footerNote].filter(Boolean).join(' · ')
-              : [itemMfg ? `Mfg: ${itemMfg}` : '', itemBestBefore ? `Exp: ${itemBestBefore}` : '', item.fssaiNumber ? `FSSAI: ${item.fssaiNumber}` : '', item.serialNumber ? `Serial: ${item.serialNumber}` : '']
+            // Care cards (centred-serif, roomy): burn/wash steps as rows
+            // with accent square bullets instead of a plain paragraph.
+            centreAll && !compact && body.includes('\n') ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8, ...hairline }}>
+                {body
+                  .split('\n')
+                  .map((l) => l.replace(/^[•\-]\s*/, '').trim())
                   .filter(Boolean)
-                  .join(' · ') || item.footerNote}
-          </div>
-          {!isBack && showCodeImg && (
-            <img
-              src={liveCodeImg}
-              alt="Generated Barcode or QR"
-              style={{
-                height: item.codeType.startsWith('qr-') ? (compact ? 34 : 48) : compact ? 26 : 34,
-                maxWidth: item.codeType.startsWith('qr-') ? (compact ? 34 : 48) : compact ? 96 : 130,
-                objectFit: 'contain',
-                flexShrink: 0,
-              }}
-            />
-          )}
-          {!isBack && !showCodeImg && item.codeValue && (
-            <span style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 8 : 9, color: 'var(--ink-secondary)' }}>
-              {item.codeValue}
-            </span>
+                  .slice(0, 3)
+                  .map((l, i) => (
+                    <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'baseline', justifyContent: 'center', fontSize: 11, lineHeight: 1.4, textAlign: 'center' }}>
+                      <span style={{ width: 7, height: 7, background: itemAccent, flexShrink: 0, display: 'inline-block' }} />
+                      <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{l}</span>
+                    </div>
+                  ))}
+              </div>
+            ) : (
+              <div style={{ fontSize: compact ? 8.5 : 11, lineHeight: 1.4, marginTop: compact ? 4 : 8, whiteSpace: 'pre-line', color: 'var(--ink-primary)', textAlign: centreAll ? 'center' : undefined, minWidth: 0, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: compact ? 2 : 6, WebkitBoxOrient: 'vertical', overflow: 'hidden', ...hairline }}>
+                {body}
+              </div>
+            )
           )}
         </div>
+        {/* Footer + code. Barcode-bottom tags: footer line, then a
+            full-width barcode. Everything else: footer left, code right. */}
+        {barcodeBottom && !isBack ? (
+          <div style={{ flexShrink: 0, marginTop: compact ? 4 : 8, minWidth: 0 }}>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 8 : 9.5, fontWeight: 500, lineHeight: 1.3, minWidth: 0, overflowWrap: 'anywhere' }}>
+              {[itemMfg ? `Mfg: ${itemMfg}` : '', item.fssaiNumber ? `FSSAI: ${item.fssaiNumber}` : '', item.serialNumber ? `Serial: ${item.serialNumber}` : '']
+                .filter(Boolean)
+                .join(' · ') || item.footerNote}
+              {expStamp && (
+                <span style={{ display: 'inline-block', border: '1.5px dashed #15803D', color: '#15803D', borderRadius: 2, padding: '1px 6px', marginLeft: 8, fontWeight: 600, whiteSpace: 'nowrap' }}>
+                  {expStamp}
+                </span>
+              )}
+            </div>
+            {showCodeImg ? (
+              <img
+                src={liveCodeImg}
+                alt="Generated Barcode"
+                style={{ width: '100%', maxHeight: compact ? 34 : 44, objectFit: 'contain', flexShrink: 0, marginTop: 4 }}
+              />
+            ) : (
+              item.codeValue && (
+                <span style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 8 : 9, fontWeight: 600, color: itemAccent }}>{item.codeValue}</span>
+              )
+            )}
+          </div>
+        ) : (
+          <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 6, marginTop: compact ? 4 : 8, flexShrink: 0 }}>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 8 : 9.5, fontWeight: 500, lineHeight: 1.3, minWidth: 0, overflowWrap: 'anywhere' }}>
+              {isBack
+                ? [item.serialNumber ? `Serial: ${item.serialNumber}` : '', item.footerNote].filter(Boolean).join(' · ')
+                : [itemMfg ? `Mfg: ${itemMfg}` : '', expStamp ? '' : itemBestBefore ? `Exp: ${itemBestBefore}` : '', item.fssaiNumber ? `FSSAI: ${item.fssaiNumber}` : '', item.serialNumber ? `Serial: ${item.serialNumber}` : '']
+                    .filter(Boolean)
+                    .join(' · ') || item.footerNote}
+              {expStamp && !isBack && (
+                <span style={{ display: 'inline-block', border: '1.5px dashed #15803D', color: '#15803D', borderRadius: 2, padding: '1px 6px', marginLeft: 8, fontWeight: 600, whiteSpace: 'nowrap' }}>
+                  {expStamp}
+                </span>
+              )}
+            </div>
+            {!isBack && showCodeImg && (
+              <span
+                style={{
+                  display: 'inline-block',
+                  padding: qrForward ? 2 : 0,
+                  border: qrForward ? `2px solid ${qrFrameColor}` : undefined,
+                  background: '#FFFFFF',
+                  flexShrink: 0,
+                  lineHeight: 0,
+                }}
+              >
+                <img
+                  src={liveCodeImg}
+                  alt="Generated Barcode or QR"
+                  style={{
+                    height: item.codeType.startsWith('qr-') ? (compact ? 34 : 48) : compact ? 26 : 34,
+                    maxWidth: item.codeType.startsWith('qr-') ? (compact ? 34 : 48) : compact ? 96 : 130,
+                    objectFit: 'contain',
+                    flexShrink: 0,
+                  }}
+                />
+              </span>
+            )}
+            {!isBack && !showCodeImg && item.codeValue && (
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 8 : 9, color: 'var(--ink-secondary)' }}>
+                {item.codeValue}
+              </span>
+            )}
+          </div>
+        )}
+        {/* QR-forward CTA line (pay / review cards). */}
+        {qrForward && !isBack && item.footerNote && (
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 8 : 9.5, fontWeight: 600, letterSpacing: '0.04em', color: itemAccent, textAlign: 'center', marginTop: 6, flexShrink: 0, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
+            {item.footerNote.toUpperCase()}
+          </div>
+        )}
       </div>
     );
   };
@@ -666,6 +793,14 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            className="btn-tactile"
+            style={{ padding: '9px 15px' }}
+            onClick={() => setData(randomSampleForTemplate(initialTemplate, (Math.random() * 0xffffffff) >>> 0))}
+            title="Shuffle sample — fill this label with new random sample content"
+          >
+            <Shuffle size={15} /> Shuffle sample
+          </button>
           {authUser ? (
             <button
               className="btn-tactile"
@@ -801,7 +936,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 <input
                   className="input-recessed-box"
                   style={{ maxWidth: 280 }}
-                  placeholder="Preset name, e.g. Mango Pickle 250g"
+                  placeholder="Preset name, e.g. Mixed Pickle 250g"
                   value={cloudName}
                   onChange={(e) => setCloudName(e.target.value)}
                 />
@@ -1213,7 +1348,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   rows={6}
                   className="input-recessed-box"
                   style={{ resize: 'vertical', fontFamily: 'var(--font-mono)', fontSize: 12 }}
-                  placeholder={'title,subtitle,codeValue,mrp\nHomestyle Mango Pickle,100% Preservative Free,8901234560012,299'}
+                  placeholder={'title,subtitle,codeValue,mrp\nHomestyle Pickle,100% Preservative Free,8901234560012,299'}
                   value={batchText}
                   onChange={(e) => setBatchText(e.target.value)}
                 />
@@ -1360,6 +1495,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             </div>
           ) : (
             <div
+              ref={sheetGridRef}
               style={{
                 width: '100%',
                 maxWidth: 720,
@@ -1368,8 +1504,11 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 boxShadow: '0 16px 40px rgba(17,18,21,0.12)',
                 padding: `${(preset.marginTopMm / preset.pageHeightMm) * 100}% ${(preset.marginLeftMm / preset.pageWidthMm) * 100}%`,
                 display: 'grid',
-                gridTemplateColumns: `repeat(${preset.cols}, 1fr)`,
-                gridTemplateRows: `repeat(${preset.rows}, 1fr)`,
+                // minmax(0, 1fr): tracks must NOT grow to the unscaled
+                // label's min-content size, or the sheet loses its page
+                // proportions and the slots lose the label aspect.
+                gridTemplateColumns: `repeat(${preset.cols}, minmax(0, 1fr))`,
+                gridTemplateRows: `repeat(${preset.rows}, minmax(0, 1fr))`,
                 gap: `${(preset.gapYMm / preset.pageHeightMm) * 100}% ${(preset.gapXMm / preset.pageWidthMm) * 100}%`,
               }}
             >
@@ -1383,16 +1522,35 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     title={isSkipped ? 'Click to restore slot' : 'Click to skip used slot'}
                     style={{
                       border: showCutGuides ? '1px dashed rgba(17, 18, 21, 0.22)' : '1px solid transparent',
-                      borderRadius: preset.cornerRadiusMm * 2,
+                      // No radius on the slot itself: the label carries
+                      // its own radius (a circle for round presets). The
+                      // old slot radius sliced round labels and clipped
+                      // corners at small widths.
+                      borderRadius: 0,
                       cursor: 'pointer',
                       position: 'relative',
                       opacity: isSkipped ? 0.22 : 1,
                       transition: 'opacity 0.15s ease',
                       overflow: 'hidden',
+                      // Flex-centred: the scaled label sits dead-centre
+                      // in its slot, equal space on all sides.
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
                     }}
                   >
                     {item ? (
-                      renderLabelCard(item, totalSlots > 4, side === 'back')
+                      <div
+                        style={{
+                          width: preset.labelWidthMm * 4.6,
+                          height: preset.labelHeightMm * 4.6,
+                          transform: `scale(${sheetScale})`,
+                          transformOrigin: 'center center',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {renderLabelCard(item, preset.labelHeightMm < 40, side === 'back')}
+                      </div>
                     ) : (
                       <div style={{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--ink-muted)' }}>
                         —
