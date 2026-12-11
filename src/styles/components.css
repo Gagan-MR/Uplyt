@@ -138,6 +138,7 @@ textarea:focus-visible,
 .input-icon-well {
   width: 32px;
   height: 32px;
+  aspect-ratio: 1 / 1;
   border-radius: 50%;
   background: var(--bg-surface-primary);
   box-shadow: var(--shadow-tactile-raised);
@@ -234,6 +235,8 @@ textarea:focus-visible,
 .lime-switch-thumb {
   width: 28px;
   height: 28px;
+  aspect-ratio: 1 / 1;
+  flex-shrink: 0;
   border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, var(--hardware-lime-start), var(--hardware-lime-end));
   box-shadow: 0 0 12px var(--hardware-lime-glow), inset 0 1px 1px rgba(255, 255, 255, 0.6);
@@ -395,6 +398,7 @@ textarea:focus-visible,
 .progress-step .step-num {
   width: 28px;
   height: 28px;
+  aspect-ratio: 1 / 1;
   border-radius: 50%;
   background: var(--bg-surface-recessed);
   color: var(--ink-primary);
@@ -474,30 +478,57 @@ textarea:focus-visible,
     padding-left: 0 !important;
     padding-bottom: 0 !important;
   }
-  .live-rulers {
-    display: none !important;
-  }
-  .tactile-shell > header,
-  .tactile-shell aside,
-  .progress-strip,
-  .export-bar,
-  .calibration-ruler,
-  .dotted-divider {
-    display: none !important;
-  }
+  /* Layout FIRST: flatten the Studio grid so the sheet is the only flow. */
   .tactile-shell > div {
     padding: 0 !important;
     max-width: none !important;
     display: block !important;
   }
+  /* THEN hide all chrome — this rule must come AFTER the layout rule,
+     AND its selectors must out-specify `.tactile-shell > div` (0,1,1):
+     a bare `.export-bar` is only (0,1,0), so the layout rule's
+     `display: block !important` used to win and un-hide the bar, the
+     rulers and the checklist. Prefixing with `.tactile-shell >` makes
+     each hide selector (0,2,0), so it wins. */
+  .tactile-shell > .live-rulers,
+  .tactile-shell > header,
+  .tactile-shell aside,
+  .tactile-shell .progress-strip,
+  .tactile-shell > .export-bar,
+  .tactile-shell .calibration-ruler,
+  .tactile-shell .dotted-divider,
+  .tactile-shell > .print-checklist {
+    display: none !important;
+  }
   .print-area {
     border: none !important;
     box-shadow: none !important;
     background: #FFFFFF !important;
+    background-image: none !important;
     overflow: visible !important;
     padding: 0 !important;
   }
+  /* Layout-style colours (colour-block band, FSSAI marks, accent text)
+     must survive onto paper — browsers drop backgrounds by default. */
+  .print-area * {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
   .print-area > div:first-child {
     display: none !important;
+  }
+  /* Single-label inspector card is a fixed 900x760px box — wider than A4.
+     In print, drop the transform scale and let the label sit at its
+     natural 4.6 px/mm size so it fits the page. The sheet view is the
+     exact-scale path; this is the single-label preview. */
+  .print-area .single-label-card {
+    width: auto !important;
+    height: auto !important;
+    max-width: 100% !important;
+  }
+  .print-area .single-label-card > div {
+    transform: none !important;
+    width: auto !important;
+    height: auto !important;
   }
 }

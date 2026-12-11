@@ -98,6 +98,7 @@ function FssaiMark({ data, size }: { data: LabelData; size: string }) {
       style={{
         width: size,
         height: size,
+        aspectRatio: '1 / 1',
         border: `1.5px solid ${color}`,
         display: 'inline-grid',
         placeItems: 'center',
@@ -106,7 +107,7 @@ function FssaiMark({ data, size }: { data: LabelData; size: string }) {
       }}
     >
       {data.dietaryMark === 'veg' ? (
-        <span style={{ width: '55%', height: '55%', borderRadius: '50%', background: color }} />
+        <span style={{ width: '55%', height: '55%', aspectRatio: '1 / 1', borderRadius: '50%', background: color }} />
       ) : (
         <span
           style={{
@@ -288,21 +289,59 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   // at the old 132px label width.
   const brandWrap = cover || round;
 
-  const titleBlock = (
+  // --- Pinterest layout styles (V1.1) -------------------------------------
+  // System fonts only — Georgia for serif, a cursive fallback for script.
+  // No new webfonts: Inter + JetBrains Mono stay the UI fonts.
+  const layout = data.layoutStyle || 'standard';
+  const serifFont = "Georgia, 'Times New Roman', serif";
+  const scriptFont = "'Brush Script MT', 'Segoe Script', 'Comic Sans MS', cursive";
+  const titleFont =
+    layout === 'script-rules' || layout === 'qr-script'
+      ? scriptFont
+      : layout === 'centred-serif'
+        ? serifFont
+        : 'var(--font-sans)';
+  const titleSpacing = layout === 'centred-serif' ? '0.12em' : layout === 'script-rules' ? '0.01em' : undefined;
+  const centreAll = layout === 'centred-serif';
+  const ruled = layout === 'ruled-grid' || layout === 'script-rules';
+  const showStat = (layout === 'ruled-grid' || layout === 'stamp') && Boolean(data.statValue);
+  const colourBand = layout === 'colour-block' && !cover && !round;
+  const hairline: React.CSSProperties = ruled
+    ? { borderTop: '1px solid rgba(17, 18, 21, 0.35)', paddingTop: '1cqh' }
+    : {};
+  const lightTitle = colourBand; // brand + title sit on the accent band
+
+  const titleOnly = (
+    <div style={{ fontFamily: titleFont, letterSpacing: titleSpacing, color: lightTitle ? '#FFFFFF' : undefined, fontWeight: 600, fontSize: titleSize, lineHeight: 1.2, textAlign: centreAll || cover ? 'center' : undefined, ...clampLines(2) }}>
+      {data.title}
+    </div>
+  );
+
+  const metaStatBody = (
     <>
-      <div style={{ fontWeight: 600, fontSize: titleSize, lineHeight: 1.2, textAlign: cover ? 'center' : undefined, ...clampLines(2) }}>
-        {data.title}
-      </div>
       {metaLine && (
-        <div style={{ fontSize: metaSize, color: 'var(--ink-secondary)', lineHeight: 1.3, marginTop: '0.8cqh', textAlign: cover ? 'center' : undefined, ...clampLines(2) }}>
+        <div style={{ fontSize: metaSize, color: 'var(--ink-secondary)', lineHeight: 1.3, marginTop: '0.8cqh', textAlign: centreAll || cover ? 'center' : undefined, ...hairline, ...clampLines(2) }}>
           {metaLine}
         </div>
       )}
+      {showStat && (
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: '2cqw', marginTop: '1.2cqh', justifyContent: centreAll || cover ? 'center' : undefined, ...hairline }}>
+          <span style={{ fontSize: 'clamp(18px, 10cqw, 34px)', fontWeight: 700, lineHeight: 1, color: accent }}>{data.statValue}</span>
+          <span style={{ fontFamily: 'var(--font-mono)', fontSize: metaSize, letterSpacing: '0.08em', color: 'var(--ink-secondary)' }}>{data.statLabel}</span>
+        </div>
+      )}
       {showBody && (
-        <div style={{ fontSize: bodySize, lineHeight: 1.4, marginTop: '1.2cqh', color: 'var(--ink-primary)', textAlign: cover ? 'center' : undefined, ...clampLines(bodyClamp) }}>
+        <div style={{ fontSize: bodySize, lineHeight: 1.4, marginTop: '1.2cqh', color: 'var(--ink-primary)', textAlign: centreAll || cover ? 'center' : undefined, ...hairline, ...clampLines(bodyClamp) }}>
           {data.bodyText.replace(/\n/g, ' ')}
         </div>
       )}
+    </>
+  );
+
+  const titleBlock = (
+    <>
+      {titleOnly}
+      {metaStatBody}
     </>
   );
 
@@ -321,15 +360,15 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   );
 
   const brandRow = (
-    <div style={{ display: 'flex', justifyContent: cover ? 'center' : 'space-between', alignItems: 'center', gap: '2cqw', flexShrink: 0 }}>
+    <div style={{ display: 'flex', justifyContent: centreAll || cover ? 'center' : 'space-between', alignItems: 'center', gap: '2cqw', flexShrink: 0 }}>
       <span
         style={{
           fontFamily: 'var(--font-mono)',
           fontSize: brandSize,
           fontWeight: 600,
           letterSpacing: '0.05em',
-          color: accent,
-          textAlign: cover ? 'center' : undefined,
+          color: lightTitle ? '#FFFFFF' : accent,
+          textAlign: centreAll || cover ? 'center' : undefined,
           ...(brandWrap
             ? { ...clampLines(2) }
             : { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }),
@@ -341,6 +380,30 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
     </div>
   );
 
+  // FRAGILE strip — icon-shipping style: black handling strip above the brand.
+  const fragileStrip =
+    layout === 'icon-shipping' ? (
+      <div
+        style={{
+          background: '#111215',
+          color: '#FFFFFF',
+          fontFamily: 'var(--font-mono)',
+          fontSize: 'clamp(8px, 3.4cqw, 13px)',
+          fontWeight: 600,
+          letterSpacing: '0.06em',
+          textAlign: 'center',
+          padding: '1.2cqh 2cqw',
+          flexShrink: 0,
+          overflow: 'hidden',
+          whiteSpace: 'nowrap',
+          textOverflow: 'ellipsis',
+        }}
+      >
+        FRAGILE · THIS SIDE UP ↑↑
+      </div>
+    ) : null;
+
+  const footerPartsSplit = footerLine.split('·').map((p) => p.trim()).filter(Boolean);
   const footerBlock = (
     <div
       style={{
@@ -351,18 +414,41 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
         marginTop: '1.5cqh',
         flexShrink: 0,
         overflowWrap: 'anywhere',
-        textAlign: cover ? 'center' : undefined,
+        textAlign: centreAll || cover ? 'center' : undefined,
       }}
     >
-      {footerLine}
+      {centreAll && footerPartsSplit.length === 3 ? (
+        // Centred-serif footer: three columns, like the candle label's
+        // "120G / SOY WAX / 20 HOURS" footer row.
+        <span style={{ display: 'flex', justifyContent: 'space-between', gap: '2cqw' }}>
+          {footerPartsSplit.map((p, i) => (
+            <span key={i} style={{ flex: 1, borderLeft: i === 0 ? undefined : '1px solid rgba(17, 18, 21, 0.25)', paddingLeft: i === 0 ? 0 : '2cqw' }}>
+              {p}
+            </span>
+          ))}
+        </span>
+      ) : (
+        footerLine
+      )}
     </div>
   );
+
+  // Colour-block: brand + title live INSIDE the accent band (flow, not
+  // absolute) so meta/body below it can never land on the accent with the
+  // wrong ink. Band only in non-cover mode; cards keep the accent brand.
+  const colourBandHead = colourBand ? (
+    <div style={{ background: accent, margin: '-4cqw -4.5cqw 0', padding: '4cqw 4.5cqw 2.5cqh', flexShrink: 0 }}>
+      {brandRow}
+      <div style={{ marginTop: '1cqh' }}>{titleOnly}</div>
+    </div>
+  ) : null;
 
   const content = cover ? (
     // COVER: centred stacked column, text capped at 300px so the centre
     // crop can never slice a line. Content clusters in the middle of the
     // (taller) label, which is exactly the band the zone shows.
     <>
+      {fragileStrip}
       {brandRow}
       <div style={{ flex: '0 0 auto', minHeight: 0, marginTop: '1.5cqh', overflow: 'hidden', maxWidth: 300, marginLeft: 'auto', marginRight: 'auto', width: '100%' }}>{titleBlock}</div>
       {footerBlock}
@@ -372,14 +458,21 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
     </>
   ) : (
     <>
-      {/* Brand row — never shrinks away. */}
-      {brandRow}
+      {fragileStrip}
+      {colourBand ? (
+        colourBandHead
+      ) : (
+        <>
+          {/* Brand row — never shrinks away. */}
+          {brandRow}
+        </>
+      )}
 
       {wide ? (
         <>
           {/* Wide: text left, code right — the middle fills. */}
           <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', gap: '3cqw', marginTop: '1.5cqh', overflow: 'hidden' }}>
-            <div style={{ flex: '1 1 auto', minWidth: 0, minHeight: 0, overflow: 'hidden' }}>{titleBlock}</div>
+            <div style={{ flex: '1 1 auto', minWidth: 0, minHeight: 0, overflow: 'hidden' }}>{colourBand ? metaStatBody : titleBlock}</div>
             {(isBarcode || isQr || data.codeValue) && (
               <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>{codeBlock}</div>
             )}
@@ -389,7 +482,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
       ) : (
         <>
           {/* Tall/square: text, then a height-capped code row with the footer. */}
-          <div style={{ flex: '1 1 auto', minHeight: 0, marginTop: '1.5cqh', overflow: 'hidden' }}>{titleBlock}</div>
+          <div style={{ flex: '1 1 auto', minHeight: 0, marginTop: '1.5cqh', overflow: 'hidden' }}>{colourBand ? metaStatBody : titleBlock}</div>
           <div
             style={{
               display: 'flex',
@@ -452,7 +545,8 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
             height: '100%',
             background: '#FFFFFF',
             color: ink,
-            border: '1.5px solid rgba(17, 18, 21, 0.14)',
+            // Stamp style: perforated dashed edge instead of a hairline.
+            border: layout === 'stamp' ? '2px dashed rgba(17, 18, 21, 0.55)' : '1.5px solid rgba(17, 18, 21, 0.14)',
             borderRadius: `${radiusPct}%`,
             boxSizing: 'border-box',
             padding: round ? 0 : '4cqw 4.5cqw',
@@ -467,25 +561,27 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
             boxShadow: '0 8px 20px rgba(17, 18, 21, 0.10)',
           }}
         >
-          {round ? (
-            // Round label: content inside the inscribed square — 19% inset
-            // each side (was 15%) + smaller type, so no text can cross
-            // the curved edge even with a wider fallback font.
-            <div
-              style={{
-                position: 'absolute',
-                inset: '19%',
-                display: 'flex',
-                flexDirection: 'column',
-                overflow: 'hidden',
-                textAlign: 'center',
-              }}
-            >
-              {content}
-            </div>
-          ) : (
-            content
-          )}
+          <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, justifyContent: cover ? 'center' : undefined }}>
+            {round ? (
+              // Round label: content inside the inscribed square — 19% inset
+              // each side (was 15%) + smaller type, so no text can cross
+              // the curved edge even with a wider fallback font.
+              <div
+                style={{
+                  position: 'absolute',
+                  inset: '19%',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  overflow: 'hidden',
+                  textAlign: 'center',
+                }}
+              >
+                {content}
+              </div>
+            ) : (
+              content
+            )}
+          </div>
         </div>
       </div>
     </div>

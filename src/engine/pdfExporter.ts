@@ -76,6 +76,34 @@ function drawLabel(
   const inkHex = item.monochromeThermal ? '#000000' : item.textColor || '#111215';
   const bestBefore = computeBestBefore(item.mfgDate, item.shelfLifeMonths);
   const mfgFormatted = formatDisplayDate(item.mfgDate);
+  // --- Pinterest layout style (V1.1) — jsPDF built-in fonts only:
+  // 'times' for serif/script, 'courier' for ruled-grid meta, 'helvetica' else.
+  const layout = item.layoutStyle || 'standard';
+  const titleFont = layout === 'script-rules' || layout === 'qr-script' || layout === 'centred-serif' ? 'times' : 'helvetica';
+  const titleStyle = layout === 'script-rules' || layout === 'qr-script' ? 'italic' : 'bold';
+  const centreAll = layout === 'centred-serif';
+  const ruled = layout === 'ruled-grid' || layout === 'script-rules';
+  const showStat = (layout === 'ruled-grid' || layout === 'stamp') && Boolean(item.statValue) && h >= 32;
+  const accentHex = item.monochromeThermal ? '#000000' : item.accentColor || '#FF4D00';
+  // Colour-block: accent band across the top holding brand + title.
+  const bandH = layout === 'colour-block' ? pad + 10 : 0;
+  const hairline = () => {
+    if (!ruled) return;
+    doc.setDrawColor(170, 170, 170);
+    doc.setLineWidth(0.15);
+  };
+  if (bandH > 0) {
+    doc.setFillColor(accentHex);
+    doc.rect(x, y, w, bandH, 'F');
+  }
+  // Stamp: perforated dashed edge around the label.
+  if (layout === 'stamp') {
+    doc.setDrawColor(90, 90, 90);
+    doc.setLineWidth(0.3);
+    doc.setLineDashPattern([1.5, 1.5], 0);
+    doc.rect(x + 0.5, y + 0.5, w - 1, h - 1);
+    doc.setLineDashPattern([], 0);
+  }
 
   if (showCutGuides) {
     doc.setDrawColor(210, 210, 210);
@@ -85,12 +113,29 @@ function drawLabel(
   if (cropMarks || bleedMm > 0) drawCropMarks(doc, x, y, w, h, bleedMm);
 
   // 1. Brand Header
-  doc.setTextColor(inkHex);
+  doc.setTextColor(bandH > 0 ? '#FFFFFF' : inkHex);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(w < 60 ? 6.5 : 8);
-  doc.text((item.brandName || '').toUpperCase(), x + pad, y + pad + 2.5, {
-    maxWidth: w - pad * 2 - 6,
-  });
+  if (centreAll) {
+    doc.text((item.brandName || '').toUpperCase(), x + w / 2, y + pad + 2.5, { align: 'center', maxWidth: w - pad * 2 - 6 });
+  } else {
+    doc.text((item.brandName || '').toUpperCase(), x + pad, y + pad + 2.5, {
+      maxWidth: w - pad * 2 - 6,
+    });
+  }
+  if (ruled) {
+    hairline();
+    doc.line(x + pad, y + pad + 4.5, x + w - pad, y + pad + 4.5);
+  }
+  // FRAGILE handling box (icon-shipping) — top-right, when no dietary mark.
+  if (layout === 'icon-shipping' && item.dietaryMark === 'none') {
+    doc.setFillColor('#111215');
+    doc.rect(x + w - pad - 17, y + pad, 17, 5.5, 'F');
+    doc.setTextColor('#FFFFFF');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(5.5);
+    doc.text('FRAGILE', x + w - pad - 8.5, y + pad + 3.8, { align: 'center' });
+  }
 
   // 2. FSSAI Veg / Non-Veg Vector Symbol (Top-Right)
   if (item.dietaryMark !== 'none') {
@@ -122,24 +167,54 @@ function drawLabel(
   }
 
   // 3. Product Title
-  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(bandH > 0 ? '#FFFFFF' : inkHex);
+  doc.setFont(titleFont, titleStyle);
   doc.setFontSize(w < 60 ? 8 : 10.5);
   const titleLines = doc.splitTextToSize(item.title || '', w - pad * 2 - (codeImg && item.codeType.startsWith('qr-') ? 16 : 0));
-  doc.text(titleLines.slice(0, 2), x + pad, y + pad + 7);
+  if (centreAll) {
+    doc.text(titleLines.slice(0, 2), x + w / 2, y + pad + 7, { align: 'center' });
+  } else {
+    doc.text(titleLines.slice(0, 2), x + pad, y + pad + 7);
+  }
+  if (ruled) {
+    hairline();
+    doc.line(x + pad, y + pad + 7 + titleLines.slice(0, 2).length * 4 + 0.5, x + w - pad, y + pad + 7 + titleLines.slice(0, 2).length * 4 + 0.5);
+  }
 
   // 4. Subtitle / Net Wt / MRP
-  let cursorY = y + pad + 7 + titleLines.slice(0, 2).length * 4;
+  let cursorY = bandH > 0 ? y + bandH + 4 : y + pad + 7 + titleLines.slice(0, 2).length * 4;
   const metaParts: string[] = [];
   if (item.subtitle) metaParts.push(item.subtitle);
   if (item.netWeight) metaParts.push(`Net: ${item.netWeight}`);
   if (item.mrp) metaParts.push(`MRP Rs. ${item.mrp}`);
   if (metaParts.length > 0) {
-    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(inkHex);
+    doc.setFont(ruled ? 'courier' : 'helvetica', 'normal');
     doc.setFontSize(w < 60 ? 6 : 7.5);
-    doc.text(metaParts.join(' · '), x + pad, cursorY, {
-      maxWidth: w - pad * 2 - (codeImg && item.codeType.startsWith('qr-') ? 16 : 0),
-    });
+    if (centreAll) {
+      doc.text(metaParts.join(' · '), x + w / 2, cursorY, { align: 'center', maxWidth: w - pad * 2 });
+    } else {
+      doc.text(metaParts.join(' · '), x + pad, cursorY, {
+        maxWidth: w - pad * 2 - (codeImg && item.codeType.startsWith('qr-') ? 16 : 0),
+      });
+    }
     cursorY += 4;
+  }
+  // Big display stat (ruled-grid / stamp): e.g. 89% SINGLE ORIGIN CACAO.
+  if (showStat) {
+    doc.setTextColor(accentHex);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(15);
+    doc.text(item.statValue || '', x + pad, cursorY + 4);
+    doc.setTextColor(inkHex);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6);
+    doc.text((item.statLabel || '').toUpperCase(), x + pad + doc.getTextWidth(item.statValue || '') + 3, cursorY + 4);
+    cursorY += 8;
+    if (ruled) {
+      hairline();
+      doc.line(x + pad, cursorY, x + w - pad, cursorY);
+    }
   }
 
   // 5. Body / Ingredients (only on larger labels)

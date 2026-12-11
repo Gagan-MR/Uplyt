@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, Search, Sparkles } from 'lucide-react';
+import { ArrowRight, Printer, Search, Sparkles } from 'lucide-react';
 import { LabelData, SHEET_PRESETS, STARTER_TEMPLATES, StarterTemplate } from '../engine/sheetPresets';
 import { LabelPreview } from './LabelPreview';
 import { Logo } from './Logo';
@@ -9,7 +9,8 @@ interface LandingViewProps {
   onOpenStudio: (
     template?: StarterTemplate,
     customBrand?: string,
-    customData?: Partial<LabelData>
+    customData?: Partial<LabelData>,
+    autoPrint?: boolean
   ) => void;
 }
 
@@ -32,6 +33,7 @@ const JOB_GROUPS: {
       'speed-post-4up',
       'return-gst-sticker',
       'fragile-seal',
+      'fragile-icon',
       'unboxing-video-sticker',
     ],
   },
@@ -47,6 +49,7 @@ const JOB_GROUPS: {
       'mrp-batch-65up',
       'boutique-price-65up',
       'jewellery-price-65up',
+      'stamp-price',
       'apparel-care-tag',
     ],
   },
@@ -57,10 +60,14 @@ const JOB_GROUPS: {
     templateIds: [
       'fssai-pickle',
       'bakery-allergen',
+      'bakery-script',
+      'cacao-ruled',
       'botanical-soap',
       'serum-bottle',
       'masala-jar',
       'candle-care',
+      'candle-centred',
+      'coffee-origin',
       'round-jar-lid-60mm',
     ],
   },
@@ -151,7 +158,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
               whiteSpace: 'nowrap',
             }}
           >
-            26 templates · Local-First
+            {STARTER_TEMPLATES.length} templates · Local-First
           </span>
         </div>
         <nav style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -323,7 +330,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
                 Templates — pick your job
               </h2>
               <p style={{ fontSize: 14, color: 'var(--ink-secondary)', margin: '4px 0 0' }}>
-                26 ready labels. Each one opens pre-filled — change only what you need.
+                {STARTER_TEMPLATES.length} ready labels. Each one opens pre-filled — change only what you need.
               </p>
             </div>
             <div className="input-recessed" style={{ minWidth: 280 }}>
@@ -398,9 +405,25 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
                             </div>
                           )}
                         </div>
-                        <span className="btn-vermilion" style={{ width: '100%', minHeight: 44 }} aria-hidden="true">
-                          Open in Studio <ArrowRight size={15} />
-                        </span>
+                        <div style={{ display: 'flex', gap: 8 }}>
+                          <span className="btn-vermilion" style={{ flex: 1, minHeight: 44 }} aria-hidden="true">
+                            Open in Studio <ArrowRight size={15} />
+                          </span>
+                          <button
+                            type="button"
+                            className="btn-tactile"
+                            style={{ minHeight: 44, padding: '8px 14px', flexShrink: 0 }}
+                            title={`Print ${tpl.title} — opens the Studio and sends it to your printer`}
+                            aria-label={`Print ${tpl.title}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenStudio(tpl, undefined, undefined, true);
+                            }}
+                            onKeyDown={(e) => e.stopPropagation()}
+                          >
+                            <Printer size={15} /> Print
+                          </button>
+                        </div>
                       </div>
                     );
                   })}

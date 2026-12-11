@@ -57,6 +57,8 @@ import {
 
 interface StudioWorkspaceProps {
   initialTemplate: StarterTemplate;
+  /** Open straight to the sheet and fire the system print dialog once. */
+  autoPrint?: boolean;
   onBackHome: () => void;
 }
 
@@ -77,8 +79,23 @@ interface CustomGridForm {
 
 export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   initialTemplate,
+  autoPrint = false,
   onBackHome,
 }) => {
+  const autoPrintedRef = useRef(false);
+
+  // One-touch print: when opened via a landing Print button, show the full
+  // sheet and fire the system print dialog once. The dialog is the route to
+  // every printer — AirPrint on iPhone, Android system printers, and
+  // portable Bluetooth / Wi-Fi printers. Browsers cannot talk to a
+  // Bluetooth printer directly, so Uplyt never claims to.
+  useEffect(() => {
+    if (!autoPrint || autoPrintedRef.current) return;
+    autoPrintedRef.current = true;
+    setViewMode('sheet');
+    const t = window.setTimeout(() => window.print(), 800);
+    return () => window.clearTimeout(t);
+  }, [autoPrint]);
   const [preset, setPreset] = useState<SheetPreset>(
     () => SHEET_PRESETS.find((s) => s.id === initialTemplate.sheetId) || SHEET_PRESETS[0]
   );
@@ -369,6 +386,23 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     const body = isBack ? (item.backText || '').trim() || item.bodyText : item.bodyText;
     const itemBestBefore = computeBestBefore(item.mfgDate, item.shelfLifeMonths);
     const itemMfg = formatDisplayDate(item.mfgDate);
+    // --- Pinterest layout style (V1.1) — same vocabulary as LabelPreview.
+    const layout = item.layoutStyle || 'standard';
+    const serifFont = "Georgia, 'Times New Roman', serif";
+    const scriptFont = "'Brush Script MT', 'Segoe Script', 'Comic Sans MS', cursive";
+    const titleFont =
+      layout === 'script-rules' || layout === 'qr-script'
+        ? scriptFont
+        : layout === 'centred-serif'
+          ? serifFont
+          : 'var(--font-sans)';
+    const centreAll = layout === 'centred-serif';
+    const ruled = layout === 'ruled-grid' || layout === 'script-rules';
+    const showStat = (layout === 'ruled-grid' || layout === 'stamp') && Boolean(item.statValue);
+    const colourBand = layout === 'colour-block';
+    const bandPad = compact ? 8 : 16;
+    const hairline = ruled ? { borderTop: '1px solid rgba(17, 18, 21, 0.35)', paddingTop: 4 } : {};
+    const itemAccent = item.monochromeThermal ? '#000000' : item.accentColor;
     return (
       <div
         style={{
@@ -381,11 +415,77 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           flexDirection: 'column',
           justifyContent: 'space-between',
           overflow: 'hidden',
+          overflowWrap: 'anywhere',
+          minWidth: 0,
           fontFamily: 'var(--font-sans)',
+          // Stamp style: perforated dashed edge.
+          border: layout === 'stamp' ? '2px dashed rgba(17, 18, 21, 0.5)' : undefined,
+          boxSizing: 'border-box',
         }}
       >
+        {layout === 'icon-shipping' && !isBack && (
+          <div
+            style={{
+              background: '#111215',
+              color: '#FFFFFF',
+              fontFamily: 'var(--font-mono)',
+              fontSize: compact ? 8 : 10,
+              fontWeight: 600,
+              letterSpacing: '0.06em',
+              textAlign: 'center',
+              padding: '4px 6px',
+              margin: `-${bandPad}px -${bandPad}px 6px`,
+              flexShrink: 0,
+              overflow: 'hidden',
+              whiteSpace: 'nowrap',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            FRAGILE · THIS SIDE UP ↑↑
+          </div>
+        )}
+        {colourBand && !isBack ? (
+          // Colour-block: brand + title live inside the accent band.
+          <div style={{ background: itemAccent, margin: `-${bandPad}px -${bandPad}px 0`, padding: `${bandPad}px ${bandPad}px 8px`, flexShrink: 0 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+              <span
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: compact ? 9 : 10,
+                  fontWeight: 600,
+                  letterSpacing: '0.05em',
+                  color: '#FFFFFF',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  minWidth: 0,
+                }}
+              >
+                {item.brandName.toUpperCase()}
+              </span>
+              {item.dietaryMark !== 'none' && (
+                <span
+                  style={{
+                    width: compact ? 12 : 14,
+                    height: compact ? 12 : 14,
+                    aspectRatio: '1 / 1',
+                    border: `1.5px solid #FFFFFF`,
+                    display: 'inline-grid',
+                    placeItems: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <span style={{ width: '55%', height: '55%', aspectRatio: '1 / 1', borderRadius: item.dietaryMark === 'veg' ? '50%' : '0', background: '#FFFFFF' }} />
+                </span>
+              )}
+            </div>
+            <div style={{ fontFamily: titleFont, fontWeight: 600, fontSize: compact ? 12 : 15, lineHeight: 1.2, marginTop: 4, color: '#FFFFFF', minWidth: 0, overflow: 'hidden', overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
+              {item.title}
+            </div>
+          </div>
+        ) : (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+          <div style={{ display: 'flex', justifyContent: centreAll ? 'center' : 'space-between', alignItems: 'center', gap: 4 }}>
             <span
               style={{
                 fontFamily: 'var(--font-mono)',
@@ -396,6 +496,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
+                minWidth: 0,
               }}
             >
               {item.brandName.toUpperCase()}
@@ -410,6 +511,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   style={{
                     width: compact ? 12 : 14,
                     height: compact ? 12 : 14,
+                    aspectRatio: '1 / 1',
                     border: `1.5px solid ${item.monochromeThermal ? '#000000' : item.dietaryMark === 'veg' ? '#15803D' : '#9A3412'}`,
                     display: 'inline-grid',
                     placeItems: 'center',
@@ -420,6 +522,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     style={{
                       width: compact ? 6 : 7,
                       height: compact ? 6 : 7,
+                      aspectRatio: '1 / 1',
                       borderRadius: item.dietaryMark === 'veg' ? '50%' : '0',
                       background: item.monochromeThermal ? '#000000' : item.dietaryMark === 'veg' ? '#15803D' : '#9A3412',
                     }}
@@ -428,14 +531,25 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               )
             )}
           </div>
-          <div style={{ fontWeight: 600, fontSize: compact ? 12 : 15, lineHeight: 1.2, marginTop: compact ? 3 : 6 }}>
+          <div style={{ fontFamily: titleFont, letterSpacing: centreAll ? '0.08em' : undefined, textAlign: centreAll ? 'center' : undefined, fontWeight: 600, fontSize: compact ? 12 : 15, lineHeight: 1.2, marginTop: compact ? 3 : 6, minWidth: 0, overflow: 'hidden', overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: compact ? 2 : 3, WebkitBoxOrient: 'vertical' }}>
             {item.title}
           </div>
+        </div>
+        )}
+        {/* Subtitle / stat / body — shared by both branches: the colour
+            band holds brand + title only, never the meta/body. */}
+        <div style={{ minWidth: 0 }}>
           {!isBack && (item.subtitle || item.netWeight || item.mrp) && (
-            <div style={{ fontSize: compact ? 9 : 11, color: 'var(--ink-secondary)', marginTop: 2 }}>
+            <div style={{ fontSize: compact ? 9 : 11, color: 'var(--ink-secondary)', marginTop: 2, textAlign: centreAll ? 'center' : undefined, minWidth: 0, overflowWrap: 'anywhere', ...hairline }}>
               {[item.subtitle, item.netWeight ? `Net: ${item.netWeight}` : '', item.mrp ? `MRP Rs. ${item.mrp}` : '']
                 .filter(Boolean)
                 .join(' · ')}
+            </div>
+          )}
+          {showStat && !isBack && (
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginTop: 4, justifyContent: centreAll ? 'center' : undefined, ...hairline }}>
+              <span style={{ fontSize: compact ? 16 : 22, fontWeight: 700, lineHeight: 1, color: itemAccent }}>{item.statValue}</span>
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 8 : 9, letterSpacing: '0.08em', color: 'var(--ink-secondary)' }}>{item.statLabel}</span>
             </div>
           )}
           {body && (!compact || preset.labelHeightMm >= 40) && (
@@ -443,13 +557,13 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             // body too — without it the slot is brand/title at the top,
             // footer at the bottom, and ~60% empty middle. Tiny slots
             // (65-up, 21mm) stay top-only so they cannot overflow.
-            <div style={{ fontSize: compact ? 8.5 : 11, lineHeight: 1.4, marginTop: compact ? 4 : 8, whiteSpace: 'pre-line', color: 'var(--ink-primary)', display: '-webkit-box', WebkitLineClamp: compact ? 2 : 6, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+            <div style={{ fontSize: compact ? 8.5 : 11, lineHeight: 1.4, marginTop: compact ? 4 : 8, whiteSpace: 'pre-line', color: 'var(--ink-primary)', textAlign: centreAll ? 'center' : undefined, minWidth: 0, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: compact ? 2 : 6, WebkitBoxOrient: 'vertical', overflow: 'hidden', ...hairline }}>
               {body}
             </div>
           )}
         </div>
         <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 6, marginTop: compact ? 4 : 8, flexShrink: 0 }}>
-          <div style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 8 : 9.5, fontWeight: 500, lineHeight: 1.3 }}>
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 8 : 9.5, fontWeight: 500, lineHeight: 1.3, minWidth: 0, overflowWrap: 'anywhere' }}>
             {isBack
               ? [item.serialNumber ? `Serial: ${item.serialNumber}` : '', item.footerNote].filter(Boolean).join(' · ')
               : [itemMfg ? `Mfg: ${itemMfg}` : '', itemBestBefore ? `Exp: ${itemBestBefore}` : '', item.fssaiNumber ? `FSSAI: ${item.fssaiNumber}` : '', item.serialNumber ? `Serial: ${item.serialNumber}` : '']
@@ -567,6 +681,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 style={{
                   width: 22,
                   height: 22,
+                  aspectRatio: '1 / 1',
+                  flexShrink: 0,
                   borderRadius: '50%',
                   background: 'var(--step-1-obsidian)',
                   color: '#FFFFFF',
@@ -1208,6 +1324,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           </div>
           {viewMode === 'single' ? (
             <div
+              className="single-label-card"
               style={{
                 /* The label fills its inspector: render at 4.6 px/mm, then
                    transform-scale the whole card (fonts, code and all) to
@@ -1306,7 +1423,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       </div>
 
       {/* Print-Ready checklist — read it before you export */}
-      <div style={{ maxWidth: 1400, width: '100%', margin: '0 auto', padding: '0 24px 24px' }}>
+      <div className="print-checklist" style={{ maxWidth: 1400, width: '100%', margin: '0 auto', padding: '0 24px 24px' }}>
         <div className="tactile-card" style={{ padding: 20 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
             <span style={{ fontWeight: 600, fontSize: 15 }}>Print-Ready Checklist</span>
@@ -1314,6 +1431,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               {pagesCount} page{pagesCount === 1 ? '' : 's'} · {activeCount}/{totalSlots} slots on this sheet
             </span>
           </div>
+          <p style={{ fontSize: 13, lineHeight: 1.5, color: 'var(--ink-secondary)', margin: '0 0 12px' }}>
+            One-tap print: tap <strong>Print</strong> and your phone or computer&apos;s print dialog does the
+            rest — it lists AirPrint printers on iPhone and Android system printers, including portable
+            Bluetooth / Wi-Fi printers. Browsers can&apos;t talk to a Bluetooth printer directly, so the
+            system dialog is the route; nothing uploads, the sheet prints at 100% scale.
+          </p>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
             {[
               { ok: true, text: 'PDF exports at 100% scale — print “Actual Size”, never “Fit to page”.' },
@@ -1339,8 +1462,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           {preset.name} · {preset.labelWidthMm}×{preset.labelHeightMm} mm · {pagesCount} page{pagesCount === 1 ? '' : 's'}
         </span>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button className="btn-tactile" onClick={handlePrint}>
-            <Printer size={15} /> Print
+          <button className="btn-vermilion" onClick={handlePrint} title="Print this sheet now — one tap">
+            <Printer size={16} /> Print
           </button>
           <button className="btn-tactile" onClick={() => void handleExportPng()} disabled={isExporting}>
             <ImageIcon size={15} /> PNG 300 DPI
@@ -1348,8 +1471,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           <button className="btn-tactile" onClick={() => void handleExportSvg()} disabled={isExporting}>
             <FileText size={15} /> SVG
           </button>
-          <button className="btn-vermilion" onClick={() => void handleExportPdf()} disabled={isExporting}>
-            <Download size={16} />
+          <button className="btn-tactile" onClick={() => void handleExportPdf()} disabled={isExporting}>
+            <Download size={15} />
             {isExporting ? 'Rendering…' : 'Export 100% PDF'}
           </button>
         </div>

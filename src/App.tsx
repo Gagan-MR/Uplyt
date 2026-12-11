@@ -5,12 +5,15 @@ import { StudioWorkspace } from './components/StudioWorkspace';
 
 export function App() {
   const [activeTemplate, setActiveTemplate] = useState<StarterTemplate | null>(null);
+  const [autoPrint, setAutoPrint] = useState(false);
 
   const handleOpenStudio = (
     template?: StarterTemplate,
     customBrand?: string,
-    customData?: Partial<LabelData>
+    customData?: Partial<LabelData>,
+    printOnOpen = false
   ) => {
+    setAutoPrint(printOnOpen);
     const base = template || STARTER_TEMPLATES[0];
     const brand = typeof customBrand === 'string' ? customBrand.trim() : '';
     const overrides: Partial<LabelData> = { ...(customData || {}) };
@@ -29,7 +32,11 @@ export function App() {
     return (
       <StudioWorkspace
         initialTemplate={activeTemplate}
-        onBackHome={() => setActiveTemplate(null)}
+        autoPrint={autoPrint}
+        onBackHome={() => {
+          setAutoPrint(false);
+          setActiveTemplate(null);
+        }}
       />
     );
   }

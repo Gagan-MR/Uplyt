@@ -97,6 +97,11 @@ const HEADER_ALIASES: Record<string, keyof LabelData> = {
   footernote: 'footerNote',
   serial: 'serialNumber',
   serialnumber: 'serialNumber',
+  layout: 'layoutStyle',
+  layoutstyle: 'layoutStyle',
+  stat: 'statValue',
+  statvalue: 'statValue',
+  statlabel: 'statLabel',
 };
 
 const CODE_TYPES: LabelData['codeType'][] = ['none', 'code128', 'ean13', 'qr-url', 'qr-upi', 'qr-whatsapp'];
@@ -130,6 +135,19 @@ export function parseCsvBatch(csvText: string, base: LabelData): LabelData[] {
       } else if (field === 'dietaryMark') {
         const v = raw.toLowerCase();
         item.dietaryMark = v === 'veg' || v === 'vegetarian' || v === 'green' ? 'veg' : v === 'non-veg' || v === 'nonveg' || v === 'non-vegetarian' || v === 'brown' ? 'non-veg' : 'none';
+      } else if (field === 'layoutStyle') {
+        const v = raw.toLowerCase().replace(/[\s_-]+/g, '');
+        const map: Record<string, LabelData['layoutStyle']> = {
+          standard: 'standard',
+          ruledgrid: 'ruled-grid',
+          centredserif: 'centred-serif',
+          scriptrules: 'script-rules',
+          colourblock: 'colour-block',
+          stamp: 'stamp',
+          iconshipping: 'icon-shipping',
+          qrscript: 'qr-script',
+        };
+        if (map[v]) item.layoutStyle = map[v];
       } else if (field === 'codeType') {
         const rawCode = raw.toLowerCase().replace(/[\s_-]+/g, '');
         item.codeType = CODE_TYPES.includes(rawCode as LabelData['codeType'])

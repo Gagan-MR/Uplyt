@@ -16,6 +16,20 @@ export interface SheetPreset {
   cornerRadiusMm: number;
 }
 
+/** Label layout style — Pinterest-inspired visual hierarchy, mapped onto
+ * Uplyt's own maker data (never another brand's copy). Rendered in
+ * LabelPreview, StudioWorkspace.renderLabelCard and pdfExporter.drawLabel.
+ * 'standard' is the default single-column layout. */
+export type LayoutStyle =
+  | 'standard'
+  | 'ruled-grid'
+  | 'centred-serif'
+  | 'script-rules'
+  | 'colour-block'
+  | 'stamp'
+  | 'icon-shipping'
+  | 'qr-script';
+
 export interface LabelData {
   templateId: string;
   brandName: string;
@@ -26,6 +40,12 @@ export interface LabelData {
   backText?: string;
   /** Auto-serialization code, e.g. #0001. Set by batch serialization, shown on the label. */
   serialNumber?: string;
+  /** Layout style for this label (default 'standard'). */
+  layoutStyle?: LayoutStyle;
+  /** Big display stat, e.g. '89%' (ruled-grid) or '04' (stamp size). */
+  statValue?: string;
+  /** Label for the big stat, e.g. 'SINGLE ORIGIN CACAO' / 'US SIZE'. */
+  statLabel?: string;
   netWeight: string;
   mrp: string;
   mfgDate: string;
@@ -422,6 +442,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     sheetId: 'avery-5371',
     defaultData: {
       templateId: 'candle-care',
+      layoutStyle: 'centred-serif',
       brandName: 'CEDAR & WICK STUDIO',
       title: 'Soy Candle Care Guide',
       subtitle: '100% Natural Soy Wax · Hand-Poured',
@@ -542,6 +563,9 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     sheetId: 'thermal-2x1',
     defaultData: {
       templateId: 'fba-fnsku',
+      layoutStyle: 'stamp',
+      statValue: '04',
+      statLabel: 'US SIZE',
       brandName: 'AMAZON FBA',
       title: 'Stainless Steel Spice Jar Set (4-Pack)',
       subtitle: 'Condition: New',
@@ -602,6 +626,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     sheetId: 'avery-5371',
     defaultData: {
       templateId: 'thank-you-insert',
+      layoutStyle: 'centred-serif',
       brandName: 'CEDAR & WICK STUDIO',
       title: 'Thank You for Shopping Small',
       subtitle: 'Hand-packed with care · Made in India',
@@ -695,6 +720,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     sheetId: 'a4-12up-fssai',
     defaultData: {
       templateId: 'bakery-allergen',
+      layoutStyle: 'script-rules',
       brandName: 'CRUMB & CRAFT BAKERY',
       title: 'Sourdough Country Loaf',
       subtitle: 'Baked fresh today · No preservatives',
@@ -999,6 +1025,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     sheetId: 'a4-12up-fssai',
     defaultData: {
       templateId: 'google-review-wifi',
+      layoutStyle: 'qr-script',
       brandName: 'VERVE APPAREL STUDIO',
       title: 'Loved it? Leave a Google Review',
       subtitle: 'Scan & tell us how we did',
@@ -1029,6 +1056,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     sheetId: 'a4-21up',
     defaultData: {
       templateId: 'fragile-seal',
+      layoutStyle: 'icon-shipping',
       brandName: 'HANDLE WITH CARE',
       title: 'FRAGILE — THIS SIDE UP',
       subtitle: 'Do not stack heavy items on this box',
@@ -1120,6 +1148,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     sheetId: 'a4-12up-fssai',
     defaultData: {
       templateId: 'masala-jar',
+      layoutStyle: 'ruled-grid',
       brandName: "GRANDMA'S ACHAR CO.",
       title: 'Garam Masala — Stone-Ground',
       subtitle: 'No added colour · Small batch',
@@ -1200,6 +1229,196 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
       bgColor: '#FFFFFF',
       textColor: '#111215',
       monochromeThermal: false,
+    },
+  },
+  {
+    id: 'cacao-ruled',
+    category: 'FSSAI Food & Pickle',
+    title: 'Single-Origin Cacao Bar Label',
+    description: 'Ruled hairline grid, big cacao % and batch number — chocolate-bar style.',
+    sheetId: 'a4-12up-fssai',
+    defaultData: {
+      templateId: 'cacao-ruled',
+      layoutStyle: 'ruled-grid',
+      statValue: '89%',
+      statLabel: 'SINGLE ORIGIN CACAO',
+      brandName: 'COCOA & CRUMB',
+      title: 'Almond Sea Salt',
+      subtitle: 'Single-Origin Dark Chocolate · 60g',
+      bodyText: 'Ingredients: Bittersweet chocolate (chocolate liquor, cane sugar, cocoa butter, soy lecithin), almonds, sea salt.',
+      netWeight: '60g',
+      mrp: '249',
+      mfgDate: '2026-12-11',
+      shelfLifeMonths: 9,
+      fssaiNumber: '21524088001234',
+      dietaryMark: 'veg',
+      codeType: 'ean13',
+      codeValue: '8901234560078',
+      upiPayeeName: '',
+      upiAmount: '',
+      whatsappMessage: '',
+      footerNote: 'Batch No. 007',
+      accentColor: '#B91C1C',
+      bgColor: '#FFFFFF',
+      textColor: '#111215',
+      monochromeThermal: false,
+    },
+  },
+  {
+    id: 'coffee-origin',
+    category: 'Craft & D2C',
+    title: 'Coffee Origin Colour-Block Bag Label',
+    description: 'Bold colour block, big origin name, roast notes and a bottom strip.',
+    sheetId: 'a4-21up',
+    defaultData: {
+      templateId: 'coffee-origin',
+      layoutStyle: 'colour-block',
+      brandName: 'HIGHLAND ROAST CO.',
+      title: 'Ethiopia',
+      subtitle: 'Dark · Smooth · Bittersweet',
+      bodyText: 'Dark Roast · Whole Bean · Harvest: Jan–Feb. Roasted in small batches, ground to order.',
+      netWeight: '250g',
+      mrp: '499',
+      mfgDate: '2026-12-11',
+      shelfLifeMonths: 6,
+      fssaiNumber: '',
+      dietaryMark: 'none',
+      codeType: 'none',
+      codeValue: '',
+      upiPayeeName: '',
+      upiAmount: '',
+      whatsappMessage: '',
+      footerNote: 'Roasted 09 Dec 2026 · Net 250g',
+      accentColor: '#92400E',
+      bgColor: '#FFFFFF',
+      textColor: '#111215',
+      monochromeThermal: false,
+    },
+  },
+  {
+    id: 'candle-centred',
+    category: 'Craft & D2C',
+    title: 'Centred-Serif Candle Label',
+    description: 'Centred serif, wide letter-spacing, 120G / Soy Wax / 20 Hours footer.',
+    sheetId: 'avery-5371',
+    defaultData: {
+      templateId: 'candle-centred',
+      layoutStyle: 'centred-serif',
+      brandName: 'THE LITTLE SOY CANDLE CO.',
+      title: 'Lavender',
+      subtitle: 'Soy Wax · Hand-Poured',
+      bodyText: 'Burns clean for 20 hours. Trim the wick before every relight.',
+      netWeight: '120g',
+      mrp: '349',
+      mfgDate: '2026-12-11',
+      shelfLifeMonths: 12,
+      fssaiNumber: '',
+      dietaryMark: 'none',
+      codeType: 'none',
+      codeValue: '',
+      upiPayeeName: '',
+      upiAmount: '',
+      whatsappMessage: '',
+      footerNote: '120G · SOY WAX · 20 HOURS',
+      accentColor: '#111215',
+      bgColor: '#FFFFFF',
+      textColor: '#111215',
+      monochromeThermal: false,
+    },
+  },
+  {
+    id: 'bakery-script',
+    category: 'Bakery & Allergen',
+    title: 'Bakery Script Sourdough Label',
+    description: 'Script product name, ruled sections, QR column — bakery-style.',
+    sheetId: 'a4-12up-fssai',
+    defaultData: {
+      templateId: 'bakery-script',
+      layoutStyle: 'script-rules',
+      brandName: 'CRUMB & CRAFT BAKERY',
+      title: 'Rosemary Garlic Sourdough',
+      subtitle: 'Signature Flavour · Freshly Baked',
+      bodyText: 'Ingredients: Unbleached wheat flour, water, sourdough starter, roasted garlic, fresh rosemary, sea salt. Allergens: Wheat.',
+      netWeight: '960g',
+      mrp: '320',
+      mfgDate: '2026-12-11',
+      shelfLifeMonths: 1,
+      fssaiNumber: '21524088001234',
+      dietaryMark: 'veg',
+      codeType: 'qr-url',
+      codeValue: 'https://crumbcraft.example/menu',
+      upiPayeeName: '',
+      upiAmount: '',
+      whatsappMessage: '',
+      footerNote: 'Best within 3 days · @crumbcraft',
+      accentColor: '#15803D',
+      bgColor: '#FFFFFF',
+      textColor: '#111215',
+      monochromeThermal: false,
+    },
+  },
+  {
+    id: 'fragile-icon',
+    category: 'Ship & Dispatch',
+    title: 'Fragile Icon Shipping Label',
+    description: 'Bordered shipping label — FRAGILE icon, order / ref / lot numbers, barcodes.',
+    sheetId: 'oddy-st2',
+    defaultData: {
+      templateId: 'fragile-icon',
+      layoutStyle: 'icon-shipping',
+      brandName: 'EXPRESS DISPATCH',
+      title: 'FRAGILE — HANDLE WITH CARE',
+      subtitle: 'Order #9041 · 1 × Handloom Cotton Kurti',
+      bodyText: 'Ref number: RTO-9041-VERVE · Lot: B-2411\nDelivery instruction: Leave with receptionist.',
+      netWeight: '0.6 kg',
+      mrp: '',
+      mfgDate: '',
+      shelfLifeMonths: 0,
+      fssaiNumber: '',
+      dietaryMark: 'none',
+      codeType: 'code128',
+      codeValue: '000002017',
+      upiPayeeName: '',
+      upiAmount: '',
+      whatsappMessage: '',
+      footerNote: 'THIS SIDE UP · KEEP DRY',
+      accentColor: '#111215',
+      bgColor: '#FFFFFF',
+      textColor: '#111215',
+      monochromeThermal: true,
+    },
+  },
+  {
+    id: 'stamp-price',
+    category: 'Retail & Price',
+    title: 'Stamp-Edge Price Tag',
+    description: 'Perforated stamp edge, big size number, line-art feel — price tag style.',
+    sheetId: 'oddy-st65',
+    defaultData: {
+      templateId: 'stamp-price',
+      layoutStyle: 'stamp',
+      statValue: '04',
+      statLabel: 'US SIZE',
+      brandName: 'ITYA SHOES',
+      title: 'ITYA-005 · Black',
+      subtitle: 'Size US 04 · F 36.5 · UK 03',
+      bodyText: 'AQ802 · Made in India.',
+      netWeight: '',
+      mrp: '2499',
+      mfgDate: '2026-12-01',
+      shelfLifeMonths: 0,
+      fssaiNumber: '',
+      dietaryMark: 'none',
+      codeType: 'code128',
+      codeValue: '0000000000',
+      upiPayeeName: '',
+      upiAmount: '',
+      whatsappMessage: '',
+      footerNote: 'Made in India',
+      accentColor: '#166534',
+      bgColor: '#FFFFFF',
+      textColor: '#111215',
+      monochromeThermal: true,
     },
   },
 ];
