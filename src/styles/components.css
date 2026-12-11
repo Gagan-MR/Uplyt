@@ -450,6 +450,15 @@ textarea:focus-visible,
   }
 }
 
+/* Small screens: the header badge + Templates link don't fit at 390px — the
+   logo + Open Studio button are the priority. */
+@media (max-width: 560px) {
+  .header-badge,
+  .header-nav-link {
+    display: none;
+  }
+}
+
 @media print {
   @page {
     size: auto;
@@ -462,6 +471,11 @@ textarea:focus-visible,
     background: #FFFFFF;
     background-image: none;
     min-height: auto;
+    padding-left: 0 !important;
+    padding-bottom: 0 !important;
+  }
+  .live-rulers {
+    display: none !important;
   }
   .tactile-shell > header,
   .tactile-shell aside,

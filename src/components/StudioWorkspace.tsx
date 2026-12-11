@@ -43,6 +43,7 @@ import {
   exportSheetToPdf,
 } from '../engine/pdfExporter';
 import { exportLabelPng, exportLabelSvg } from '../engine/imageExporter';
+import { Rulers } from './Rulers';
 import {
   SavedCloudPreset,
   deleteCloudPreset,
@@ -438,12 +439,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             </div>
           )}
           {!compact && body && (
-            <div style={{ fontSize: 11, lineHeight: 1.4, marginTop: 8, whiteSpace: 'pre-line', color: 'var(--ink-primary)' }}>
+            <div style={{ fontSize: 11, lineHeight: 1.4, marginTop: 8, whiteSpace: 'pre-line', color: 'var(--ink-primary)', display: '-webkit-box', WebkitLineClamp: 6, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
               {body}
             </div>
           )}
         </div>
-        <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 6, marginTop: compact ? 2 : 8 }}>
+        <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 6, marginTop: compact ? 2 : 8, flexShrink: 0 }}>
           <div style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 6.5 : 9.5, fontWeight: 500, lineHeight: 1.3 }}>
             {isBack
               ? [item.serialNumber ? `Serial: ${item.serialNumber}` : '', item.footerNote].filter(Boolean).join(' · ')
@@ -474,7 +475,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   };
 
   return (
-    <div className="tactile-shell">
+    <div className="tactile-shell" style={{ paddingLeft: 24, paddingBottom: 26 }}>
+      <Rulers
+        widthMm={preset.labelWidthMm}
+        heightMm={preset.labelHeightMm}
+        label={`LABEL ${preset.labelWidthMm} × ${preset.labelHeightMm} MM`}
+      />
       <header
         style={{
           padding: '14px 24px',
@@ -1184,6 +1190,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             alignItems: 'center',
             justifyContent: 'center',
             background: 'var(--bg-surface-recessed)',
+            backgroundImage: 'radial-gradient(circle, rgba(17, 18, 21, 0.10) 1px, transparent 1.3px)',
+            backgroundSize: '14px 14px',
             overflow: 'auto',
           }}
         >
@@ -1197,8 +1205,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           {viewMode === 'single' ? (
             <div
               style={{
-                width: Math.min(460, preset.labelWidthMm * 4.2),
-                height: Math.min(340, preset.labelHeightMm * 4.2),
+                /* Real aspect ratio: scale fits 460×340 without squashing tall labels. */
+                width: preset.labelWidthMm * Math.min(460 / preset.labelWidthMm, 340 / preset.labelHeightMm),
+                height: preset.labelHeightMm * Math.min(460 / preset.labelWidthMm, 340 / preset.labelHeightMm),
                 borderRadius: 14,
                 overflow: 'hidden',
                 boxShadow: '0 14px 34px rgba(17,18,21,0.12)',
@@ -1300,7 +1309,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       </div>
 
       {/* Sticky export bar — always reachable, even on a phone */}
-      <div id="export-bar" className="export-bar">
+      <div id="export-bar" className="export-bar" style={{ bottom: 26 }}>
         <span className="export-summary">
           {preset.name} · {preset.labelWidthMm}×{preset.labelHeightMm} mm · {pagesCount} page{pagesCount === 1 ? '' : 's'}
         </span>

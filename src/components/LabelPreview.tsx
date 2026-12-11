@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   LabelData,
   SheetPreset,
@@ -11,13 +11,29 @@ import { buildSmartQrPayload } from '../engine/barcodeVector';
  * Miniature label preview — pure CSS/divs, no images, no network.
  * Mirrors StudioWorkspace.renderLabelCard field order:
  * brand + FSSAI mark → title → subtitle / Net / MRP → body → footer + code.
- * Sized at the label's real aspect ratio so a template card shows what
- * the printed label will actually look like.
+ *
+ * Layout rules (learned from live screenshots):
+ * - The label sits in a FIXED-HEIGHT frame on a recessed dotted sheet
+ *   background and is sized to CONTAIN the frame (fit by width or height),
+ *   so a tall label is never a thin strip floating in a wide white box.
+ * - Fonts use clamp() over container-query units, so text stays legible
+ *   even on narrow labels — never 5–6px type.
+ * - The code block (QR / barcode) is sized against label HEIGHT (cqh),
+ *   never width alone: a 24cqw QR on a 99×42mm label ate 56% of the
+ *   label height and the flex column then shrank the title to zero.
+ *   That was the hero empty-middle bug.
+ * - Wide labels (aspect >= 1.4) use a side-by-side layout: text left,
+ *   code right, footer full-width at the bottom — the middle fills.
+ * - Tall labels stack: title/meta/body, then a height-capped code row.
  */
 
 interface LabelPreviewProps {
   data: LabelData;
   preset: SheetPreset;
+  /** 'card' = 200px frame for template grids. 'hero' = taller, roomier frame. */
+  variant?: 'card' | 'hero';
+  /** Frame height in px. Defaults: card 200, hero 264. */
+  frameHeight?: number;
 }
 
 /** FNV-1a hash — deterministic, so the same code always draws the same bars. */
@@ -42,6 +58,14 @@ function mulberry32(seed: number) {
   };
 }
 
+const clamp2 = {
+  display: '-webkit-box',
+  WebkitLineClamp: 2,
+  WebkitBoxOrient: 'vertical',
+  overflow: 'hidden',
+  overflowWrap: 'anywhere',
+} as React.CSSProperties;
+
 function FssaiMark({ data, size }: { data: LabelData; size: string }) {
   if (data.dietaryMark === 'none') return null;
   const color =
@@ -64,14 +88,7 @@ function FssaiMark({ data, size }: { data: LabelData; size: string }) {
       }}
     >
       {data.dietaryMark === 'veg' ? (
-        <span
-          style={{
-            width: '55%',
-            height: '55%',
-            borderRadius: '50%',
-            background: color,
-          }}
-        />
+        <span style={{ width: '55%', height: '55%', borderRadius: '50%', background: color }} />
       ) : (
         <span
           style={{
@@ -87,7 +104,7 @@ function FssaiMark({ data, size }: { data: LabelData; size: string }) {
 }
 
 /** CSS barcode stripes: alternating black bars, widths 1–3 units, seeded by the code. */
-function CssBarcode({ value, ink, height }: { value: string; ink: string; height: string }) {
+function CssBarcode({ value, ink, height, width }: { value: string; ink: string; height: string; width: string }) {
   const bars = useMemo(() => {
     const rand = mulberry32(hashString(value || 'UPLYT-001'));
     const out: { w: number; black: boolean }[] = [];
@@ -99,24 +116,19 @@ function CssBarcode({ value, ink, height }: { value: string; ink: string; height
     return out;
   }, [value]);
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1px', alignItems: 'stretch' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1px', width }}>
       <div style={{ display: 'flex', height, alignItems: 'stretch', overflow: 'hidden' }}>
         {bars.map((b, i) => (
           <span
             key={i}
-            style={{
-              flexGrow: b.w,
-              flexShrink: 1,
-              flexBasis: 0,
-              background: b.black ? ink : 'transparent',
-            }}
+            style={{ flexGrow: b.w, flexShrink: 1, flexBasis: 0, background: b.black ? ink : 'transparent' }}
           />
         ))}
       </div>
       <div
         style={{
           fontFamily: 'var(--font-mono)',
-          fontSize: '2.6cqw',
+          fontSize: 'clamp(6px, 2.6cqw, 10px)',
           lineHeight: 1.2,
           textAlign: 'center',
           color: ink,
@@ -139,12 +151,10 @@ function CssQr({ payload, ink, size }: { payload: string; ink: string; size: str
     const grid: boolean[][] = Array.from({ length: N }, () => Array.from({ length: N }, () => rand() < 0.45));
     const inFinder = (r: number, c: number) =>
       (r < 8 && c < 8) || (r < 8 && c >= N - 8) || (r >= N - 8 && c < 8);
-    // Timing patterns (row 6 / col 6, outside finders)
     for (let i = 8; i < N - 8; i++) {
       grid[6][i] = i % 2 === 0;
       grid[i][6] = i % 2 === 0;
     }
-    // Finder squares: 7×7 ring + solid 3×3 centre
     const drawFinder = (r0: number, c0: number) => {
       for (let r = 0; r < 7; r++) {
         for (let c = 0; c < 7; c++) {
@@ -153,7 +163,6 @@ function CssQr({ payload, ink, size }: { payload: string; ink: string; size: str
           grid[r0 + r][c0 + c] = edge || centre;
         }
       }
-      // Separator: one white ring around the finder
       for (let i = -1; i <= 7; i++) {
         if (r0 + 7 < N && c0 + i >= 0 && c0 + i < N) grid[r0 + 7][c0 + i] = false;
         if (c0 + 7 < N && r0 + i >= 0 && r0 + i < N) grid[r0 + i][c0 + 7] = false;
@@ -164,7 +173,6 @@ function CssQr({ payload, ink, size }: { payload: string; ink: string; size: str
     drawFinder(0, 0);
     drawFinder(0, N - 7);
     drawFinder(N - 7, 0);
-    // Clear anything the random fill left inside finder zones
     for (let r = 0; r < N; r++) {
       for (let c = 0; c < N; c++) {
         if (inFinder(r, c)) {
@@ -197,10 +205,11 @@ function CssQr({ payload, ink, size }: { payload: string; ink: string; size: str
   );
 }
 
-export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset }) => {
+export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, variant = 'card', frameHeight }) => {
   const w = preset.labelWidthMm;
   const h = preset.labelHeightMm;
   const aspect = w / h;
+  const frameH = frameHeight ?? (variant === 'hero' ? 264 : 200);
   const ink = data.monochromeThermal ? '#000000' : data.textColor || '#111215';
   const accent = data.monochromeThermal ? '#000000' : data.accentColor || '#FF4D00';
   const mfgFormatted = formatDisplayDate(data.mfgDate);
@@ -219,48 +228,118 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset }) => {
     .join(' · ');
   const footerLine = footerParts || data.footerNote;
 
-  // Body only has room on labels that are not very short/wide.
-  const showBody = h / w >= 0.45 && Boolean(data.bodyText);
   const isQr = data.codeType.startsWith('qr-');
   const isBarcode = data.codeType === 'code128' || data.codeType === 'ean13';
   const qrPayload = isQr ? buildSmartQrPayload(data) : '';
-  // Round labels (60mm lid, Avery 22807) are circles; others use their corner radius.
+  // Wide labels get the side-by-side layout (code beside the text);
+  // tall/square labels stack the code under the text.
+  const wide = aspect >= 1.4;
+  // Body shows when the label is tall enough to hold it, or in the hero
+  // where the frame is roomier and the side-by-side layout leaves room.
+  const showBody = Boolean(data.bodyText) && (h / w >= 0.45 || variant === 'hero');
   const radiusPct = Math.min(50, (preset.cornerRadiusMm / Math.min(w, h)) * 100);
+
+  // Measure the frame and size the label in px to CONTAIN it (fit by width
+  // or height, real aspect kept). A pure-CSS aspect-ratio + max-width /
+  // max-height wrapper collapses to zero size in a grid container — that
+  // was the empty-frame bug — so the size is computed here instead.
+  const frameRef = useRef<HTMLDivElement>(null);
+  const [frameSize, setFrameSize] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const el = frameRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver((entries) => {
+      const r = entries[0].contentRect;
+      setFrameSize({ w: r.width, h: r.height });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const labelW = Math.min(frameSize.w, frameSize.h * aspect);
+  const labelH = labelW > 0 ? labelW / aspect : 0;
+
+  const titleBlock = (
+    <>
+      <div style={{ fontWeight: 600, fontSize: 'clamp(10px, 5cqw, 20px)', lineHeight: 1.2, ...clamp2 }}>
+        {data.title}
+      </div>
+      {metaLine && (
+        <div style={{ fontSize: 'clamp(8px, 3.4cqw, 13px)', color: 'var(--ink-secondary)', lineHeight: 1.3, marginTop: '0.8cqh', ...clamp2 }}>
+          {metaLine}
+        </div>
+      )}
+      {showBody && (
+        <div style={{ fontSize: 'clamp(8px, 3.2cqw, 12px)', lineHeight: 1.4, marginTop: '1.2cqh', color: 'var(--ink-primary)', ...clamp2 }}>
+          {data.bodyText.replace(/\n/g, ' ')}
+        </div>
+      )}
+    </>
+  );
+
+  const codeBlock = (
+    <>
+      {isBarcode && data.codeValue && (
+        <CssBarcode value={data.codeValue} ink={ink} height="min(10cqw, 13cqh)" width={wide ? 'min(40cqw, 60cqh)' : '42cqw'} />
+      )}
+      {isQr && <CssQr payload={qrPayload} ink={ink} size={wide ? 'min(26cqw, 46cqh)' : 'min(26cqw, 30cqh)'} />}
+      {!isBarcode && !isQr && data.codeValue && (
+        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'clamp(7px, 2.8cqw, 11px)', color: 'var(--ink-secondary)', flexShrink: 0 }}>
+          {data.codeValue}
+        </span>
+      )}
+    </>
+  );
 
   return (
     <div
+      ref={frameRef}
       style={{
         width: '100%',
-        maxWidth: `${Math.round(220 * aspect)}px`,
-        aspectRatio: `${w} / ${h}`,
-        margin: '0 auto',
-        containerType: 'inline-size',
+        height: frameH,
+        background: 'var(--bg-surface-recessed)',
+        backgroundImage: 'radial-gradient(circle, rgba(17, 18, 21, 0.13) 1px, transparent 1.3px)',
+        backgroundSize: '12px 12px',
+        borderRadius: 14,
+        boxShadow: 'inset 0 1.5px 3px rgba(17, 18, 21, 0.09), inset 0 0 0 1px rgba(17, 18, 21, 0.06)',
+        display: 'grid',
+        placeItems: 'center',
+        overflow: 'hidden',
+        padding: 10,
+        boxSizing: 'border-box',
       }}
     >
+      {/* Label sized in px to CONTAIN the frame: fit by width or height, real aspect kept. */}
+      {labelW > 0 && (
       <div
         style={{
-          width: '100%',
-          height: '100%',
-          background: '#FFFFFF',
-          color: ink,
-          border: '1.5px solid rgba(17, 18, 21, 0.14)',
-          borderRadius: `${radiusPct}%`,
-          boxSizing: 'border-box',
-          padding: '5%',
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
-          overflow: 'hidden',
-          fontFamily: 'var(--font-sans)',
-          boxShadow: '0 6px 18px rgba(17, 18, 21, 0.06)',
+          width: labelW,
+          height: labelH,
+          containerType: 'size',
         }}
       >
-        <div style={{ minHeight: 0, overflow: 'hidden' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '2cqw' }}>
+        <div
+          style={{
+            width: '100%',
+            height: '100%',
+            background: '#FFFFFF',
+            color: ink,
+            border: '1.5px solid rgba(17, 18, 21, 0.14)',
+            borderRadius: `${radiusPct}%`,
+            boxSizing: 'border-box',
+            padding: '4cqw 4.5cqw',
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+            fontFamily: 'var(--font-sans)',
+            boxShadow: '0 8px 20px rgba(17, 18, 21, 0.10)',
+          }}
+        >
+          {/* Brand row — never shrinks away. */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '2cqw', flexShrink: 0 }}>
             <span
               style={{
                 fontFamily: 'var(--font-mono)',
-                fontSize: '3.1cqw',
+                fontSize: 'clamp(8px, 3.4cqw, 14px)',
                 fontWeight: 600,
                 letterSpacing: '0.05em',
                 color: accent,
@@ -271,93 +350,57 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset }) => {
             >
               {data.brandName.toUpperCase()}
             </span>
-            <FssaiMark data={data} size="4.5cqw" />
+            <FssaiMark data={data} size="clamp(10px, 5cqw, 16px)" />
           </div>
-          <div
-            style={{
-              fontWeight: 600,
-              fontSize: '4.4cqw',
-              lineHeight: 1.2,
-              marginTop: '1.5cqw',
-              display: '-webkit-box',
-              WebkitLineClamp: 2,
-              WebkitBoxOrient: 'vertical',
-              overflow: 'hidden',
-              overflowWrap: 'anywhere',
-            }}
-          >
-            {data.title}
-          </div>
-          {metaLine && (
-            <div
-              style={{
-                fontSize: '3cqw',
-                color: 'var(--ink-secondary)',
-                marginTop: '1cqw',
-                lineHeight: 1.3,
-                display: '-webkit-box',
-                WebkitLineClamp: 2,
-                WebkitBoxOrient: 'vertical',
-                overflow: 'hidden',
-                overflowWrap: 'anywhere',
-              }}
-            >
-              {metaLine}
-            </div>
-          )}
-          {showBody && (
-            <div
-              style={{
-                fontSize: '3cqw',
-                lineHeight: 1.4,
-                marginTop: '2cqw',
-                color: 'var(--ink-primary)',
-                display: '-webkit-box',
-                WebkitLineClamp: 2,
-                WebkitBoxOrient: 'vertical',
-                overflow: 'hidden',
-                overflowWrap: 'anywhere',
-              }}
-            >
-              {data.bodyText.replace(/\n/g, ' ')}
-            </div>
-          )}
-        </div>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'flex-end',
-            justifyContent: 'space-between',
-            gap: '2cqw',
-            marginTop: '2cqw',
-            flexShrink: 0,
-          }}
-        >
-          <div
-            style={{
-              fontFamily: 'var(--font-mono)',
-              fontSize: '2.6cqw',
-              fontWeight: 500,
-              lineHeight: 1.35,
-              minWidth: 0,
-              overflowWrap: 'anywhere',
-            }}
-          >
-            {footerLine}
-          </div>
-          {isBarcode && data.codeValue && (
-            <div style={{ width: '42cqw', flexShrink: 0 }}>
-              <CssBarcode value={data.codeValue} ink={ink} height="9cqw" />
-            </div>
-          )}
-          {isQr && <CssQr payload={qrPayload} ink={ink} size="24cqw" />}
-          {!isBarcode && !isQr && data.codeValue && (
-            <span style={{ fontFamily: 'var(--font-mono)', fontSize: '2.6cqw', color: 'var(--ink-secondary)', flexShrink: 0 }}>
-              {data.codeValue}
-            </span>
+
+          {wide ? (
+            <>
+              {/* Wide: text left, code right — the middle fills. */}
+              <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', gap: '3cqw', marginTop: '1.5cqh', overflow: 'hidden' }}>
+                <div style={{ flex: '1 1 auto', minWidth: 0, minHeight: 0, overflow: 'hidden' }}>{titleBlock}</div>
+                {(isBarcode || isQr || data.codeValue) && (
+                  <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>{codeBlock}</div>
+                )}
+              </div>
+              <div
+                style={{
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: 'clamp(7px, 3cqw, 11px)',
+                  fontWeight: 500,
+                  lineHeight: 1.35,
+                  marginTop: '1.5cqh',
+                  flexShrink: 0,
+                  overflowWrap: 'anywhere',
+                }}
+              >
+                {footerLine}
+              </div>
+            </>
+          ) : (
+            <>
+              {/* Tall/square: text, then a height-capped code row with the footer. */}
+              <div style={{ flex: '1 1 auto', minHeight: 0, marginTop: '1.5cqh', overflow: 'hidden' }}>{titleBlock}</div>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-end',
+                  justifyContent: 'space-between',
+                  gap: '2cqw',
+                  marginTop: '1.5cqh',
+                  flexShrink: 0,
+                  maxHeight: '42cqh',
+                }}
+              >
+                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 'clamp(7px, 3cqw, 11px)', fontWeight: 500, lineHeight: 1.35, minWidth: 0, overflowWrap: 'anywhere' }}>
+                  {footerLine}
+                </div>
+                {codeBlock}
+              </div>
+            </>
           )}
         </div>
       </div>
+      )}
     </div>
   );
 };

@@ -3,6 +3,7 @@ import { ArrowRight, Search, Sparkles } from 'lucide-react';
 import { LabelData, SHEET_PRESETS, STARTER_TEMPLATES, StarterTemplate } from '../engine/sheetPresets';
 import { LabelPreview } from './LabelPreview';
 import { Logo } from './Logo';
+import { Rulers } from './Rulers';
 
 interface LandingViewProps {
   onOpenStudio: (
@@ -85,8 +86,11 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeJob, setActiveJob] = useState<string>('All');
 
+  const quickTpl = STARTER_TEMPLATES.find((t) => t.id === quickTemplateId) || STARTER_TEMPLATES[0];
+  const quickSheet = SHEET_PRESETS.find((s) => s.id === quickTpl.sheetId) || SHEET_PRESETS[0];
+
   const openQuick = () => {
-    const tpl = STARTER_TEMPLATES.find((t) => t.id === quickTemplateId) || STARTER_TEMPLATES[0];
+    const tpl = quickTpl;
     onOpenStudio(tpl, undefined, {
       brandName: brand.trim() || tpl.defaultData.brandName,
       title: product.trim() || tpl.defaultData.title,
@@ -114,7 +118,12 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
   };
 
   return (
-    <div className="tactile-shell">
+    <div className="tactile-shell" style={{ paddingLeft: 24, paddingBottom: 26 }}>
+      <Rulers
+        widthMm={quickSheet.labelWidthMm}
+        heightMm={quickSheet.labelHeightMm}
+        label={`LABEL ${quickSheet.labelWidthMm} × ${quickSheet.labelHeightMm} MM`}
+      />
       <header
         style={{
           maxWidth: 1200,
@@ -124,12 +133,14 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          flexWrap: 'wrap',
           gap: 12,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
           <Logo size={34} />
           <span
+            className="header-badge"
             style={{
               fontFamily: 'var(--font-mono)',
               fontSize: 11,
@@ -144,7 +155,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
           </span>
         </div>
         <nav style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <a href="#templates" style={{ textDecoration: 'none', color: 'var(--ink-secondary)', fontSize: 14, fontWeight: 500, padding: '8px 12px' }}>
+          <a href="#templates" className="header-nav-link" style={{ textDecoration: 'none', color: 'var(--ink-secondary)', fontSize: 14, fontWeight: 500, padding: '8px 12px' }}>
             Templates
           </a>
           <button className="btn-vermilion" onClick={() => onOpenStudio()}>
@@ -234,18 +245,19 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
           <div className="tactile-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
               <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)' }}>
-                LIVE PREVIEW · {(SHEET_PRESETS.find((s) => s.id === (STARTER_TEMPLATES.find((t) => t.id === quickTemplateId) || STARTER_TEMPLATES[0]).sheetId) || SHEET_PRESETS[0]).labelWidthMm} × {(SHEET_PRESETS.find((s) => s.id === (STARTER_TEMPLATES.find((t) => t.id === quickTemplateId) || STARTER_TEMPLATES[0]).sheetId) || SHEET_PRESETS[0]).labelHeightMm} MM
+                LIVE PREVIEW · {quickSheet.labelWidthMm} × {quickSheet.labelHeightMm} MM
               </span>
               <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: '#15803D', fontWeight: 600 }}>● 1:1 SCALE</span>
             </div>
             <LabelPreview
+              variant="hero"
               data={{
-                ...(STARTER_TEMPLATES.find((t) => t.id === quickTemplateId) || STARTER_TEMPLATES[0]).defaultData,
-                brandName: brand.trim() || (STARTER_TEMPLATES.find((t) => t.id === quickTemplateId) || STARTER_TEMPLATES[0]).defaultData.brandName,
-                title: product.trim() || (STARTER_TEMPLATES.find((t) => t.id === quickTemplateId) || STARTER_TEMPLATES[0]).defaultData.title,
-                mrp: mrp.trim() || (STARTER_TEMPLATES.find((t) => t.id === quickTemplateId) || STARTER_TEMPLATES[0]).defaultData.mrp,
+                ...quickTpl.defaultData,
+                brandName: brand.trim() || quickTpl.defaultData.brandName,
+                title: product.trim() || quickTpl.defaultData.title,
+                mrp: mrp.trim() || quickTpl.defaultData.mrp,
               }}
-              preset={SHEET_PRESETS.find((s) => s.id === (STARTER_TEMPLATES.find((t) => t.id === quickTemplateId) || STARTER_TEMPLATES[0]).sheetId) || SHEET_PRESETS[0]}
+              preset={quickSheet}
             />
             <p style={{ fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.5, margin: '16px 0 0' }}>
               Nothing uploads. Your brand, prices and addresses never leave this device unless
@@ -366,10 +378,10 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
                             onOpenStudio(tpl);
                           }
                         }}
-                        style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 16, cursor: 'pointer' }}
+                        style={{ display: 'flex', flexDirection: 'column', gap: 16, cursor: 'pointer', height: '100%' }}
                       >
                         <LabelPreview data={tpl.defaultData} preset={sheet || SHEET_PRESETS[0]} />
-                        <div>
+                        <div style={{ flex: '1 1 auto', minHeight: 0 }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12 }}>
                             <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--accent-orange-text)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                               {tpl.category}
@@ -378,11 +390,11 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
                               {sheet ? `${sheet.labelWidthMm}×${sheet.labelHeightMm} mm` : tpl.sheetId}
                             </span>
                           </div>
-                          <h3 style={{ fontSize: 17, fontWeight: 600, margin: '0 0 8px', lineHeight: 1.25 }}>{tpl.title}</h3>
-                          <p style={{ fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.5, margin: '0 0 12px' }}>{tpl.description}</p>
+                          <h3 style={{ fontSize: 17, fontWeight: 600, margin: '0 0 8px', lineHeight: 1.25, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{tpl.title}</h3>
+                          <p style={{ fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.5, margin: '0 0 12px', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{tpl.description}</p>
                           {sheet && perSheet !== null && (
                             <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)' }}>
-                              {perSheet} labels / sheet · {sheet.code}
+                              {perSheet} label{perSheet === 1 ? '' : 's'} / sheet · {sheet.code}
                             </div>
                           )}
                         </div>
@@ -404,13 +416,6 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
         </section>
       </main>
 
-      <footer className="calibration-ruler">
-        {Array.from({ length: 12 }, (_, i) => (
-          <div key={i} className="ruler-tick">
-            <span>{i + 1}</span>
-          </div>
-        ))}
-      </footer>
     </div>
   );
 };
