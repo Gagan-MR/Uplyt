@@ -1211,14 +1211,16 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               style={{
                 /* The label fills its inspector: render at 4.6 px/mm, then
                    transform-scale the whole card (fonts, code and all) to
-                   contain 760×460. The old fixed 460×340 box left a 460px
-                   label centred in a 938px section — most of it empty. */
+                   contain 900×760 — the section is 938×822 at 1920px, so
+                   a wide label (Avery 5371) fills ~96% of its width and
+                   a tall label (4×6 thermal) fills ~92% of its height.
+                   The old 760×460 box left a tall label at ~32% width. */
                 width:
                   preset.labelWidthMm *
-                  Math.min(760 / preset.labelWidthMm, 460 / preset.labelHeightMm),
+                  Math.min(900 / preset.labelWidthMm, 760 / preset.labelHeightMm),
                 height:
                   preset.labelHeightMm *
-                  Math.min(760 / preset.labelWidthMm, 460 / preset.labelHeightMm),
+                  Math.min(900 / preset.labelWidthMm, 760 / preset.labelHeightMm),
                 borderRadius: 14,
                 overflow: 'hidden',
                 boxShadow: '0 14px 34px rgba(17,18,21,0.12)',
@@ -1231,7 +1233,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   width: preset.labelWidthMm * 4.6,
                   height: preset.labelHeightMm * 4.6,
                   transform: `scale(${
-                    Math.min(760 / preset.labelWidthMm, 460 / preset.labelHeightMm) / 4.6
+                    Math.min(900 / preset.labelWidthMm, 760 / preset.labelHeightMm) / 4.6
                   })`,
                   transformOrigin: 'top left',
                 }}
