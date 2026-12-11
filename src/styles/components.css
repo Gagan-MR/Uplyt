@@ -23,12 +23,25 @@
   margin: var(--space-8) 0;
 }
 
+/* Focus — one visible ring for every interactive element (WCAG 2.2 AA) */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[role='option']:focus-visible,
+[role='radio']:focus-visible {
+  outline: 2px solid var(--accent-orange-solid);
+  outline-offset: 2px;
+}
+
 /* Buttons */
 .btn-vermilion {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
+  min-height: 44px;
   padding: 12px 24px;
   border-radius: var(--radius-pill);
   border: none;
@@ -57,6 +70,7 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
+  min-height: 44px;
   padding: 10px 18px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-hairline);
@@ -66,7 +80,7 @@
   font-weight: 500;
   box-shadow: var(--shadow-tactile-raised);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .btn-tactile:hover {
@@ -95,6 +109,7 @@
   background: var(--bg-surface-recessed);
   border-radius: var(--radius-control);
   padding: 10px 14px;
+  min-height: 44px;
   box-shadow: var(--shadow-tactile-recessed);
   border: none;
   width: 100%;
@@ -174,7 +189,7 @@
 }
 
 .dock-pill-btn {
-  height: 36px;
+  height: 44px;
   min-width: 48px;
   padding: 0 14px;
   border-radius: var(--radius-pill);
@@ -221,7 +236,7 @@
   border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, var(--hardware-lime-start), var(--hardware-lime-end));
   box-shadow: 0 0 12px var(--hardware-lime-glow), inset 0 1px 1px rgba(255, 255, 255, 0.6);
-  transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: background-color 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .lime-hardware-switch[data-state="off"] .lime-switch-thumb {
@@ -263,4 +278,211 @@
   width: 1px;
   height: 7px;
   background: rgba(17, 18, 21, 0.35);
+}
+
+/* --- Sheet preset listbox (replaces the truncating native <select>) --- */
+.preset-listbox {
+  max-height: 320px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  background: var(--bg-surface-recessed);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-tactile-recessed);
+}
+.preset-group-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--ink-secondary);
+  padding: 8px 8px 2px;
+  text-transform: uppercase;
+}
+.preset-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 44px;
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: var(--bg-surface-primary);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: var(--shadow-tactile-raised);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.preset-option:hover {
+  border-color: var(--border-strong);
+}
+.preset-option[aria-selected='true'] {
+  border-color: var(--accent-orange-solid);
+  box-shadow: 0 0 0 1px var(--accent-orange-solid), var(--shadow-tactile-raised);
+}
+.preset-option .preset-size {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+
+/* --- Segmented radio group (dietary mark, code type) --- */
+.segmented-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  background: var(--bg-surface-recessed);
+  padding: 5px;
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-tactile-recessed);
+}
+.segmented-option {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+.segmented-option[aria-checked='true'] {
+  background: var(--bg-surface-primary);
+  color: var(--ink-primary);
+  box-shadow: var(--shadow-tactile-raised);
+}
+
+/* --- Studio progress strip + sticky export bar --- */
+.progress-strip {
+  display: flex;
+  gap: 6px;
+  padding: 12px 24px;
+  background: var(--bg-surface-primary);
+  border-bottom: 1px solid var(--border-hairline);
+  overflow-x: auto;
+}
+.progress-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 16px 8px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface-primary);
+  color: var(--ink-secondary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+.progress-step .step-num {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--bg-surface-recessed);
+  color: var(--ink-primary);
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.progress-step[aria-current='step'] {
+  border-color: var(--accent-orange-solid);
+  color: var(--ink-primary);
+}
+.progress-step[aria-current='step'] .step-num {
+  background: var(--accent-orange-text);
+  color: #FFFFFF;
+}
+
+.export-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 24px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
+  border-top: 1px solid var(--border-hairline);
+  box-shadow: 0 -8px 24px rgba(17, 18, 21, 0.08);
+}
+.export-bar .export-summary {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+/* --- Print: only the sheet canvas, at exact size --- */
+@media (max-width: 720px) {
+  .studio-grid {
+    grid-template-columns: 1fr !important;
+    padding: 16px !important;
+    gap: 16px !important;
+  }
+  .stepped-bar {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .export-bar {
+    padding: 12px 16px;
+  }
+}
+
+@media print {
+  @page {
+    size: auto;
+    margin: 10mm;
+  }
+  body {
+    background: #FFFFFF;
+  }
+  .tactile-shell {
+    background: #FFFFFF;
+    background-image: none;
+    min-height: auto;
+  }
+  .tactile-shell > header,
+  .tactile-shell aside,
+  .progress-strip,
+  .export-bar,
+  .calibration-ruler,
+  .dotted-divider {
+    display: none !important;
+  }
+  .tactile-shell > div {
+    padding: 0 !important;
+    max-width: none !important;
+    display: block !important;
+  }
+  .print-area {
+    border: none !important;
+    box-shadow: none !important;
+    background: #FFFFFF !important;
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+  .print-area > div:first-child {
+    display: none !important;
+  }
 }

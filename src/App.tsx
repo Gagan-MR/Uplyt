@@ -1,23 +1,27 @@
 import React, { useState } from 'react';
-import { STARTER_TEMPLATES, StarterTemplate } from './engine/sheetPresets';
+import { LabelData, STARTER_TEMPLATES, StarterTemplate } from './engine/sheetPresets';
 import { LandingView } from './components/LandingView';
 import { StudioWorkspace } from './components/StudioWorkspace';
 
 export function App() {
   const [activeTemplate, setActiveTemplate] = useState<StarterTemplate | null>(null);
 
-  const handleOpenStudio = (template?: StarterTemplate, customBrand?: string) => {
+  const handleOpenStudio = (
+    template?: StarterTemplate,
+    customBrand?: string,
+    customData?: Partial<LabelData>
+  ) => {
     const base = template || STARTER_TEMPLATES[0];
-    if (customBrand && customBrand.trim()) {
+    const brand = typeof customBrand === 'string' ? customBrand.trim() : '';
+    const overrides: Partial<LabelData> = { ...(customData || {}) };
+    if (brand) overrides.brandName = brand;
+    if (Object.keys(overrides).length === 0) {
+      setActiveTemplate(base);
+    } else {
       setActiveTemplate({
         ...base,
-        defaultData: {
-          ...base.defaultData,
-          brandName: customBrand.trim(),
-        },
+        defaultData: { ...base.defaultData, ...overrides },
       });
-    } else {
-      setActiveTemplate(base);
     }
   };
 

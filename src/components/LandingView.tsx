@@ -1,59 +1,123 @@
 import React, { useState } from 'react';
+import { ArrowRight, Search, Sparkles } from 'lucide-react';
 import {
-  ArrowRight,
-  Search,
-  Sparkles,
-  CheckCircle2,
-  Sliders,
-  QrCode,
-  FileCheck2,
-  Layers,
-} from 'lucide-react';
-import {
+  LabelData,
   SHEET_PRESETS,
   STARTER_TEMPLATES,
   StarterTemplate,
 } from '../engine/sheetPresets';
 
 interface LandingViewProps {
-  onOpenStudio: (template?: StarterTemplate, customBrand?: string) => void;
+  onOpenStudio: (
+    template?: StarterTemplate,
+    customBrand?: string,
+    customData?: Partial<LabelData>
+  ) => void;
 }
 
+/** Templates grouped by the job the maker is doing — not by marketing category. */
+const JOB_GROUPS: {
+  id: string;
+  title: string;
+  blurb: string;
+  templateIds: string[];
+}[] = [
+  {
+    id: 'ship',
+    title: 'Ship It',
+    blurb: 'Parcels, couriers and cartons — out the door, scanned clean.',
+    templateIds: [
+      'courier-awb',
+      'meesho-sku-3x2',
+      'master-carton-2up',
+      'thermal-packing-slip',
+      'speed-post-4up',
+      'return-gst-sticker',
+      'fragile-seal',
+      'unboxing-video-sticker',
+    ],
+  },
+  {
+    id: 'sell',
+    title: 'Sell It',
+    blurb: 'SKUs, MRP and price tags — for shelves, shops and marketplaces.',
+    templateIds: [
+      'sku-barcode-30up',
+      'fba-fnsku',
+      'warehouse-batch-sku',
+      'retail-ean13-pos',
+      'mrp-batch-65up',
+      'boutique-price-65up',
+      'jewellery-price-65up',
+      'apparel-care-tag',
+    ],
+  },
+  {
+    id: 'food',
+    title: 'Food & Care',
+    blurb: 'FSSAI food, skincare and candles — ingredients, expiry and care, done right.',
+    templateIds: [
+      'fssai-pickle',
+      'bakery-allergen',
+      'botanical-soap',
+      'serum-bottle',
+      'masala-jar',
+      'candle-care',
+      'round-jar-lid-60mm',
+    ],
+  },
+  {
+    id: 'pay',
+    title: 'Pay & Review',
+    blurb: 'One scan to pay, reorder or review — no app, no sign-up.',
+    templateIds: ['upi-smart-qr', 'google-review-wifi', 'thank-you-insert'],
+  },
+];
+
+const QUICK_SAMPLES: { label: string; templateId: string; brand: string; title: string; mrp: string }[] = [
+  { label: 'Mango Pickle · 250g', templateId: 'fssai-pickle', brand: "GRANDMA'S ACHAR CO.", title: 'Homestyle Mango Pickle', mrp: '299' },
+  { label: 'Soy Candle', templateId: 'candle-care', brand: 'CEDAR & WICK STUDIO', title: 'Soy Candle Care Guide', mrp: '' },
+  { label: 'Cotton Kurta (M)', templateId: 'sku-barcode-30up', brand: 'VERVE APPAREL STUDIO', title: 'Cotton Kurta - Indigo (M)', mrp: '899' },
+];
+
 export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
-  const [sandboxBrand, setSandboxBrand] = useState('CEDAR & WICK STUDIO');
+  const [brand, setBrand] = useState('');
+  const [product, setProduct] = useState('');
+  const [mrp, setMrp] = useState('');
+  const [quickTemplateId, setQuickTemplateId] = useState('fssai-pickle');
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeCategory, setActiveCategory] = useState<string>('All');
+  const [activeJob, setActiveJob] = useState<string>('All');
 
-  const categories = [
-    'All',
-    'Craft & D2C',
-    'FSSAI Food & Pickle',
-    'WhatsApp & UPI QR',
-    'SKU & Barcodes',
-    'Amazon FBA',
-    'E-Commerce Dispatch',
-    'Thank-You & Care',
-    'Skincare & Soap',
-    'Bakery & Allergen',
-    'Warehouse & Batch',
-    'Retail POS',
-    'Round Jar Lids',
-  ];
+  const openQuick = () => {
+    const tpl = STARTER_TEMPLATES.find((t) => t.id === quickTemplateId) || STARTER_TEMPLATES[0];
+    onOpenStudio(tpl, undefined, {
+      brandName: brand.trim() || tpl.defaultData.brandName,
+      title: product.trim() || tpl.defaultData.title,
+      mrp: mrp.trim() || tpl.defaultData.mrp,
+    });
+  };
 
-  const filteredTemplates = STARTER_TEMPLATES.filter((t) => {
-    const matchesCat = activeCategory === 'All' || t.category === activeCategory;
-    const q = searchQuery.toLowerCase();
-    const matchesSearch =
+  const applySample = (s: (typeof QUICK_SAMPLES)[number]) => {
+    setQuickTemplateId(s.templateId);
+    setBrand(s.brand);
+    setProduct(s.title);
+    setMrp(s.mrp);
+  };
+
+  const matches = (t: StarterTemplate | undefined): t is StarterTemplate => {
+    if (!t) return false;
+    const q = searchQuery.trim().toLowerCase();
+    return (
       !q ||
       t.title.toLowerCase().includes(q) ||
       t.description.toLowerCase().includes(q) ||
-      t.sheetId.toLowerCase().includes(q);
-    return matchesCat && matchesSearch;
-  });
+      t.sheetId.toLowerCase().includes(q) ||
+      t.category.toLowerCase().includes(q)
+    );
+  };
 
   return (
     <div className="tactile-shell">
-      {/* Top Header */}
       <header
         style={{
           maxWidth: 1200,
@@ -63,6 +127,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          gap: 12,
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -83,9 +148,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
           >
             U/
           </div>
-          <span style={{ fontWeight: 600, fontSize: 18, letterSpacing: '-0.03em' }}>
-            Uplyt
-          </span>
+          <span style={{ fontWeight: 600, fontSize: 18, letterSpacing: '-0.03em' }}>Uplyt</span>
           <span
             style={{
               fontFamily: 'var(--font-mono)',
@@ -94,23 +157,14 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
               background: 'var(--bg-surface-recessed)',
               padding: '3px 8px',
               borderRadius: 999,
+              whiteSpace: 'nowrap',
             }}
           >
-            v1.0 · Local-First
+            26 templates · Local-First
           </span>
         </div>
-
         <nav style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <a
-            href="#templates"
-            style={{
-              textDecoration: 'none',
-              color: 'var(--ink-secondary)',
-              fontSize: 14,
-              fontWeight: 500,
-              padding: '8px 12px',
-            }}
-          >
+          <a href="#templates" style={{ textDecoration: 'none', color: 'var(--ink-secondary)', fontSize: 14, fontWeight: 500, padding: '8px 12px' }}>
             Templates
           </a>
           <button className="btn-vermilion" onClick={() => onOpenStudio()}>
@@ -119,20 +173,18 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
         </nav>
       </header>
 
-      {/* Main Container */}
       <main style={{ maxWidth: 1200, width: '100%', margin: '0 auto', padding: '24px' }}>
-        {/* Hero 2-Column Split */}
+        {/* Hero — one job: make a label in seconds */}
         <section
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
             gap: 36,
             alignItems: 'center',
             paddingTop: 12,
             paddingBottom: 24,
           }}
         >
-          {/* Left Column */}
           <div>
             <div
               style={{
@@ -151,9 +203,8 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
               }}
             >
               <Sparkles size={13} color="var(--accent-orange-solid)" />
-              Avery · Oddy A4 · 4×6 Thermal · Zero Server Upload
+              Avery · Oddy A4 · Thermal · Zero Server Upload
             </div>
-
             <h1
               style={{
                 fontSize: 'clamp(38px, 5vw, 54px)',
@@ -165,170 +216,107 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
             >
               Type your product once. Print aligned sheets in 60s.
             </h1>
-
-            <p
-              style={{
-                fontSize: 16,
-                lineHeight: 1.55,
-                color: 'var(--ink-secondary)',
-                margin: '0 0 28px 0',
-                maxWidth: 500,
-              }}
-            >
-              Build FSSAI food labels, UPI & WhatsApp reorder QR stickers, Amazon FNSKU
-              tags, and double-sided care cards—rendered 100% locally in your browser at
-              exact millimeter scale.
+            <p style={{ fontSize: 16, lineHeight: 1.55, color: 'var(--ink-secondary)', margin: '0 0 28px 0', maxWidth: 500 }}>
+              FSSAI food labels, UPI &amp; WhatsApp QR stickers, Amazon FNSKU tags and courier
+              labels — rendered 100% locally in your browser at exact millimetre scale.
             </p>
 
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-              <button
-                className="btn-vermilion"
-                onClick={() => onOpenStudio(STARTER_TEMPLATES[0], sandboxBrand)}
-              >
-                Launch Label Studio <ArrowRight size={16} />
+            {/* Instant generator — 3 fields, one button */}
+            <div className="tactile-card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ fontWeight: 600, fontSize: 15 }}>Make a label right now</div>
+              <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
+                Brand / Store Name
+                <input className="input-recessed-box" style={{ marginTop: 6 }} value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="e.g. Grandma's Achar Co." />
+              </label>
+              <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
+                Product
+                <input className="input-recessed-box" style={{ marginTop: 6 }} value={product} onChange={(e) => setProduct(e.target.value)} placeholder="e.g. Homestyle Mango Pickle" />
+              </label>
+              <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
+                MRP (Rs.) — optional
+                <input className="input-recessed-box" style={{ marginTop: 6 }} value={mrp} onChange={(e) => setMrp(e.target.value)} placeholder="e.g. 299" inputMode="numeric" />
+              </label>
+              <button className="btn-vermilion" style={{ width: '100%' }} onClick={openQuick}>
+                Make my label <ArrowRight size={16} />
               </button>
-              <a href="#templates" className="btn-tactile" style={{ textDecoration: 'none' }}>
-                Explore Presets
-              </a>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                <span style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>Try one:</span>
+                {QUICK_SAMPLES.map((s) => (
+                  <button key={s.label} className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={() => applySample(s)}>
+                    {s.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
-          {/* Right Column: Live Tactile Sandbox */}
-          <div className="tactile-card" style={{ position: 'relative' }}>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                marginBottom: 14,
-              }}
-            >
-              <span
-                style={{
-                  fontFamily: 'var(--font-mono)',
-                  fontSize: 11,
-                  color: 'var(--ink-secondary)',
-                }}
-              >
-                LIVE PREVIEW · AVERY 5371 (88.9 × 50.8 MM)
+          {/* Live preview — what you typed, as a label */}
+          <div className="tactile-card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)' }}>
+                LIVE PREVIEW · 99.1 × 42.3 MM
               </span>
-              <span
-                style={{
-                  fontFamily: 'var(--font-mono)',
-                  fontSize: 11,
-                  color: '#15803D',
-                  fontWeight: 600,
-                }}
-              >
-                ● 1:1 VECTOR SCALE
-              </span>
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: '#15803D', fontWeight: 600 }}>● 1:1 SCALE</span>
             </div>
-
-            {/* Simulated Physical Label */}
-            <div
-              style={{
-                background: '#FFFFFF',
-                border: '1.5px solid rgba(17,18,21,0.14)',
-                borderRadius: 12,
-                padding: 20,
-                marginBottom: 18,
-                boxShadow: '0 6px 18px rgba(17,18,21,0.06)',
-              }}
-            >
-              <div
-                style={{
-                  fontFamily: 'var(--font-mono)',
-                  fontSize: 11,
-                  fontWeight: 600,
-                  letterSpacing: '0.06em',
-                  color: 'var(--accent-orange-solid)',
-                  marginBottom: 6,
-                }}
-              >
-                {sandboxBrand || 'YOUR BRAND NAME'}
+            <div style={{ background: '#FFFFFF', border: '1.5px solid rgba(17,18,21,0.14)', borderRadius: 12, padding: 20, boxShadow: '0 6px 18px rgba(17,18,21,0.06)' }}>
+              <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 600, letterSpacing: '0.06em', color: 'var(--accent-orange-text)', marginBottom: 6, overflowWrap: 'anywhere' }}>
+                {(brand || 'YOUR BRAND NAME').toUpperCase()}
               </div>
-              <div style={{ fontSize: 18, fontWeight: 600, marginBottom: 4 }}>
-                Soy Candle Care & Safety Guide
+              <div style={{ fontSize: 18, fontWeight: 600, marginBottom: 4, overflowWrap: 'anywhere' }}>
+                {product || 'Your Product Name'}
               </div>
               <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginBottom: 12 }}>
-                100% Natural Soy Wax · Hand-Poured Small Batch
+                {mrp ? `MRP Rs. ${mrp} · Incl. of all taxes` : 'MRP, weight & batch go here — set them in the Studio.'}
               </div>
-              <div
-                style={{
-                  fontSize: 12,
-                  lineHeight: 1.5,
-                  color: 'var(--ink-primary)',
-                  background: 'var(--bg-canvas-base)',
-                  padding: '10px 12px',
-                  borderRadius: 8,
-                }}
-              >
-                • First burn: allow wax to melt to jar edge (2–3 hrs).
-                <br />
-                • Trim wick to 1/4&quot; before every relight.
-                <br />• Burn max 4 hours at a time.
+              <div style={{ fontSize: 12, lineHeight: 1.5, color: 'var(--ink-primary)', background: 'var(--bg-canvas-base)', padding: '10px 12px', borderRadius: 8 }}>
+                Fill in the three fields, tap “Make my label”, and the Studio opens with this
+                label ready to print.
               </div>
             </div>
-
-            {/* Recessed Input Well */}
-            <label
-              style={{
-                display: 'block',
-                fontSize: 12,
-                fontWeight: 500,
-                color: 'var(--ink-secondary)',
-                marginBottom: 8,
-              }}
-            >
-              Test your shop name live:
-            </label>
-            <div className="input-recessed">
-              <input
-                type="text"
-                value={sandboxBrand}
-                onChange={(e) => setSandboxBrand(e.target.value)}
-                placeholder="Type your shop or brand name..."
-              />
-              <button
-                className="input-icon-well"
-                style={{ border: 'none', cursor: 'pointer' }}
-                onClick={() => onOpenStudio(STARTER_TEMPLATES[0], sandboxBrand)}
-                title="Customize in Studio"
-              >
-                <ArrowRight size={15} />
-              </button>
-            </div>
+            <p style={{ fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.5, margin: '16px 0 0' }}>
+              Nothing uploads. Your brand, prices and addresses never leave this device unless
+              you sign in to sync presets.
+            </p>
           </div>
         </section>
 
         <hr className="dotted-divider" />
 
-        {/* Stepped 5-Format Bar (Inspired directly by your reference swatch ramp) */}
+        {/* How printing works — 3 steps, nothing else */}
         <section style={{ marginBottom: 40 }}>
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'baseline',
-              marginBottom: 14,
-            }}
-          >
-            <h2 style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-0.02em', margin: 0 }}>
-              Calibrated Sheet Geometries
-            </h2>
-            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--ink-muted)' }}>
-              Click a sheet standard to launch
-            </span>
+          <h2 style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-0.02em', margin: '0 0 14px' }}>
+            How printing works
+          </h2>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
+            {[
+              { n: '1', title: 'Type', desc: 'Brand, product, MRP — or paste a whole batch as CSV.' },
+              { n: '2', title: 'Check sheet', desc: 'Pick your sheet, skip already-peeled slots, calibrate once.' },
+              { n: '3', title: 'Print at 100%', desc: 'Export PDF, print Actual Size. No “Fit to page”.' },
+            ].map((s) => (
+              <div key={s.n} className="tactile-card" style={{ padding: 20, display: 'flex', gap: 14, alignItems: 'flex-start' }}>
+                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 20, fontWeight: 600, color: 'var(--accent-orange-solid)', flexShrink: 0 }}>{s.n}</span>
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 4 }}>{s.title}</div>
+                  <div style={{ fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.5 }}>{s.desc}</div>
+                </div>
+              </div>
+            ))}
           </div>
+        </section>
 
+        {/* Stepped format bar */}
+        <section style={{ marginBottom: 40 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 14 }}>
+            <h2 style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-0.02em', margin: 0 }}>Calibrated Sheet Geometries</h2>
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--ink-muted)' }}>Click a sheet standard to launch</span>
+          </div>
           <div className="stepped-bar">
             {SHEET_PRESETS.slice(0, 5).map((sheet) => (
               <button
                 key={sheet.id}
                 className="stepped-segment"
                 onClick={() => {
-                  const matched =
-                    STARTER_TEMPLATES.find((t) => t.sheetId === sheet.id) || STARTER_TEMPLATES[0];
+                  const matched = STARTER_TEMPLATES.find((t) => t.sheetId === sheet.id) || STARTER_TEMPLATES[0];
                   onOpenStudio(matched);
                 }}
               >
@@ -341,186 +329,92 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
           </div>
         </section>
 
-        {/* Searchable Template Directory */}
+        {/* Templates, grouped by job */}
         <section id="templates" style={{ marginBottom: 48 }}>
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: 16,
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: 20,
-            }}
-          >
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
             <div>
               <h2 style={{ fontSize: 22, fontWeight: 600, letterSpacing: '-0.025em', margin: 0 }}>
-                Production-Ready Templates
+                Templates — pick your job
               </h2>
               <p style={{ fontSize: 14, color: 'var(--ink-secondary)', margin: '4px 0 0' }}>
-                Pre-configured margins, FSSAI marks, and scannable vector barcodes.
+                26 ready labels. Each one opens pre-filled — change only what you need.
               </p>
             </div>
-
             <div className="input-recessed" style={{ minWidth: 280 }}>
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search FSSAI, Oddy, FNSKU..."
-              />
+              <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search FSSAI, Oddy, FNSKU..." />
               <div className="input-icon-well">
                 <Search size={15} />
               </div>
             </div>
           </div>
 
-          {/* Filter Chips */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 24 }}>
-            {categories.map((cat) => (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 24 }} role="group" aria-label="Filter templates by job">
+            {['All', ...JOB_GROUPS.map((g) => g.id)].map((job) => (
               <button
-                key={cat}
-                className={`btn-tactile ${activeCategory === cat ? 'active' : ''}`}
-                style={{ padding: '7px 14px', fontSize: 13 }}
-                onClick={() => setActiveCategory(cat)}
+                key={job}
+                className={`btn-tactile ${activeJob === job ? 'active' : ''}`}
+                style={{ padding: '7px 14px', fontSize: 13, minHeight: 44 }}
+                onClick={() => setActiveJob(job)}
               >
-                {cat}
+                {job === 'All' ? 'All jobs' : JOB_GROUPS.find((g) => g.id === job)?.title}
               </button>
             ))}
           </div>
 
-          {/* Cards Grid */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
-              gap: 20,
-            }}
-          >
-            {filteredTemplates.map((tpl) => {
-              const sheet = SHEET_PRESETS.find((s) => s.id === tpl.sheetId);
-              return (
-                <div
-                  key={tpl.id}
-                  className="tactile-card"
-                  style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
-                >
-                  <div>
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        marginBottom: 12,
-                      }}
-                    >
-                      <span
-                        style={{
-                          fontSize: 11,
-                          fontWeight: 600,
-                          color: 'var(--accent-orange-solid)',
-                          textTransform: 'uppercase',
-                          letterSpacing: '0.04em',
-                        }}
-                      >
-                        {tpl.category}
-                      </span>
-                      <span
-                        style={{
-                          fontFamily: 'var(--font-mono)',
-                          fontSize: 11,
-                          color: 'var(--ink-secondary)',
-                          background: 'var(--bg-surface-recessed)',
-                          padding: '3px 8px',
-                          borderRadius: 6,
-                        }}
-                      >
-                        {sheet ? `${sheet.labelWidthMm}×${sheet.labelHeightMm}mm` : tpl.sheetId}
-                      </span>
-                    </div>
-
-                    <h3 style={{ fontSize: 17, fontWeight: 600, margin: '0 0 8px' }}>{tpl.title}</h3>
-                    <p
-                      style={{
-                        fontSize: 13,
-                        color: 'var(--ink-secondary)',
-                        lineHeight: 1.5,
-                        margin: '0 0 20px',
-                      }}
-                    >
-                      {tpl.description}
-                    </p>
-                  </div>
-
-                  <button
-                    className="btn-tactile"
-                    style={{ width: '100%', justifyContent: 'space-between' }}
-                    onClick={() => onOpenStudio(tpl)}
-                  >
-                    <span>Customize in Studio</span>
-                    <ArrowRight size={15} />
-                  </button>
+          {JOB_GROUPS.filter((g) => activeJob === 'All' || activeJob === g.id).map((group) => {
+            const templates = group.templateIds
+              .map((id) => STARTER_TEMPLATES.find((t) => t.id === id))
+              .filter(matches);
+            if (templates.length === 0) return null;
+            return (
+              <div key={group.id} style={{ marginBottom: 36 }}>
+                <div style={{ marginBottom: 14 }}>
+                  <h3 style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-0.02em', margin: '0 0 4px' }}>
+                    {group.title} <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--ink-muted)', fontWeight: 500 }}>· {templates.length}</span>
+                  </h3>
+                  <p style={{ fontSize: 13, color: 'var(--ink-secondary)', margin: 0 }}>{group.blurb}</p>
                 </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* Engineering Pillars */}
-        <section
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-            gap: 16,
-            marginBottom: 40,
-          }}
-        >
-          {[
-            {
-              icon: <QrCode size={18} />,
-              title: 'Static UPI & WhatsApp QRs',
-              desc: 'Direct upi://pay and wa.me links with zero third-party redirects or expiry.',
-            },
-            {
-              icon: <FileCheck2 size={18} />,
-              title: 'FSSAI & Legal Metrology',
-              desc: 'Vector Veg/Non-Veg marks, 14-digit license, MRP Rs., and auto expiry math.',
-            },
-            {
-              icon: <Layers size={18} />,
-              title: 'Partial-Sheet Slot Skipping',
-              desc: 'Click already-peeled slots on Page 1 so half-used sticker sheets never go to waste.',
-            },
-            {
-              icon: <Sliders size={18} />,
-              title: '0.5 mm Printer Calibration',
-              desc: 'Dial in X/Y printer feed drift and save profiles locally in your browser.',
-            },
-          ].map((feat, idx) => (
-            <div key={idx} className="tactile-card" style={{ padding: 20 }}>
-              <div
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 10,
-                  background: 'var(--bg-surface-recessed)',
-                  display: 'grid',
-                  placeItems: 'center',
-                  marginBottom: 12,
-                }}
-              >
-                {feat.icon}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 20 }}>
+                  {templates.map((tpl) => {
+                    const sheet = SHEET_PRESETS.find((s) => s.id === tpl.sheetId);
+                    const perSheet = sheet ? sheet.cols * sheet.rows : null;
+                    return (
+                      <div key={tpl.id} className="tactile-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 16 }}>
+                        <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+                            <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--accent-orange-text)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                              {tpl.category}
+                            </span>
+                            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)', background: 'var(--bg-surface-recessed)', padding: '3px 8px', borderRadius: 6, whiteSpace: 'nowrap' }}>
+                              {sheet ? `${sheet.labelWidthMm}×${sheet.labelHeightMm} mm` : tpl.sheetId}
+                            </span>
+                          </div>
+                          <h3 style={{ fontSize: 17, fontWeight: 600, margin: '0 0 8px', lineHeight: 1.25 }}>{tpl.title}</h3>
+                          <p style={{ fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.5, margin: '0 0 12px' }}>{tpl.description}</p>
+                          {sheet && perSheet !== null && (
+                            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)' }}>
+                              {perSheet} labels / sheet · {sheet.code}
+                            </div>
+                          )}
+                        </div>
+                        <button className="btn-vermilion" style={{ width: '100%', minHeight: 44 }} onClick={() => onOpenStudio(tpl)}>
+                          Open in Studio <ArrowRight size={15} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-              <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 6 }}>{feat.title}</div>
-              <div style={{ fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.5 }}>
-                {feat.desc}
-              </div>
-            </div>
-          ))}
+            );
+          })}
+          {JOB_GROUPS.every((g) => g.templateIds.map((id) => STARTER_TEMPLATES.find((t) => t.id === id)).filter(matches).length === 0) && (
+            <p style={{ fontSize: 14, color: 'var(--ink-secondary)' }}>
+              No templates match “{searchQuery}”. Try a different word — e.g. FSSAI, barcode, courier.
+            </p>
+          )}
         </section>
       </main>
 
-      {/* Bottom Calibrated Ruler (Matching Reference Footer) */}
       <footer className="calibration-ruler">
         {Array.from({ length: 12 }, (_, i) => (
           <div key={i} className="ruler-tick">

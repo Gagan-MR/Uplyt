@@ -20,6 +20,7 @@
   --accent-orange-start: #FF6B2B;
   --accent-orange-end: #FF3B00;
   --accent-orange-solid: #FF4D00;
+  --accent-orange-text: #C2410C;
   --accent-orange-glow: rgba(255, 77, 0, 0.28);
 
   --hardware-lime-start: #A3F024;
@@ -29,7 +30,7 @@
   /* 4. Typography Tokens */
   --ink-primary: #111215;
   --ink-secondary: #5C606B;
-  --ink-muted: #8C919E;
+  --ink-muted: #5F636E;
   --ink-inverse: #FFFFFF;
 
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;

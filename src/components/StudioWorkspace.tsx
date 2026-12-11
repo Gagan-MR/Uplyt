@@ -344,6 +344,18 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
 
   const totalSlots = preset.rows * preset.cols;
   const activeCount = totalSlots - skippedSlots.size;
+  const presetGroups = useMemo(() => {
+    const order = ['Avery US Letter', 'Oddy A4 India', 'A4 Standard', 'Direct Thermal'];
+    return order
+      .map((cat) => ({ cat, items: allPresets.filter((s) => s.category === cat) }))
+      .filter((g) => g.items.length > 0);
+  }, [allPresets]);
+  const pagesCount = Math.max(
+    1,
+    Math.ceil((batchActive ? serializedBatch.length : totalSlots) / Math.max(1, activeCount))
+  ) * (duplexEnabled ? 2 : 1);
+  const calibrationDone = calibration.xMm !== 0 || calibration.yMm !== 0;
+  const handlePrint = () => window.print();
   const bestBefore = computeBestBefore(data.mfgDate, data.shelfLifeMonths);
   const mfgFormatted = formatDisplayDate(data.mfgDate);
 
@@ -601,6 +613,32 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         </div>
       </header>
 
+      {/* 4-step progress — Sheet → Content → Batch → Print */}
+      <nav className="progress-strip" aria-label="Studio steps">
+        {(
+          [
+            ['1', 'Sheet', 'sheet'],
+            ['2', 'Content', 'content'],
+            ['3', 'Batch', 'batch'],
+            ['4', 'Print', null],
+          ] as const
+        ).map(([num, label, tab]) => (
+          <button
+            key={num}
+            type="button"
+            className="progress-step"
+            aria-current={tab !== null && activeTab === tab ? 'step' : undefined}
+            onClick={() => {
+              if (tab) setActiveTab(tab);
+              else document.getElementById('export-bar')?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+            }}
+          >
+            <span className="step-num">{num}</span>
+            {label}
+          </button>
+        ))}
+      </nav>
+
       {firebaseNote && (
         <div style={{ background: 'var(--bg-surface-primary)', borderBottom: '1px solid var(--border-hairline)', padding: '10px 24px', fontSize: 13, color: 'var(--ink-secondary)', display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
           <span>{firebaseNote}</span>
@@ -743,6 +781,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       )}
 
       <div
+        className="studio-grid"
         style={{
           flex: 1,
           display: 'grid',
@@ -827,16 +866,29 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   <input className="input-recessed-box" placeholder="21524088001234" value={data.fssaiNumber} onChange={(e) => setData({ ...data, fssaiNumber: e.target.value })} />
                 </div>
                 <div>
-                  <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>FSSAI Dietary Mark</label>
-                  <select
-                    className="input-recessed-box"
-                    value={data.dietaryMark}
-                    onChange={(e) => setData({ ...data, dietaryMark: e.target.value as 'none' | 'veg' | 'non-veg' })}
-                  >
-                    <option value="none">None</option>
-                    <option value="veg">Veg (Green Dot)</option>
-                    <option value="non-veg">Non-Veg (Brown)</option>
-                  </select>
+                  <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }} id="dietary-label">
+                    FSSAI Dietary Mark
+                  </span>
+                  <div className="segmented-group" role="radiogroup" aria-labelledby="dietary-label" style={{ marginTop: 6 }}>
+                    {(
+                      [
+                        ['none', 'None'],
+                        ['veg', 'Veg'],
+                        ['non-veg', 'Non-Veg'],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        role="radio"
+                        aria-checked={data.dietaryMark === value}
+                        className="segmented-option"
+                        onClick={() => setData({ ...data, dietaryMark: value })}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
               <div>
@@ -860,19 +912,33 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           {activeTab === 'code' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div>
-                <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Barcode or Smart QR Mode</label>
-                <select
-                  className="input-recessed-box"
-                  value={data.codeType}
-                  onChange={(e) => setData({ ...data, codeType: e.target.value as LabelData['codeType'] })}
-                >
-                  <option value="none">None</option>
-                  <option value="code128">Code 128 Barcode (SKU / FNSKU / AWB)</option>
-                  <option value="ean13">EAN-13 Retail POS Barcode</option>
-                  <option value="qr-upi">Smart QR: UPI Instant Payment</option>
-                  <option value="qr-whatsapp">Smart QR: WhatsApp 1-Scan Reorder</option>
-                  <option value="qr-url">Standard Website / Review URL QR</option>
-                </select>
+                <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }} id="code-type-label">
+                  Barcode or Smart QR Mode
+                </span>
+                <div className="segmented-group" role="radiogroup" aria-labelledby="code-type-label" style={{ marginTop: 6 }}>
+                  {(
+                    [
+                      ['none', 'None', 'No code on the label'],
+                      ['code128', 'Code 128', 'SKU / FNSKU / AWB barcode'],
+                      ['ean13', 'EAN-13', 'Retail POS barcode'],
+                      ['qr-upi', 'UPI QR', 'UPI instant payment'],
+                      ['qr-whatsapp', 'WhatsApp QR', '1-scan reorder'],
+                      ['qr-url', 'URL QR', 'Website / review link'],
+                    ] as const
+                  ).map(([value, label, hint]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      role="radio"
+                      aria-checked={data.codeType === value}
+                      className="segmented-option"
+                      title={hint}
+                      onClick={() => setData({ ...data, codeType: value as LabelData['codeType'] })}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
               {data.codeType !== 'none' && (
                 <div>
@@ -910,24 +976,34 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           {activeTab === 'sheet' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div>
-                <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Physical Paper / Thermal Preset</label>
-                <select
-                  className="input-recessed-box"
-                  value={preset.id}
-                  onChange={(e) => {
-                    const found = allPresets.find((s) => s.id === e.target.value);
-                    if (found) {
-                      setPreset(found);
-                      setSkippedSlots(new Set());
-                    }
-                  }}
-                >
-                  {allPresets.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.labelWidthMm}×{s.labelHeightMm}mm)
-                    </option>
+                <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }} id="preset-label">
+                  Physical Paper / Thermal Preset
+                </span>
+                <div className="preset-listbox" role="listbox" aria-labelledby="preset-label" style={{ marginTop: 6 }}>
+                  {presetGroups.map((group) => (
+                    <div key={group.cat}>
+                      <div className="preset-group-label">{group.cat}</div>
+                      {group.items.map((s) => (
+                        <button
+                          key={s.id}
+                          type="button"
+                          role="option"
+                          aria-selected={preset.id === s.id}
+                          className="preset-option"
+                          onClick={() => {
+                            setPreset(s);
+                            setSkippedSlots(new Set());
+                          }}
+                        >
+                          <span>{s.name}</span>
+                          <span className="preset-size">
+                            {s.labelWidthMm}×{s.labelHeightMm} mm · {s.cols * s.rows} per sheet · {s.code}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
                   ))}
-                </select>
+                </div>
               </div>
               <div style={{ background: 'var(--bg-surface-recessed)', padding: 14, borderRadius: 14, fontFamily: 'var(--font-mono)', fontSize: 12, lineHeight: 1.6 }}>
                 <div>Page: {preset.pageWidthMm} × {preset.pageHeightMm} mm</div>
@@ -1101,7 +1177,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         </aside>
 
         <section
-          className="tactile-card"
+          className="tactile-card print-area"
           style={{
             display: 'flex',
             flexDirection: 'column',
@@ -1193,6 +1269,56 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             </div>
           )}
         </section>
+      </div>
+
+      {/* Print-Ready checklist — read it before you export */}
+      <div style={{ maxWidth: 1400, width: '100%', margin: '0 auto', padding: '0 24px 24px' }}>
+        <div className="tactile-card" style={{ padding: 20 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+            <span style={{ fontWeight: 600, fontSize: 15 }}>Print-Ready Checklist</span>
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)' }}>
+              {pagesCount} page{pagesCount === 1 ? '' : 's'} · {activeCount}/{totalSlots} slots on this sheet
+            </span>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+            {[
+              { ok: true, text: 'PDF exports at 100% scale — print “Actual Size”, never “Fit to page”.' },
+              { ok: calibrationDone, text: calibrationDone ? `Calibration set: X ${calibration.xMm} mm, Y ${calibration.yMm} mm.` : 'Calibration not set — offsets are 0, 0 mm. Run the 20 mm ruler test if prints drift.' },
+              { ok: showCutGuides, text: showCutGuides ? 'Cut guides on — dashed lines show where to cut.' : 'Cut guides off — turn them on to see cut lines.' },
+              { ok: skippedSlots.size === 0, text: skippedSlots.size === 0 ? 'No skipped slots — full sheet will print.' : `${skippedSlots.size} slot${skippedSlots.size === 1 ? '' : 's'} skipped for your partial sheet.` },
+              { ok: batchActive, text: batchActive ? `Batch: ${serializedBatch.length} rows across ${pagesCount} page${pagesCount === 1 ? '' : 's'}.` : 'Single label — add a batch in the Batch tab for multi-page runs.' },
+            ].map((item, i) => (
+              <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13, lineHeight: 1.45, color: 'var(--ink-secondary)' }}>
+                <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, color: item.ok ? '#15803D' : '#B45309', flexShrink: 0 }}>
+                  {item.ok ? '✓' : '!'}
+                </span>
+                <span>{item.text}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Sticky export bar — always reachable, even on a phone */}
+      <div id="export-bar" className="export-bar">
+        <span className="export-summary">
+          {preset.name} · {preset.labelWidthMm}×{preset.labelHeightMm} mm · {pagesCount} page{pagesCount === 1 ? '' : 's'}
+        </span>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button className="btn-tactile" onClick={handlePrint}>
+            <Printer size={15} /> Print
+          </button>
+          <button className="btn-tactile" onClick={() => void handleExportPng()} disabled={isExporting}>
+            <ImageIcon size={15} /> PNG 300 DPI
+          </button>
+          <button className="btn-tactile" onClick={() => void handleExportSvg()} disabled={isExporting}>
+            <FileText size={15} /> SVG
+          </button>
+          <button className="btn-vermilion" onClick={() => void handleExportPdf()} disabled={isExporting}>
+            <Download size={16} />
+            {isExporting ? 'Rendering…' : 'Export 100% PDF'}
+          </button>
+        </div>
       </div>
     </div>
   );
