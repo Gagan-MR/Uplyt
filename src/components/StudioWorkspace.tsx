@@ -376,7 +376,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           height: '100%',
           background: '#FFFFFF',
           color: item.monochromeThermal ? '#000000' : item.textColor,
-          padding: compact ? 6 : 16,
+          padding: compact ? 8 : 16,
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
@@ -389,7 +389,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             <span
               style={{
                 fontFamily: 'var(--font-mono)',
-                fontSize: compact ? 7 : 10,
+                fontSize: compact ? 9 : 10,
                 fontWeight: 600,
                 letterSpacing: '0.05em',
                 color: item.monochromeThermal ? '#000000' : item.accentColor,
@@ -401,15 +401,15 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               {item.brandName.toUpperCase()}
             </span>
             {isBack ? (
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 6 : 9, fontWeight: 600, color: 'var(--ink-secondary)' }}>
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 8 : 9, fontWeight: 600, color: 'var(--ink-secondary)' }}>
                 BACK
               </span>
             ) : (
               item.dietaryMark !== 'none' && (
                 <span
                   style={{
-                    width: compact ? 10 : 14,
-                    height: compact ? 10 : 14,
+                    width: compact ? 12 : 14,
+                    height: compact ? 12 : 14,
                     border: `1.5px solid ${item.monochromeThermal ? '#000000' : item.dietaryMark === 'veg' ? '#15803D' : '#9A3412'}`,
                     display: 'inline-grid',
                     placeItems: 'center',
@@ -418,8 +418,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 >
                   <span
                     style={{
-                      width: compact ? 5 : 7,
-                      height: compact ? 5 : 7,
+                      width: compact ? 6 : 7,
+                      height: compact ? 6 : 7,
                       borderRadius: item.dietaryMark === 'veg' ? '50%' : '0',
                       background: item.monochromeThermal ? '#000000' : item.dietaryMark === 'veg' ? '#15803D' : '#9A3412',
                     }}
@@ -428,24 +428,28 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               )
             )}
           </div>
-          <div style={{ fontWeight: 600, fontSize: compact ? 9 : 15, lineHeight: 1.2, marginTop: compact ? 2 : 6 }}>
+          <div style={{ fontWeight: 600, fontSize: compact ? 12 : 15, lineHeight: 1.2, marginTop: compact ? 3 : 6 }}>
             {item.title}
           </div>
           {!isBack && (item.subtitle || item.netWeight || item.mrp) && (
-            <div style={{ fontSize: compact ? 7 : 11, color: 'var(--ink-secondary)', marginTop: 2 }}>
+            <div style={{ fontSize: compact ? 9 : 11, color: 'var(--ink-secondary)', marginTop: 2 }}>
               {[item.subtitle, item.netWeight ? `Net: ${item.netWeight}` : '', item.mrp ? `MRP Rs. ${item.mrp}` : '']
                 .filter(Boolean)
                 .join(' · ')}
             </div>
           )}
-          {!compact && body && (
-            <div style={{ fontSize: 11, lineHeight: 1.4, marginTop: 8, whiteSpace: 'pre-line', color: 'var(--ink-primary)', display: '-webkit-box', WebkitLineClamp: 6, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+          {body && (!compact || preset.labelHeightMm >= 40) && (
+            // Compact slots on roomy labels (>= 40mm tall) show 2 lines of
+            // body too — without it the slot is brand/title at the top,
+            // footer at the bottom, and ~60% empty middle. Tiny slots
+            // (65-up, 21mm) stay top-only so they cannot overflow.
+            <div style={{ fontSize: compact ? 8.5 : 11, lineHeight: 1.4, marginTop: compact ? 4 : 8, whiteSpace: 'pre-line', color: 'var(--ink-primary)', display: '-webkit-box', WebkitLineClamp: compact ? 2 : 6, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
               {body}
             </div>
           )}
         </div>
-        <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 6, marginTop: compact ? 2 : 8, flexShrink: 0 }}>
-          <div style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 6.5 : 9.5, fontWeight: 500, lineHeight: 1.3 }}>
+        <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 6, marginTop: compact ? 4 : 8, flexShrink: 0 }}>
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 8 : 9.5, fontWeight: 500, lineHeight: 1.3 }}>
             {isBack
               ? [item.serialNumber ? `Serial: ${item.serialNumber}` : '', item.footerNote].filter(Boolean).join(' · ')
               : [itemMfg ? `Mfg: ${itemMfg}` : '', itemBestBefore ? `Exp: ${itemBestBefore}` : '', item.fssaiNumber ? `FSSAI: ${item.fssaiNumber}` : '', item.serialNumber ? `Serial: ${item.serialNumber}` : '']
@@ -457,15 +461,15 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               src={liveCodeImg}
               alt="Generated Barcode or QR"
               style={{
-                height: item.codeType.startsWith('qr-') ? (compact ? 22 : 48) : compact ? 18 : 34,
-                maxWidth: item.codeType.startsWith('qr-') ? (compact ? 22 : 48) : compact ? 64 : 130,
+                height: item.codeType.startsWith('qr-') ? (compact ? 34 : 48) : compact ? 26 : 34,
+                maxWidth: item.codeType.startsWith('qr-') ? (compact ? 34 : 48) : compact ? 96 : 130,
                 objectFit: 'contain',
                 flexShrink: 0,
               }}
             />
           )}
           {!isBack && !showCodeImg && item.codeValue && (
-            <span style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 6 : 9, color: 'var(--ink-secondary)' }}>
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 8 : 9, color: 'var(--ink-secondary)' }}>
               {item.codeValue}
             </span>
           )}
@@ -1205,22 +1209,41 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           {viewMode === 'single' ? (
             <div
               style={{
-                /* Real aspect ratio: scale fits 460×340 without squashing tall labels. */
-                width: preset.labelWidthMm * Math.min(460 / preset.labelWidthMm, 340 / preset.labelHeightMm),
-                height: preset.labelHeightMm * Math.min(460 / preset.labelWidthMm, 340 / preset.labelHeightMm),
+                /* The label fills its inspector: render at 4.6 px/mm, then
+                   transform-scale the whole card (fonts, code and all) to
+                   contain 760×460. The old fixed 460×340 box left a 460px
+                   label centred in a 938px section — most of it empty. */
+                width:
+                  preset.labelWidthMm *
+                  Math.min(760 / preset.labelWidthMm, 460 / preset.labelHeightMm),
+                height:
+                  preset.labelHeightMm *
+                  Math.min(760 / preset.labelWidthMm, 460 / preset.labelHeightMm),
                 borderRadius: 14,
                 overflow: 'hidden',
                 boxShadow: '0 14px 34px rgba(17,18,21,0.12)',
                 border: '1px solid var(--border-hairline)',
+                flexShrink: 0,
               }}
             >
-              {renderLabelCard(data, false, side === 'back')}
+              <div
+                style={{
+                  width: preset.labelWidthMm * 4.6,
+                  height: preset.labelHeightMm * 4.6,
+                  transform: `scale(${
+                    Math.min(760 / preset.labelWidthMm, 460 / preset.labelHeightMm) / 4.6
+                  })`,
+                  transformOrigin: 'top left',
+                }}
+              >
+                {renderLabelCard(data, false, side === 'back')}
+              </div>
             </div>
           ) : (
             <div
               style={{
                 width: '100%',
-                maxWidth: 560,
+                maxWidth: 720,
                 aspectRatio: `${preset.pageWidthMm} / ${preset.pageHeightMm}`,
                 background: '#FFFFFF',
                 boxShadow: '0 16px 40px rgba(17,18,21,0.12)',

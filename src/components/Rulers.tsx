@@ -16,6 +16,12 @@ import React, { useMemo } from 'react';
  * The page shell carries padding-left 24 / padding-bottom 26 so content
  * never hides under them, and Studio's sticky export bar sits at
  * bottom: 26 so it rests on top of the bottom ruler instead of under it.
+ *
+ * The word "RULER" is printed on both rulers in visible text: a page
+ * search for "ruler" must find them, and a screenshot must show them
+ * at a glance (the old version had no searchable text, 10px muted
+ * numbers, and the left numbers were rotated 180° and clipped at the
+ * strip's edge — easy to miss entirely).
  */
 
 interface RulersProps {
@@ -60,7 +66,9 @@ export const Rulers: React.FC<RulersProps> = ({ widthMm, heightMm, label }) => {
       {/* Left ruler — frame height, vertical. */}
       <div
         className="live-rulers"
-        aria-hidden="true"
+        data-testid="live-rulers-left"
+        role="img"
+        aria-label={`Ruler — frame height ${heightMm} millimetres`}
         style={{
           position: 'fixed',
           left: 0,
@@ -68,11 +76,27 @@ export const Rulers: React.FC<RulersProps> = ({ widthMm, heightMm, label }) => {
           bottom: RULER_H,
           width: RULER_W,
           background: '#FFFFFF',
-          borderRight: '1px solid var(--border-hairline)',
-          boxShadow: '2px 0 8px rgba(17, 18, 21, 0.06)',
+          borderRight: '1px solid rgba(17, 18, 21, 0.18)',
+          boxShadow: '2px 0 10px rgba(17, 18, 21, 0.10)',
           zIndex: 40,
         }}
       >
+        <span
+          style={{
+            position: 'absolute',
+            left: 5,
+            top: 10,
+            writingMode: 'vertical-rl',
+            fontFamily: 'var(--font-mono)',
+            fontSize: 10,
+            fontWeight: 700,
+            letterSpacing: '0.08em',
+            lineHeight: 1,
+            color: 'var(--ink-secondary)',
+          }}
+        >
+          RULER
+        </span>
         {left.ticks.map((t) => (
           <span
             key={t.mm}
@@ -82,12 +106,12 @@ export const Rulers: React.FC<RulersProps> = ({ widthMm, heightMm, label }) => {
               top: `${t.pct}%`,
               width: t.major ? 10 : 6,
               height: 1,
-              background: 'rgba(17, 18, 21, 0.45)',
+              background: 'rgba(17, 18, 21, 0.55)',
             }}
           />
         ))}
         {left.ticks
-          .filter((t) => t.major && t.pct > 4 && t.pct < 96)
+          .filter((t) => t.major && t.pct > 12 && t.pct < 96)
           .map((t) => (
             <span
               key={`n-${t.mm}`}
@@ -95,7 +119,7 @@ export const Rulers: React.FC<RulersProps> = ({ widthMm, heightMm, label }) => {
                 position: 'absolute',
                 left: 3,
                 top: `${t.pct}%`,
-                transform: 'translateY(-50%) rotate(180deg)',
+                transform: 'translateY(-50%)',
                 writingMode: 'vertical-rl',
                 fontFamily: 'var(--font-mono)',
                 fontSize: 10,
@@ -111,7 +135,9 @@ export const Rulers: React.FC<RulersProps> = ({ widthMm, heightMm, label }) => {
       {/* Bottom ruler — frame width, horizontal. */}
       <div
         className="live-rulers"
-        aria-hidden="true"
+        data-testid="live-rulers-bottom"
+        role="img"
+        aria-label={`Ruler — frame width ${widthMm} millimetres`}
         style={{
           position: 'fixed',
           left: RULER_W,
@@ -119,11 +145,27 @@ export const Rulers: React.FC<RulersProps> = ({ widthMm, heightMm, label }) => {
           bottom: 0,
           height: RULER_H,
           background: '#FFFFFF',
-          borderTop: '1px solid var(--border-hairline)',
-          boxShadow: '0 -2px 8px rgba(17, 18, 21, 0.06)',
+          borderTop: '1px solid rgba(17, 18, 21, 0.18)',
+          boxShadow: '0 -2px 10px rgba(17, 18, 21, 0.10)',
           zIndex: 40,
         }}
       >
+        <span
+          style={{
+            position: 'absolute',
+            left: 10,
+            top: '50%',
+            transform: 'translateY(-50%)',
+            fontFamily: 'var(--font-mono)',
+            fontSize: 10,
+            fontWeight: 700,
+            letterSpacing: '0.08em',
+            color: 'var(--ink-secondary)',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          RULER · MM
+        </span>
         {bottom.ticks.map((t) => (
           <span
             key={t.mm}
@@ -138,7 +180,7 @@ export const Rulers: React.FC<RulersProps> = ({ widthMm, heightMm, label }) => {
           />
         ))}
         {bottom.ticks
-          .filter((t) => t.major && t.pct > 3 && t.pct < 96)
+          .filter((t) => t.major && t.pct > 6 && t.pct < 96)
           .map((t) => (
             <span
               key={`n-${t.mm}`}
