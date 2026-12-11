@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="uplyt-logo-title">
+  <title id="uplyt-logo-title">Uplyt — monochrome light</title>
+  <!-- Concept C — Negative U, 1-colour white #FFFFFF. U mark alone, transparent background, for dark headers / splash screens. -->
+  <rect x="20" y="18" width="8" height="24" fill="#FFFFFF"/>
+  <rect x="36" y="18" width="8" height="24" fill="#FFFFFF"/>
+  <rect x="20" y="38" width="24" height="8" rx="2" fill="#FFFFFF"/>
+</svg>

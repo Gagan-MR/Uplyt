@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ArrowRight, Search, Sparkles } from 'lucide-react';
 import { LabelData, SHEET_PRESETS, STARTER_TEMPLATES, StarterTemplate } from '../engine/sheetPresets';
 import { LabelPreview } from './LabelPreview';
+import { Logo } from './Logo';
 
 interface LandingViewProps {
   onOpenStudio: (
@@ -127,24 +128,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio }) => {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div
-            style={{
-              width: 34,
-              height: 34,
-              borderRadius: 10,
-              background: 'var(--step-1-obsidian)',
-              color: '#FFFFFF',
-              display: 'grid',
-              placeItems: 'center',
-              fontFamily: 'var(--font-mono)',
-              fontWeight: 600,
-              fontSize: 14,
-              boxShadow: 'var(--shadow-tactile-raised)',
-            }}
-          >
-            U/
-          </div>
-          <span style={{ fontWeight: 600, fontSize: 18, letterSpacing: '-0.03em' }}>Uplyt</span>
+          <Logo size={34} />
           <span
             style={{
               fontFamily: 'var(--font-mono)',
