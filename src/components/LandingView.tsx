@@ -897,7 +897,12 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
                         }}
                         style={{ display: 'flex', flexDirection: 'column', gap: 14, cursor: 'pointer', height: '100%' }}
                       >
-                        <LabelPreview data={randomSampleForTemplate(tpl)} preset={sheet || SHEET_PRESETS[0]} frameHeight={240} />
+                        {/* Card frame 160px tall (was 240): a 99×42mm label
+                            at 92% fill is ~110px tall, so a 240px frame left
+                            it floating in a big dotted box. 160px keeps the
+                            label at ~70% of the frame height while tall and
+                            square labels still fill ~92%. */}
+                        <LabelPreview data={randomSampleForTemplate(tpl)} preset={sheet || SHEET_PRESETS[0]} frameHeight={160} />
                         <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
                           {/* Mono meta line: category · label size, then the
                               per-sheet line — the card's spec, never cropped. */}

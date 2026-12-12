@@ -459,9 +459,12 @@ textarea:focus-visible,
   margin-right: auto;
 }
 /* Spacer: keeps the last sheet row + checklist scrollable fully into
-   view above the fixed footer. Sized to the footer's real height
-   (measured ~230px at 1920px, ~560px at 390px where the rows wrap
-   more — re-measure if the footer contents change). */
+   view above the fixed footer. FALLBACK heights only (measured ~238px
+   at 1920px, ~340px where the footer wraps to 3–4 rows, ~560px at
+   390px) — the Studio sets the real height inline from a
+   ResizeObserver on the footer (footerHeight + 34px), so this only
+   applies before the first measurement. Re-measure the fallback if
+   the footer contents change. */
 .studio-footer-spacer {
   height: 280px;
 }
@@ -623,6 +626,13 @@ textarea:focus-visible,
   .print-area * {
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
+  }
+  /* The dashed safe-margin boundary is a SCREEN design guide only: on
+     paper it reads as a cut line and, where text sits near it, strikes
+     through the first glyphs. Never print it. (The slot cut-guides stay
+     — they mark where to cut.) */
+  .print-area .label-margin-boundary {
+    display: none !important;
   }
   .print-area > div:first-child {
     display: none !important;

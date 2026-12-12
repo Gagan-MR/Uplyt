@@ -22,40 +22,56 @@ import { Emblem } from './Emblems';
  *   the DOM on first paint. (The old RO-gated render left empty frames
  *   whenever the observer callback had not fired yet — reproduced at
  *   1440/1600px, and the live browser saw the same empty hero.)
- * - Template CARDS use CONTAIN at 80% — the WHOLE label visible,
+ * - Template CARDS use CONTAIN at 92% — the WHOLE label visible,
  *   centred in its frame, never cropped, equal padding all round
- *   (width = min(80% of zone width, 0.8 × frameH × aspect)): the 20%
+ *   (width = min(92% of zone width, 0.92 × frameH × aspect)): the 8%
  *   padding rule, the same rule the Studio uses. Tall labels show whole,
  *   wide labels show whole, round labels show the whole circle with
  *   padding. COVER was removed 2026-12-11: it centre-cropped tall
  *   labels to their middle band and sliced wide labels at the edges.
  *   Studio sheet / single view, PDF and print also use contain and
- *   must NEVER crop.
- * - HERO labels use the same CONTAIN at 80% (width = min(80% of zone
- *   width, 0.8 × frameH × aspect)): the 20% padding rule — the label
- *   occupies at most 80% of the frame, centred, equal padding all
+ *   must NEVER crop. (Fill was 80% until 2026-12-12: the labels read
+ *   as small in their big dotted frames — 92% keeps the whole label
+ *   visible with a 4% margin each side.)
+ * - HERO labels use the same CONTAIN at 92% (width = min(92% of zone
+ *   width, 0.92 × frameH × aspect)): the 8% padding rule — the label
+ *   occupies at most 92% of the frame, centred, equal padding all
  *   round. Round labels keep contain — a circle must stay whole.
  * - cqw DEFENSIVE FALLBACKS: every cqw-based padding and font-size in
  *   the label is declared TWICE — a px value first, then the cqw value
  *   (React renders both declarations; the later valid one wins). If
  *   container-query units misbehave in a browser, the px fallback
  *   stands instead of collapsing padding/type to zero. The label's
- *   horizontal padding additionally uses max(12px, …) so its effective
- *   left inset never computes below 12px.
+ *   horizontal padding additionally uses max(14px, …) so its effective
+ *   left inset never computes below 14px.
+ * - PADDING MUST CLEAR THE SAFE-MARGIN BOUNDARY: the dashed boundary
+ *   sits at 4% inset, and text starting at 4.5cqw padding sat only
+ *   0.5% inside it — the dashed line struck through the first glyph
+ *   of every line (the "I" of Ingredients and the "M" of Mfg read as
+ *   cut off, live and in print). Padding is now 7cqw horizontal /
+ *   6cqh vertical (14px floors), so text starts ~3% of the width and
+ *   ~2% of the height inside the dashed line on every side. The same
+ *   rule applies in the Studio (7% of width / 10% of height at
+ *   4.6px/mm). Never let padding drop below the 4% boundary inset.
  * - CORNER RADIUS: never use % — a % radius is elliptical on a
  *   non-square label (7% of a 468×200 label = 33px across, 14px down).
  *   Radius is set in cqw (1cqw = 1% of the label width, the same px
  *   value on both axes), so corners stay truly circular at any aspect.
- * - HERO and CARD labels use CONTAIN at 80% (width = min(80% of zone
- *   width, 0.8 × frameH × aspect)): the 20% padding rule — the label
- *   occupies at most 80% of the frame, centred, equal padding all
+ * - HERO and CARD labels use CONTAIN at 92% (width = min(92% of zone
+ *   width, 0.92 × frameH × aspect)): the 8% padding rule — the label
+ *   occupies at most 92% of the frame, centred, equal padding all
  *   round. Round labels keep contain — a circle must stay whole.
  * - Fonts use clamp() over container-query units, so text stays legible
  *   even on narrow labels — never 5–6px type.
  * - The code block (QR / barcode) is sized against label HEIGHT (cqh),
  *   never width alone: a 24cqw QR on a 99×42mm label ate 56% of the
  *   label height and the flex column then shrank the title to zero.
- *   That was the first hero empty-middle bug.
+ *   That was the first hero empty-middle bug. The QR cap is ALSO bound
+ *   by the middle row it sits in: at 46cqh the QR was 49px in a 40px
+ *   card row and the row's overflow:hidden sliced its top and bottom
+ *   rows of modules (measured 2026-12-12: 4.8px clipped each side).
+ *   Wide-layout QR is now min(26cqw, 38cqh) in the hero and
+ *   min(24cqw, 30cqh) in cards — inside the row, never sliced.
  * - Wide labels (aspect >= 1.4) use a side-by-side layout in the HERO
  *   and in CARDS: text left, code right, footer full-width at the
  *   bottom — the middle fills. (The Studio stacks wide labels instead:
@@ -124,16 +140,20 @@ const clampLines = (n: number): React.CSSProperties => ({
  * always beats these rules, and an INVALID inline declaration is dropped
  * by the CSS parser, so the px rule underneath applies. Same semantics
  * as "px first, cqw second" — split across the two places the cascade
- * allows. The label's inline padding additionally uses max(12px, …), so
- * its effective horizontal padding never computes below 12px.
+ * allows. The label's inline padding additionally uses max(14px, …), so
+ * its effective horizontal padding never computes below 14px.
  * Short labels: the body is line-clamped to 2 lines when the label is
  * <=165px tall and hidden when <=130px tall (container queries on the
  * label itself, which is container-type:size) — a 4-line body cannot fit
  * a 105px-tall phone hero label, and the overflow read as clipped text.
+ * Cards never render the safety-icon / care-symbols rows: on a 107px
+ * card the icon row (24px) overflowed the 40px middle row and was
+ * sliced mid-icon, leaving green fragments colliding with the Mfg
+ * footer line. Those rows live in the hero and the Studio only.
  */
 const LP_FALLBACK_CSS = `
-.lp-label{padding:16px 18px}
-.lp-band{padding:16px 18px 10px}
+.lp-label{padding:14px 18px}
+.lp-band{padding:14px 18px 10px}
 .lp-strip{padding:5px 8px;font-size:11px}
 .lp-brand{font-size:11px}
 .lp-title{font-size:15px}
@@ -340,9 +360,12 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   // Meta line: drop the Net part when the subtitle already states the
   // same weight (e.g. subtitle "Lemon Pickle · 250g" + Net "250g" printed
   // "250g" twice and made the line needlessly long on round labels).
+  // "MRP Rs. 220" and "Net: 250g" use non-breaking spaces so the value
+  // never wraps alone onto its own line ("MRP Rs." / "220" read as a
+  // broken price); wraps happen at the ' · ' separators instead.
   const netPart =
-    data.netWeight && !(data.subtitle || '').includes(data.netWeight) ? `Net: ${data.netWeight}` : '';
-  const metaLine = [data.subtitle, netPart, data.mrp ? `MRP Rs. ${data.mrp}` : '']
+    data.netWeight && !(data.subtitle || '').includes(data.netWeight) ? `Net:\u00A0${data.netWeight}` : '';
+  const metaLine = [data.subtitle, netPart, data.mrp ? `MRP Rs.\u00A0${data.mrp}` : '']
     .filter(Boolean)
     .join(' · ');
   const footerParts = [
@@ -375,11 +398,15 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   // true circular arc: radiusMm × (label px width / labelWidthMm).
   const radiusCqw = (effRadiusMm / w) * 100;
 
-  // CONTAIN (cards and hero alike — the 20% padding rule): the label
-  // occupies at most 80% of the frame, centred, whole, never cropped.
-  // Generous inner padding; type floors are never lowered to fit.
-  const padV = '4cqw';
-  const padH = '4.5cqw';
+  // CONTAIN (cards and hero alike — the 8% padding rule): the label
+  // occupies at most 92% of the frame, centred, whole, never cropped.
+  // Inner padding MUST clear the 4% safe-margin boundary on every side
+  // (see the header note): 7cqw horizontal, 6cqh vertical, 14px floors.
+  // padV/padH are complete max() values — the colour band and the
+  // fragile strip bleed to the label edges with calc() negations of
+  // these, never with a bare unary minus (invalid before max()).
+  const padV = 'max(14px, 6cqh)';
+  const padH = 'max(14px, 7cqw)';
   // Round labels get smaller type so every line fits the inscribed square
   // even with a wider fallback font (live browsers don't always load Inter).
   const brandSize = sc(round ? 'clamp(7px, 3cqw, 11px)' : 'clamp(8px, 3.4cqw, 14px)');
@@ -477,13 +504,16 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
         </div>
       )}
       {careSteps}
-      {data.careSymbols && data.careSymbols.length > 0 && (
+      {/* Care symbols + safety icons: hero / Studio only — in cards the
+          icon row overflowed the short middle row and was sliced
+          mid-icon into the footer (see LP_FALLBACK_CSS note). */}
+      {variant !== 'card' && data.careSymbols && data.careSymbols.length > 0 && (
         <div className={hc('lp-care')} style={{ fontFamily: 'var(--font-mono)', fontSize: bodySize, lineHeight: 1.4, marginTop: '1.2cqh', color: 'var(--ink-secondary)', textAlign: centreAll ? 'center' : undefined, ...hairline, ...clampLines(2) }}>
           {careSymbolsText(data.careSymbols)}
         </div>
       )}
       {/* Safety icons: only on labels >= 38 mm tall (the >=38mm rule). */}
-      {h >= SAFETY_ICON_MIN_HEIGHT_MM && data.safetyIcons && data.safetyIcons.length > 0 && (
+      {variant !== 'card' && h >= SAFETY_ICON_MIN_HEIGHT_MM && data.safetyIcons && data.safetyIcons.length > 0 && (
         <div style={{ display: 'flex', justifyContent: centreAll ? 'center' : 'flex-start' }}>
           <SafetyIconRow ids={data.safetyIcons} color={accent} />
         </div>
@@ -542,7 +572,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
                 (brand + title/meta/body + 2-line footer + framed QR + CTA)
                 ran ~16px past the label bottom, slicing the CTA. 60px keeps
                 the QR large and scannable while the stack fits. */}
-            <CssQr payload={qrPayload} ink={ink} size={wide ? 'min(26cqw, 46cqh)' : 'min(24cqw, 30cqh)'} />
+            <CssQr payload={qrPayload} ink={ink} size={wide ? (variant === 'hero' ? 'min(26cqw, 38cqh)' : 'min(24cqw, 30cqh)') : 'min(24cqw, 30cqh)'} />
           </span>
           {(data.qrCaption || (data.qrAction === 'upi' && 'Scan to pay via UPI') || (data.qrAction === 'whatsapp' && 'WhatsApp to reorder') || (data.qrAction === 'instagram' && 'Follow on Instagram')) && (
             <span className="lp-qrcap" style={{ fontFamily: 'var(--font-mono)', fontSize: 'clamp(6px, 2.4cqw, 9px)', fontWeight: 600, letterSpacing: '0.03em', color: accent, textAlign: 'center', lineHeight: 1.2, maxWidth: '24cqw', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -626,8 +656,9 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
           textAlign: 'center',
           padding: '1.2cqh 2cqw',
           // Bleeds to the label edges like the Studio's strip (which
-          // uses negative margins); the label's own padding is 4cqw.
-          margin: `-${padV} -${padH} 0`,
+          // uses negative margins); the label's own padding is padV/padH.
+          // calc() negation: a bare "-max(...)" is invalid CSS.
+          margin: `calc(${padV} * -1) calc(${padH} * -1) 0`,
           flexShrink: 0,
           overflow: 'hidden',
           whiteSpace: 'nowrap',
@@ -682,7 +713,9 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
                 color: '#15803D',
                 borderRadius: 2,
                 padding: '0.4cqh 1.5cqw',
-                marginLeft: '2cqw',
+                // When the chip wraps to its own line it needs air above
+                // it or it reads as colliding with the Mfg line.
+                margin: '0.8cqh 0 0 2cqw',
                 fontWeight: 600,
                 whiteSpace: 'nowrap',
               }}
@@ -699,7 +732,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   // absolute) so meta/body below it can never land on the accent with the
   // wrong ink. Same as the Studio's colour-block band.
   const colourBandHead = colourBand ? (
-    <div className="lp-band" style={{ background: accent, margin: '-4cqw -4.5cqw 0', padding: '4cqw 4.5cqw 2.5cqh', flexShrink: 0 }}>
+    <div className="lp-band" style={{ background: accent, margin: `calc(${padV} * -1) calc(${padH} * -1) 0`, padding: `${padV} ${padH} 2.5cqh`, flexShrink: 0 }}>
       {brandRow}
       <div style={{ marginTop: '1cqh' }}>{titleOnly}</div>
     </div>
@@ -787,7 +820,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
         overflow: 'hidden',
         // Card previews sit in a soft recessed frame with a dotted-sheet
         // background, so the whole label reads as one neat card even
-        // though it only fills 80% of the frame. The hero keeps a plain
+        // though it only fills 92% of the frame. The hero keeps a plain
         // frame (its card already carries the chrome).
         ...(variant === 'card'
           ? {
@@ -802,13 +835,13 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
           : {}),
       }}
     >
-      {/* CONTAIN at 80% (cards and hero alike — the 20% padding rule):
-          the label occupies at most 80% of the frame, centred, whole,
+      {/* CONTAIN at 92% (cards and hero alike — the 8% padding rule):
+          the label occupies at most 92% of the frame, centred, whole,
           never cropped. Pure CSS, in the DOM on first paint; no
           ResizeObserver. */}
       <div
         style={{
-          width: `min(80%, calc(${frameH * 0.8}px * ${aspect}))`,
+          width: `min(92%, calc(${frameH * 0.92}px * ${aspect}))`,
           aspectRatio: `${aspect}`,
           containerType: 'size',
           position: 'relative',
@@ -850,11 +883,11 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
                       : '1.5px solid rgba(17, 18, 21, 0.14)',
             borderRadius: round ? '50%' : `${radiusCqw}cqw`,
             boxSizing: 'border-box',
-            // px fallback first, then the cqw padding with a 12px floor:
-            // the label's effective horizontal padding never computes
-            // below ~12px, so text can never sit on the label's left edge
-            // even if container-query units misbehave.
-            padding: round ? 0 : `max(12px, ${padV}) max(12px, ${padH})`,
+            // padV/padH already carry their 14px floors (max(14px, …)):
+            // the label's effective padding never computes below 14px,
+            // so text can never sit on the label's left edge even if
+            // container-query units misbehave.
+            padding: round ? 0 : `${padV} ${padH}`,
             display: 'flex',
             flexDirection: 'column',
             overflow: 'hidden',

@@ -134,6 +134,25 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   onBackHome,
 }) => {
   const autoPrintedRef = useRef(false);
+  // Footer spacer height (measured, not guessed): the fixed footer wraps
+  // to 2 rows at 1920px (~238px) but 3–4 rows on wider / narrower
+  // viewports (~340px), and the old fixed 280px spacer left the bottom
+  // ~60px of content hidden behind it at max scroll — inspector fields
+  // half-cut behind the footer. A ResizeObserver keeps the spacer at
+  // footer height + the 26px bottom ruler + 8px air, so the last sheet
+  // row and the checklist always scroll fully into view. Until the
+  // first measurement the CSS fallback (280px / 620px mobile) applies.
+  const footerRef = useRef<HTMLElement | null>(null);
+  const [footerHeight, setFooterHeight] = useState(0);
+  useLayoutEffect(() => {
+    const el = footerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const measure = () => setFooterHeight(el.getBoundingClientRect().height);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // One-touch print: when opened via a landing Print button, show the full
   // sheet and fire the system print dialog once. The dialog is the route to
@@ -828,7 +847,18 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     const ruled = layout === 'ruled-grid' || layout === 'script-rules';
     const showStat = (layout === 'ruled-grid' || layout === 'stamp') && Boolean(item.statValue);
     const colourBand = layout === 'colour-block';
-    const bandPad = compact ? 8 : 16;
+    // Inner padding MUST clear the 4% safe-margin boundary on every
+    // side. The old fixed 16px (8px compact) was 3.5% of a 99.1mm
+    // label's width — LESS than the 4% boundary inset — so the dashed
+    // line struck through the first glyph of every line (the "T" of
+    // THE PICKLE PANTRY, the "M" of Mfg) on screen and in print, and
+    // the footer sat on the bottom dashed line. Padding is now
+    // 7% of the label width horizontally and 10% of the height
+    // vertically (the label is drawn at 4.6px/mm, then scaled whole
+    // by the slot / single-view transform, so mm-derived px is exact
+    // at every zoom). Floors keep tiny labels readable.
+    const padV = Math.max(8, Math.round(preset.labelHeightMm * 0.1 * 4.6));
+    const padH = Math.max(10, Math.round(preset.labelWidthMm * 0.07 * 4.6));
     const hairline = ruled ? { borderTop: '1px solid rgba(17, 18, 21, 0.35)', paddingTop: 4 } : {};
     const inkSaver = item.inkSaver || item.monochromeThermal;
     const itemAccent = inkSaver
@@ -871,7 +901,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     : undefined,
           backgroundSize: item.pattern === 'dots' || item.pattern === 'grid' ? '16px 16px' : undefined,
           color: inkSaver ? '#000000' : item.textColor,
-          padding: compact ? 8 : 16,
+          padding: `${padV}px ${padH}px`,
           overflow: 'hidden',
           overflowWrap: 'anywhere',
           minWidth: 0,
@@ -908,6 +938,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         {item.showMarginBoundary !== false && !compact && (
           <div
             aria-hidden="true"
+            className="label-margin-boundary"
             style={{
               position: 'absolute', inset: '4%', border: `1px dashed ${itemAccent}`, opacity: 0.45,
               pointerEvents: 'none', borderRadius: labelRadius, zIndex: 1,
@@ -950,7 +981,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               letterSpacing: '0.06em',
               textAlign: 'center',
               padding: '4px 6px',
-              margin: `-${bandPad}px -${bandPad}px 6px`,
+              margin: `-${padV}px -${padH}px 6px`,
               flexShrink: 0,
               overflow: 'hidden',
               whiteSpace: 'nowrap',
@@ -962,7 +993,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         )}
         {colourBand && !isBack ? (
           // Colour-block: brand + title live inside the accent band.
-          <div style={{ background: itemAccent, margin: `-${bandPad}px -${bandPad}px 0`, padding: `${bandPad}px ${bandPad}px 8px`, flexShrink: 0 }}>
+          <div style={{ background: itemAccent, margin: `-${padV}px -${padH}px 0`, padding: `${padV}px ${padH}px 8px`, flexShrink: 0 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
               <span
                 style={{
@@ -1064,7 +1095,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         <div style={{ minWidth: 0 }}>
           {!isBack && (item.subtitle || item.netWeight || item.mrp) && (
             <div style={{ fontSize: compact ? 9 : 11, color: 'var(--ink-secondary)', marginTop: 2, textAlign: centreAll ? 'center' : undefined, minWidth: 0, overflowWrap: 'anywhere', ...hairline }}>
-              {[item.subtitle, item.netWeight ? `Net: ${item.netWeight}` : '', item.mrp ? `MRP Rs. ${item.mrp}` : '']
+              {/* "MRP Rs. 220" / "Net: 250g" use non-breaking spaces so
+                  the value never wraps alone onto its own line; wraps
+                  happen at the ' · ' separators instead. */}
+              {[item.subtitle, item.netWeight ? `Net:\u00A0${item.netWeight}` : '', item.mrp ? `MRP Rs.\u00A0${item.mrp}` : '']
                 .filter(Boolean)
                 .join(' · ')}
             </div>
@@ -1124,7 +1158,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 .filter(Boolean)
                 .join(' · ') || item.footerNote}
               {expStamp && (
-                <span style={{ display: 'inline-block', border: '1.5px dashed #15803D', color: '#15803D', borderRadius: 2, padding: '1px 6px', marginLeft: 8, fontWeight: 600, whiteSpace: 'nowrap' }}>
+                <span style={{ display: 'inline-block', border: '1.5px dashed #15803D', color: '#15803D', borderRadius: 2, padding: '1px 6px', margin: '2px 0 0 8px', fontWeight: 600, whiteSpace: 'nowrap' }}>
                   {expStamp}
                 </span>
               )}
@@ -1150,7 +1184,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     .filter(Boolean)
                     .join(' · ') || item.footerNote}
               {expStamp && !isBack && (
-                <span style={{ display: 'inline-block', border: '1.5px dashed #15803D', color: '#15803D', borderRadius: 2, padding: '1px 6px', marginLeft: 8, fontWeight: 600, whiteSpace: 'nowrap' }}>
+                <span style={{ display: 'inline-block', border: '1.5px dashed #15803D', color: '#15803D', borderRadius: 2, padding: '1px 6px', margin: '2px 0 0 8px', fontWeight: 600, whiteSpace: 'nowrap' }}>
                   {expStamp}
                 </span>
               )}
@@ -3089,12 +3123,15 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       </div>
 
       {/* Footer spacer — the fixed footer below would otherwise cover the
-         last sheet row + checklist at the bottom of the scroll. The spacer
-         is at least as tall as the footer (taller on phones, where the
-         footer rows wrap more — see .studio-footer-spacer in
-         components.css), so the last content scrolls fully into view
-         above it. Hidden in print. */}
-      <div className="studio-footer-spacer" aria-hidden="true" />
+         last sheet row + checklist at the bottom of the scroll. Its height
+         is measured from the real footer (see footerHeight above), so it
+         stays correct however many rows the footer wraps to. Hidden in
+         print. */}
+      <div
+        className="studio-footer-spacer"
+        aria-hidden="true"
+        style={footerHeight > 0 ? { height: footerHeight + 34 } : undefined}
+      />
 
       {/* Merged bottom footer — the old sticky export bar and sticky
          Quick-Edit bar both pinned to bottom: 0 and overlapped by 69px,
@@ -3105,7 +3142,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
          and never clip; the footer stays reachable at every scroll
          position. bottom: 26px clears the fixed bottom ruler, left: 24px
          clears the fixed left ruler. */}
-      <footer id="export-bar" className="studio-footer">
+      <footer id="export-bar" className="studio-footer" ref={footerRef}>
         <div className="studio-footer-inner">
           <div className="studio-footer-row studio-footer-row--export">
             <span className="export-summary">
@@ -3235,9 +3272,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             </div>
             <div style={{ fontSize: 14, lineHeight: 1.7, color: 'var(--ink-secondary)', marginTop: 12 }}>
               <p><strong>1. Print at 100% / Actual Size.</strong> Never &ldquo;Fit to page&rdquo; — the PDF is already at true size.</p>
-              <p><strong>2. One-tap print.</strong> Tap Print and your phone or computer&apos;s print dialog does the rest — it lists AirPrint printers on iPhone and Android system printers, including portable Bluetooth / Wi-Fi printers. Browsers can&apos;t talk to a Bluetooth printer directly, so the system dialog is the route.</p>
-              <p><strong>3. Test first.</strong> Print Row 1 only, or download the Test Grid PDF and hold it over your sticker sheet against a window. If it drifts, nudge X/Y by 0.5 mm in calibration.</p>
-              <p><strong>4. Nothing uploads.</strong> Every label, barcode and QR is generated on this device.</p>
+              <p><strong>2. Match the paper size.</strong> In the print dialog, set the paper size to your sheet — e.g. 4&times;6&Prime; for thermal shipping labels, A4 for A4 sheets. If the dialog stays on A4, a 4&times;6&Prime; label prints true-size but small in the middle of the page. Under More settings, set Margins to Default and turn OFF &ldquo;Headers and footers&rdquo; — otherwise the date, title and URL print on your label sheet.</p>
+              <p><strong>3. One-tap print.</strong> Tap Print and your phone or computer&apos;s print dialog does the rest — it lists AirPrint printers on iPhone and Android system printers, including portable Bluetooth / Wi-Fi printers. Browsers can&apos;t talk to a Bluetooth printer directly, so the system dialog is the route.</p>
+              <p><strong>4. Test first.</strong> Print Row 1 only, or download the Test Grid PDF and hold it over your sticker sheet against a window. If it drifts, nudge X/Y by 0.5 mm in calibration.</p>
+              <p><strong>5. Nothing uploads.</strong> Every label, barcode and QR is generated on this device.</p>
             </div>
           </div>
         </div>
