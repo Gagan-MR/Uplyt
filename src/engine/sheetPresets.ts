@@ -97,8 +97,8 @@ export interface LabelData {
   /** Colour palette override id ('custom' + paletteColor for a #HEX). */
   palette?: string;
   paletteColor?: string;
-  /** Typography style: editorial (serif) / modern (Inter) / mono. */
-  typography?: 'editorial' | 'modern' | 'mono';
+  /** Typography style: editorial (serif) / modern (Inter) / mono / dawning / great-vibes / send-flowers (script display titles). */
+  typography?: 'editorial' | 'modern' | 'mono' | 'dawning' | 'great-vibes' | 'send-flowers';
   /** Card alignment: split QR / left / centred. */
   alignment?: 'split' | 'left' | 'center';
   /** Text scale 0.8–1.3 (default 1). */

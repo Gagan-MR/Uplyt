@@ -466,6 +466,17 @@ textarea:focus-visible,
   white-space: nowrap;
   flex-shrink: 0;
 }
+/* Footer primary matches its siblings: the export-row Print button
+   read as oversized at 34px / 7px 16px next to 32px tactile pills —
+   same height and padding as the row, vermilion kept. Scoped to
+   hover devices so touch keeps the 44px target from the
+   (hover: none) rule. */
+@media (hover: hover) {
+  .studio-footer .btn-vermilion {
+    min-height: 32px;
+    padding: 6px 12px;
+  }
+}
 .studio-footer-row--quickedit > span {
   flex-shrink: 0;
   white-space: nowrap;
@@ -513,59 +524,6 @@ textarea:focus-visible,
 }
 .studio-footer-toggle svg {
   transition: transform 0.3s ease;
-}
-/* Floating hide/show button: a large white square with a big black
-   chevron, floating at the right edge just above the footer — the
-   user's reference. Built from the theme card components (white
-   surface, hairline border, 22px card radius, soft shadow + inset
-   top highlight), not a foreign element. 96px on desktop, 56px on
-   phones. Chevron is theme ink: ^ while the bar is expanded, v
-   once collapsed. It rides with the fixed footer and stays visible
-   in both states; the strip toggle below drives the same state.
-   It floats over the page at the right edge by design (like the
-   reference) — at desktop widths the sheet is centred and never
-   reaches it; the spacer still clears content above the footer. */
-.studio-footer-fab {
-  position: absolute;
-  right: 24px;
-  bottom: 100%;
-  margin-bottom: 12px;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 96px;
-  height: 96px;
-  padding: 0;
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-card);
-  background: var(--bg-surface-primary);
-  color: var(--ink-primary);
-  cursor: pointer;
-  box-shadow: 0 8px 24px rgba(17, 18, 21, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  transition: box-shadow 0.15s ease, transform 0.15s ease;
-}
-.studio-footer-fab:hover {
-  box-shadow: 0 12px 32px rgba(17, 18, 21, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-}
-.studio-footer-fab:active {
-  transform: scale(0.97);
-}
-.studio-footer-fab svg {
-  transition: transform 0.3s ease;
-}
-@media (max-width: 560px) {
-  .studio-footer-fab {
-    right: 16px;
-    margin-bottom: 8px;
-    width: 56px;
-    height: 56px;
-    border-radius: 16px;
-  }
-  .studio-footer-fab svg {
-    width: 28px;
-    height: 28px;
-  }
 }
 .studio-footer .export-summary {
   font-family: var(--font-mono);

@@ -27,6 +27,7 @@ import {
   RotateCw,
   Save,
   ScanLine,
+  Scissors,
   Share2,
   Shuffle,
   Sliders,
@@ -46,6 +47,7 @@ import {
   StarterTemplate,
   computeBestBefore,
   effectiveCodeValue,
+  effectiveCornerRadiusMm,
   formatDisplayDate,
 } from '../engine/sheetPresets';
 import {
@@ -65,6 +67,11 @@ import {
   exportSheetToPdf,
   exportTestRowPdf,
 } from '../engine/pdfExporter';
+import {
+  exportKissCutDxf,
+  exportKissCutSvg,
+  labelOutlinePath,
+} from '../engine/kissCutExport';
 import { exportLabelPng, exportLabelSvg, exportLabelsToZip, renderLabelPngBlob } from '../engine/imageExporter';
 import { randomSampleForTemplate, randomSampleChips } from '../engine/randomSamples';
 import { Rulers } from './Rulers';
@@ -337,6 +344,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [duplexEnabled, setDuplexEnabled] = useState<boolean>(false);
   const [skippedSlots, setSkippedSlots] = useState<Set<number>>(new Set());
   const [showCutGuides, setShowCutGuides] = useState<boolean>(true);
+  /** Kiss Cut: red cut outlines over every active label on the sheet
+   * (plotter preview) + SVG/DXF export in the footer. Default OFF. */
+  const [showKissCut, setShowKissCut] = useState<boolean>(false);
   const [showCalibration, setShowCalibration] = useState<boolean>(false);
   const [calibration, setCalibration] = useState<CalibrationOffset>(() => {
     try {
@@ -545,6 +555,44 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       await exportLabelSvg(preset, data);
     } catch {
       setExportNote('SVG export failed in this browser — please try again.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  /** Kiss-cut exports: cut outlines for a plotter at true mm scale.
+   * Same sheet, same slots, same calibration as the PDF — the blade
+   * cuts where the ink is. SVG for Cricut/Silhouette, DXF for
+   * Brother/LightBurn/any CAD-style cutter. */
+  const kissCutOptions = {
+    skippedSlots,
+    calibration,
+    exactQty: exactQty || undefined,
+    batch: batchActive ? serializedBatch : undefined,
+    bleedMm: data.bleedMm ?? (duplexEnabled ? 2 : 0),
+  };
+
+  const handleExportKissSvg = () => {
+    setIsExporting(true);
+    setExportNote('');
+    try {
+      const n = exportKissCutSvg(preset, data, kissCutOptions);
+      setExportNote(`Kiss-cut SVG exported — ${n} outline(s) at true mm scale, registration marks included. Cut only the red outlines; the green marks are for plotter alignment.`);
+    } catch {
+      setExportNote('Kiss-cut SVG export failed in this browser — please try again.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleExportKissDxf = () => {
+    setIsExporting(true);
+    setExportNote('');
+    try {
+      const n = exportKissCutDxf(preset, data, kissCutOptions);
+      setExportNote(`Kiss-cut DXF exported — ${n} outline(s) at true mm scale (mm units), registration marks included. Cut only the CUT layer; the REG layer is for plotter alignment.`);
+    } catch {
+      setExportNote('Kiss-cut DXF export failed in this browser — please try again.');
     } finally {
       setIsExporting(false);
     }
@@ -1147,6 +1195,14 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             title="Toggle corner crop marks in the PDF"
           >
             Crop Marks {data.cropMarks ?? showCutGuides ? 'On' : 'Off'}
+          </button>
+          <button
+            className="btn-tactile"
+            style={{ padding: '5px 10px', fontSize: 12, background: showKissCut ? 'var(--bg-surface-recessed)' : undefined }}
+            onClick={() => setShowKissCut((v) => !v)}
+            title="Show the plotter cut outlines on the sheet — export them as SVG or DXF from the footer"
+          >
+            <Scissors size={13} /> Kiss Cut {showKissCut ? 'On' : 'Off'}
           </button>
           <button
             className="btn-tactile"
@@ -2005,6 +2061,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                       ['editorial', 'Editorial (Serif)'],
                       ['modern', 'Modern (Inter)'],
                       ['mono', 'Mono'],
+                      ['dawning', 'Dawning'],
+                      ['great-vibes', 'Great Vibes'],
+                      ['send-flowers', 'Send Flowers'],
                     ] as const).map(([v, label]) => (
                       <button
                         key={v}
@@ -2647,6 +2706,51 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                         —
                       </div>
                     )}
+                    {/* Kiss-cut overlay: the plotter cut outline, drawn
+                        over the rendered label with the SAME box the
+                        label wrapper uses (same width/height/scale), so
+                        it hugs the label exactly on screen. Stroke-only,
+                        no fill, pointer-events none — it never blocks
+                        clicking a slot to skip it. */}
+                    {showKissCut && item && !isSkipped && (
+                      <div
+                        aria-hidden="true"
+                        style={{
+                          position: 'absolute',
+                          inset: 0,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          pointerEvents: 'none',
+                          zIndex: 3,
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: preset.labelWidthMm * 4.6,
+                            height: preset.labelHeightMm * 4.6,
+                            transform: `scale(${sheetScale})`,
+                            transformOrigin: 'center center',
+                            flexShrink: 0,
+                          }}
+                        >
+                          <svg
+                            width="100%"
+                            height="100%"
+                            viewBox={`0 0 ${preset.labelWidthMm} ${preset.labelHeightMm}`}
+                            preserveAspectRatio="none"
+                          >
+                            <path
+                              d={labelOutlinePath(0, 0, preset.labelWidthMm, preset.labelHeightMm, effectiveCornerRadiusMm(item, preset))}
+                              fill="none"
+                              stroke="#C22E00"
+                              strokeWidth={1.5}
+                              vectorEffect="non-scaling-stroke"
+                            />
+                          </svg>
+                        </div>
+                      </div>
+                    )}
                     {isSkipped && (
                       <div
                         style={{
@@ -2691,6 +2795,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               { ok: true, text: 'PDF exports at 100% scale — print “Actual Size”, never “Fit to page”.' },
               { ok: calibrationDone, text: calibrationDone ? `Calibration set: X ${calibration.xMm} mm, Y ${calibration.yMm} mm.` : 'Calibration not set — offsets are 0, 0 mm. Run the 20 mm ruler test if prints drift.' },
               { ok: showCutGuides, text: showCutGuides ? 'Cut guides on — dashed lines show where to cut.' : 'Cut guides off — turn them on to see cut lines.' },
+              { ok: showKissCut, text: showKissCut ? 'Kiss Cut on — red outlines show the plotter cut path; export SVG/DXF from the footer.' : 'Kiss Cut off — turn it on in the toolbar to preview the plotter cut path.' },
               { ok: skippedSlots.size === 0, text: skippedSlots.size === 0 ? 'No skipped slots — full sheet will print.' : `${skippedSlots.size} slot${skippedSlots.size === 1 ? '' : 's'} skipped for your partial sheet.` },
               { ok: batchActive, text: batchActive ? `Batch: ${serializedBatch.length} rows across ${pagesCount} page${pagesCount === 1 ? '' : 's'}.` : 'Single label — add a batch in the Batch tab for multi-page runs.' },
             ].map((item, i) => (
@@ -2726,23 +2831,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
          position. bottom: 26px clears the fixed bottom ruler, left: 24px
          clears the fixed left ruler. */}
       <footer id="export-bar" className={`studio-footer${footerCollapsed ? ' studio-footer--collapsed' : ''}`} ref={footerRef}>
-        {/* Floating hide/show button: a large white square with a big
-            black chevron, floating at the right edge just above the
-            footer — the user's reference. Built from the theme card
-            components: white surface, hairline border, 22px card
-            radius, soft shadow + inset highlight. Drives the same
-            footerCollapsed state as the strip toggle below (one state,
-            two controls). Chevron follows the reference: ^ while the
-            bar is expanded, v once collapsed. */}
-        <button
-          className="studio-footer-fab"
-          onClick={() => setFooterCollapsed((v) => !v)}
-          aria-expanded={!footerCollapsed}
-          aria-label={footerCollapsed ? 'Show bottom bar' : 'Hide bottom bar'}
-          title={footerCollapsed ? 'Show bottom bar' : 'Hide bottom bar'}
-        >
-          {footerCollapsed ? <ChevronDown size={48} strokeWidth={2.5} /> : <ChevronUp size={48} strokeWidth={2.5} />}
-        </button>
         <div className="studio-footer-inner">
           {/* Collapsible rows — grid-template-rows 1fr → 0fr animates the
               hide/show; the slim strip below stays visible either way. */}
@@ -2753,7 +2841,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               {preset.name} · {formatDim(preset.labelWidthMm, units)}×{formatDim(preset.labelHeightMm, units)} · {pagesCount} page{pagesCount === 1 ? '' : 's'}
             </span>
             <button className="btn-vermilion" onClick={handlePrint} title="Print this sheet now — one tap">
-              <Printer size={16} /> Print
+              <Printer size={15} /> Print
             </button>
             <button className="btn-tactile" onClick={() => void handleTestRowPdf()} disabled={isExporting} title="Print/export only the first row">
               Test Row 1
@@ -2763,6 +2851,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             </button>
             <button className="btn-tactile" onClick={() => void handleExportSvg()} disabled={isExporting}>
               <FileText size={15} /> SVG
+            </button>
+            <button className="btn-tactile" onClick={handleExportKissSvg} disabled={isExporting} title="Kiss-cut outlines for your plotter — SVG, true mm scale">
+              <Scissors size={15} /> Kiss SVG
+            </button>
+            <button className="btn-tactile" onClick={handleExportKissDxf} disabled={isExporting} title="Kiss-cut outlines for your plotter — DXF, true mm scale">
+              <Scissors size={15} /> Kiss DXF
             </button>
             <button className="btn-tactile" onClick={() => void handleExportZip()} disabled={isExporting} title="All labels as 300 DPI PNGs in one .zip">
               ZIP
@@ -2844,7 +2938,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             {footerCollapsed && (
               <>
                 <button className="btn-vermilion" onClick={handlePrint} title="Print this sheet now — one tap">
-                  <Printer size={16} /> Print
+                  <Printer size={15} /> Print
                 </button>
                 <button className="btn-tactile" onClick={() => void handleExportPdf()} disabled={isExporting}>
                   <Download size={15} />

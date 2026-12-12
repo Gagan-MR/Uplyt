@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Caveat:wght@500;600&family=Noto+Sans+Devanagari:wght@400;500;600&family=Noto+Sans+Gujarati:wght@400;500;600&family=Noto+Sans+Tamil:wght@400;500;600&family=Noto+Sans+Bengali:wght@400;500;600&family=Noto+Sans+Kannada:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Caveat:wght@500;600&family=Dawning+of+a+New+Day&family=Great+Vibes&family=Send+Flowers&family=Noto+Sans+Devanagari:wght@400;500;600&family=Noto+Sans+Gujarati:wght@400;500;600&family=Noto+Sans+Tamil:wght@400;500;600&family=Noto+Sans+Bengali:wght@400;500;600&family=Noto+Sans+Kannada:wght@400;500;600&display=swap');
 
 :root {
   /* 1. Surface & Canvas Tokens */
@@ -41,6 +41,13 @@
      cursive fallbacks keep labels clean if Google Fonts is unreachable. */
   --font-serif: 'Fraunces', Georgia, 'Times New Roman', serif;
   --font-script: 'Caveat', 'Brush Script MT', 'Segoe Script', cursive;
+  /* Script display fonts (Google Fonts, OFL) for the Dawning / Great Vibes /
+     Send Flowers typography options — all three are 400-only families, used
+     for label titles only. Cursive fallbacks keep titles readable if Google
+     Fonts is unreachable. */
+  --font-dawning: 'Dawning of a New Day', 'Brush Script MT', 'Segoe Script', cursive;
+  --font-great-vibes: 'Great Vibes', 'Brush Script MT', 'Segoe Script', cursive;
+  --font-send-flowers: 'Send Flowers', 'Brush Script MT', 'Segoe Script', cursive;
   /* Indian-language fonts (Noto Sans, OFL) for on-screen preview when a
      non-English label language is set. System fallbacks keep the preview
      readable if Google Fonts is unreachable. */
