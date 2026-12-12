@@ -134,14 +134,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   onBackHome,
 }) => {
   const autoPrintedRef = useRef(false);
-  // Footer spacer height (measured, not guessed): the fixed footer wraps
-  // to 2 rows at 1920px (~238px) but 3–4 rows on wider / narrower
-  // viewports (~340px), and the old fixed 280px spacer left the bottom
-  // ~60px of content hidden behind it at max scroll — inspector fields
-  // half-cut behind the footer. A ResizeObserver keeps the spacer at
-  // footer height + the 26px bottom ruler + 8px air, so the last sheet
-  // row and the checklist always scroll fully into view. Until the
-  // first measurement the CSS fallback (280px / 620px mobile) applies.
+  // Footer spacer height (measured, not guessed): the compact 2-row
+  // footer is ~120px at 1920px (~320px at 390px where it wraps). A
+  // ResizeObserver keeps the spacer at footer height + the 26px bottom
+  // ruler + 8px air, so the last sheet row and the checklist always
+  // scroll fully into view. Until the first measurement the CSS
+  // fallback (150px / 320px mobile) applies.
   const footerRef = useRef<HTMLElement | null>(null);
   const [footerHeight, setFooterHeight] = useState(0);
   // Footer hide/show: collapsed = a slim strip (toggle + summary + the
@@ -879,19 +877,19 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       />
       <header
         style={{
-          padding: '14px 24px',
+          padding: '6px 20px',
           borderBottom: '1px solid var(--border-hairline)',
           background: 'rgba(255,255,255,0.75)',
           backdropFilter: 'blur(12px)',
           display: 'flex',
           flexWrap: 'wrap',
-          gap: 12,
+          gap: 10,
           alignItems: 'center',
           justifyContent: 'space-between',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <button className="btn-tactile" style={{ padding: '8px 14px' }} onClick={onBackHome}>
+          <button className="btn-tactile" style={{ padding: '6px 12px' }} onClick={onBackHome}>
             <ArrowLeft size={15} /> Back
           </button>
           <div>
@@ -899,7 +897,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 not just the sheet preset. (Opening any template used to
                 show only the preset name here, so every open read the
                 same.) */}
-            <div style={{ fontWeight: 600, fontSize: 15 }}>{initialTemplate.title}</div>
+            <div style={{ fontWeight: 600, fontSize: 14 }}>{initialTemplate.title}</div>
             <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)' }}>
               {preset.name} · {preset.pageWidthMm}×{preset.pageHeightMm}mm · {activeCount}/{totalSlots} active slots
               {batchActive ? ` · Batch ${serializedBatch.length} rows` : ''}
@@ -950,7 +948,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <button
             className="btn-tactile"
-            style={{ padding: '9px 12px' }}
+            style={{ padding: '6px 12px' }}
             onClick={undo}
             disabled={undoStack.length === 0}
             title="Undo last edit"
@@ -960,7 +958,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           </button>
           <button
             className="btn-tactile"
-            style={{ padding: '9px 12px' }}
+            style={{ padding: '6px 12px' }}
             onClick={redo}
             disabled={redoStack.length === 0}
             title="Redo"
@@ -970,7 +968,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           </button>
           <button
             className="btn-tactile"
-            style={{ padding: '9px 15px' }}
+            style={{ padding: '6px 13px' }}
             onClick={() => setShowBatchModal(true)}
             title="CSV Batch Mail-Merge, Mix & Match & Auto-Sequence"
           >
@@ -978,7 +976,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           </button>
           <button
             className="btn-tactile"
-            style={{ padding: '9px 15px' }}
+            style={{ padding: '6px 13px' }}
             onClick={() => setShowPrintGuide(true)}
             title="How printing works — 100% scale, AirPrint & portable printers"
           >
@@ -986,7 +984,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           </button>
           <button
             className="btn-tactile"
-            style={{ padding: '9px 15px' }}
+            style={{ padding: '6px 13px' }}
             onClick={() => setData(randomSampleForTemplate(initialTemplate, (Math.random() * 0xffffffff) >>> 0, data.language))}
             title="Shuffle sample — fill this label with new random sample content"
           >
@@ -995,7 +993,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           {authUser ? (
             <button
               className="btn-tactile"
-              style={{ padding: '9px 15px' }}
+              style={{ padding: '6px 13px' }}
               onClick={() => {
                 setShowCloud((v) => !v);
                 if (!showCloud) void loadCloudPresets();
@@ -1025,7 +1023,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           ) : (
             <button
               className="btn-tactile"
-              style={{ padding: '9px 15px' }}
+              style={{ padding: '6px 13px' }}
               onClick={() => void handleSignIn()}
               title={isFirebaseConfigured ? 'Sign in with Google to sync presets' : 'Sign in is not set up yet'}
             >
@@ -1034,7 +1032,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           )}
           <button
             className="btn-tactile"
-            style={{ padding: '9px 15px' }}
+            style={{ padding: '6px 13px' }}
             onClick={() => {
               setShowCloud((v) => !v);
               if (!showCloud) void loadCloudPresets();
@@ -1044,7 +1042,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           </button>
           <button
             className="btn-tactile"
-            style={{ padding: '9px 15px' }}
+            style={{ padding: '6px 13px' }}
             onClick={() => setShowCalibration((v) => !v)}
           >
             <Sliders size={15} />
@@ -1052,10 +1050,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               ? `Offset (${calibration.xMm}, ${calibration.yMm}mm)`
               : 'Calibrate'}
           </button>
-          <button className="btn-tactile" style={{ padding: '9px 15px' }} onClick={() => void handleExportPng()} disabled={isExporting}>
+          <button className="btn-tactile" style={{ padding: '6px 13px' }} onClick={() => void handleExportPng()} disabled={isExporting}>
             <ImageIcon size={15} /> PNG 300 DPI
           </button>
-          <button className="btn-tactile" style={{ padding: '9px 15px' }} onClick={() => void handleExportSvg()} disabled={isExporting}>
+          <button className="btn-tactile" style={{ padding: '6px 13px' }} onClick={() => void handleExportSvg()} disabled={isExporting}>
             <FileText size={15} /> SVG
           </button>
           <button className="btn-vermilion" onClick={() => void handleExportPdf()} disabled={isExporting}>
@@ -1096,7 +1094,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       </nav>
 
       {firebaseNote && (
-        <div className="studio-note" style={{ background: 'var(--bg-surface-primary)', borderBottom: '1px solid var(--border-hairline)', padding: '10px 24px', fontSize: 13, color: 'var(--ink-secondary)', display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
+        <div className="studio-note" style={{ background: 'var(--bg-surface-primary)', borderBottom: '1px solid var(--border-hairline)', padding: '6px 20px', fontSize: 13, color: 'var(--ink-secondary)', display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between' }}>
           <span>{firebaseNote}</span>
           <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => setFirebaseNote('')}>
             <X size={13} /> Dismiss
@@ -1104,7 +1102,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         </div>
       )}
       {exportNote && (
-        <div className="studio-note" style={{ background: 'var(--bg-surface-primary)', borderBottom: '1px solid var(--border-hairline)', padding: '10px 24px', fontSize: 13, color: 'var(--ink-secondary)' }}>
+        <div className="studio-note" style={{ background: 'var(--bg-surface-primary)', borderBottom: '1px solid var(--border-hairline)', padding: '6px 20px', fontSize: 13, color: 'var(--ink-secondary)' }}>
           {exportNote}
         </div>
       )}
@@ -1115,10 +1113,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         style={{
           background: 'var(--bg-surface-primary)',
           borderBottom: '1px solid var(--border-hairline)',
-          padding: '10px 24px',
+          padding: '6px 20px',
           display: 'flex',
           flexWrap: 'wrap',
-          gap: 10,
+          gap: 8,
           alignItems: 'center',
           justifyContent: 'space-between',
         }}
@@ -1127,24 +1125,24 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           {preset.pageWidthMm}×{preset.pageHeightMm} mm · {preset.cols}×{preset.rows}, {totalSlots}/pg · {formatDim(preset.labelWidthMm, units)} × {formatDim(preset.labelHeightMm, units)}
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={handleMixFlavors} title="Re-randomise samples across all labels on the sheet">
+          <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={handleMixFlavors} title="Re-randomise samples across all labels on the sheet">
             <Shuffle size={13} /> Mix Flavors
           </button>
-          <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={() => setActiveTab('content')} title="Open the auto-number panel">
+          <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => setActiveTab('content')} title="Open the auto-number panel">
             #{serialEnabled && serializedBatch.length > 0 ? `${serializedBatch[0].serialNumber}→${serializedBatch[serializedBatch.length - 1].serialNumber}` : '001→030'}
           </button>
-          <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={handleScanTest} title="Validate every barcode checksum + QR payload on this sheet">
+          <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={handleScanTest} title="Validate every barcode checksum + QR payload on this sheet">
             <ScanLine size={13} /> Scan-Test
           </button>
-          <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={handleTestGridPdf} title="Download the 1-page alignment test grid">
+          <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={handleTestGridPdf} title="Download the 1-page alignment test grid">
             <Grid size={13} /> Test Grid PDF
           </button>
-          <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={() => setShowCalibration((v) => !v)} title="Open printer calibration (nudge X/Y)">
+          <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => setShowCalibration((v) => !v)} title="Open printer calibration (nudge X/Y)">
             <Sliders size={13} /> Fix Drift ±mm
           </button>
           <button
             className="btn-tactile"
-            style={{ padding: '7px 12px', fontSize: 12, background: data.cropMarks ? 'var(--bg-surface-recessed)' : undefined }}
+            style={{ padding: '5px 10px', fontSize: 12, background: data.cropMarks ? 'var(--bg-surface-recessed)' : undefined }}
             onClick={() => setData({ ...data, cropMarks: !(data.cropMarks ?? showCutGuides) })}
             title="Toggle corner crop marks in the PDF"
           >
@@ -1152,16 +1150,16 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           </button>
           <button
             className="btn-tactile"
-            style={{ padding: '7px 12px', fontSize: 12 }}
+            style={{ padding: '5px 10px', fontSize: 12 }}
             onClick={() => (skippedSlots.size > 0 ? setSkippedSlots(new Set()) : applyStartSlot(1))}
             title="Skip already-used stickers on page 1"
           >
             Skip Used Slots{skippedSlots.size > 0 ? ` (${skippedSlots.size})` : ''}
           </button>
-          <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={() => setShowShareModal(true)} title="Open this exact sheet on your PC or phone — no login">
+          <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => setShowShareModal(true)} title="Open this exact sheet on your PC or phone — no login">
             <Share2 size={13} /> Open on PC
           </button>
-          <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={() => void handleWhatsAppProof()} title="Share a proof PNG of this label on WhatsApp">
+          <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => void handleWhatsAppProof()} title="Share a proof PNG of this label on WhatsApp">
             <MessageCircle size={13} /> WhatsApp Proof
           </button>
         </div>
@@ -1173,10 +1171,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         style={{
           background: 'var(--bg-surface-primary)',
           borderBottom: '1px solid var(--border-hairline)',
-          padding: '10px 24px',
+          padding: '6px 20px',
           display: 'flex',
           flexWrap: 'wrap',
-          gap: 12,
+          gap: 10,
           alignItems: 'center',
         }}
       >
@@ -1191,7 +1189,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             {s.label} <span style={{ fontWeight: 400, color: 'var(--ink-secondary)' }}>{s.hint}</span>
           </span>
         ))}
-        <button className="btn-vermilion" style={{ padding: '8px 16px' }} onClick={() => void handleExportPdf()} disabled={isExporting}>
+        <button className="btn-vermilion" style={{ padding: '6px 14px' }} onClick={() => void handleExportPdf()} disabled={isExporting}>
           <Download size={15} /> 3. Download PDF ({exactQty || (batchActive ? serializedBatch.length : activeCount)})
         </button>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
@@ -1207,7 +1205,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           />
           <button
             className="btn-tactile"
-            style={{ padding: '7px 12px', fontSize: 12 }}
+            style={{ padding: '5px 10px', fontSize: 12 }}
             onClick={() => {
               const n = parseInt(exactQtyInput, 10);
               if (n > 0) {
@@ -1219,7 +1217,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             Set
           </button>
           {exactQty && (
-            <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={() => { setExactQty(null); setExactQtyInput(''); }}>
+            <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => { setExactQty(null); setExactQtyInput(''); }}>
               Clear
             </button>
           )}
@@ -1267,7 +1265,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               Sign in with Google to see and save your cloud presets. Your labels stay on this device until then.
             </p>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <input
                   className="input-recessed-box"
@@ -1276,13 +1274,13 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   value={cloudName}
                   onChange={(e) => setCloudName(e.target.value)}
                 />
-                <button className="btn-tactile" style={{ padding: '9px 15px' }} onClick={() => void handleSaveCloud()}>
+                <button className="btn-tactile" style={{ padding: '6px 13px' }} onClick={() => void handleSaveCloud()}>
                   <Save size={15} /> Save current as cloud preset
                 </button>
-                <button className="btn-tactile" style={{ padding: '9px 15px' }} onClick={() => void loadCloudPresets()}>
+                <button className="btn-tactile" style={{ padding: '6px 13px' }} onClick={() => void loadCloudPresets()}>
                   Refresh
                 </button>
-                <button className="btn-tactile" style={{ padding: '9px 15px' }} onClick={() => void logOutUser()}>
+                <button className="btn-tactile" style={{ padding: '6px 13px' }} onClick={() => void logOutUser()}>
                   <LogOut size={15} /> Sign out
                 </button>
               </div>
@@ -1294,7 +1292,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {cloudPresets.map((p) => (
-                    <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', background: 'var(--bg-surface-recessed)', borderRadius: 14, padding: '10px 14px' }}>
+                    <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', background: 'var(--bg-surface-recessed)', borderRadius: 14, padding: '10px 14px' }}>
                       <span style={{ fontWeight: 600, fontSize: 13, flex: 1 }}>{p.name}</span>
                       <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)' }}>{p.sheetId}</span>
                       <button
@@ -1333,7 +1331,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           style={{
             background: 'var(--bg-surface-primary)',
             borderBottom: '1px solid var(--border-hairline)',
-            padding: '14px 24px',
+            padding: '6px 20px',
             display: 'flex',
             flexWrap: 'wrap',
             gap: 16,
@@ -1367,10 +1365,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             </label>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={exportCalibrationTestPdf}>
+            <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={exportCalibrationTestPdf}>
               <Printer size={14} /> Download 20mm Ruler Test PDF
             </button>
-            <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={() => setShowCalibration(false)}>
+            <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => setShowCalibration(false)}>
               <Check size={14} /> Done
             </button>
           </div>
@@ -1383,8 +1381,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           flex: 1,
           display: 'grid',
           gridTemplateColumns: 'minmax(320px, 390px) 1fr',
-          gap: 24,
-          padding: 24,
+          gap: 16,
+          padding: 16,
           maxWidth: 1400,
           width: '100%',
           margin: '0 auto',
@@ -1395,13 +1393,13 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           alignItems: 'start',
         }}
       >
-        <aside className="tactile-card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <aside className="tactile-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {/* (No tab row here — the progress strip above is the Studio's
               only navigation; it sets activeTab. The panels below switch
               on the same state.) */}
 
           {activeTab === 'content' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div>
                 <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Brand / Store Name</label>
                 <input className="input-recessed-box" value={data.brandName} onChange={(e) => setData({ ...data, brandName: e.target.value })} />
@@ -1414,7 +1412,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Subtitle / Variant</label>
                 <input className="input-recessed-box" value={data.subtitle} onChange={(e) => setData({ ...data, subtitle: e.target.value })} />
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                 <div>
                   <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Net Weight / Qty</label>
                   <input className="input-recessed-box" placeholder="250g" value={data.netWeight} onChange={(e) => setData({ ...data, netWeight: e.target.value })} />
@@ -1424,7 +1422,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   <input className="input-recessed-box" placeholder="299" value={data.mrp} onChange={(e) => setData({ ...data, mrp: e.target.value })} />
                 </div>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                 <div>
                   <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Mfg Date</label>
                   <input type="date" className="input-recessed-box" value={data.mfgDate} onChange={(e) => setData({ ...data, mfgDate: e.target.value })} />
@@ -1434,7 +1432,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   <input type="number" min={0} max={60} className="input-recessed-box" value={data.shelfLifeMonths} onChange={(e) => setData({ ...data, shelfLifeMonths: parseInt(e.target.value, 10) || 0 })} />
                 </div>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                 <div>
                   <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>14-Digit FSSAI Lic.</label>
                   <input className="input-recessed-box" placeholder="21524088001234" value={data.fssaiNumber} onChange={(e) => setData({ ...data, fssaiNumber: e.target.value })} />
@@ -1479,7 +1477,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--ink-secondary)' }}>{showAutoDates ? '▾' : '▸'}</span>
                 </button>
                 {showAutoDates && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
                       <div style={{ flex: 1, minWidth: 140 }}>
                         <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Mfg / Packed Date</label>
@@ -1487,7 +1485,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                       </div>
                       <button
                         className="btn-tactile"
-                        style={{ padding: '8px 14px', fontSize: 12 }}
+                        style={{ padding: '6px 12px', fontSize: 12 }}
                         onClick={() => setData({ ...data, mfgDate: new Date().toISOString().slice(0, 10) })}
                       >
                         Today
@@ -1513,7 +1511,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                               setData({ ...data, shelfLifeMonths: months });
                             }}
                             style={{
-                              fontSize: 12, fontWeight: 600, padding: '7px 12px', borderRadius: 9999,
+                              fontSize: 12, fontWeight: 600, padding: '5px 10px', borderRadius: 9999,
                               border: `1px solid ${shelfChip === label ? 'var(--accent-orange-solid)' : 'rgba(17,18,21,0.12)'}`,
                               background: shelfChip === label ? 'var(--accent-orange-solid)' : '#FFFFFF',
                               color: shelfChip === label ? '#FFFFFF' : 'var(--ink-primary)', cursor: 'pointer',
@@ -1529,7 +1527,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                         </div>
                       )}
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                       <div>
                         <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>MRP Rs. (optional)</label>
                         <input className="input-recessed-box" placeholder="299" value={data.mrp} onChange={(e) => setData({ ...data, mrp: e.target.value })} />
@@ -1619,7 +1617,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                           style={{
                             fontSize: 12,
                             fontWeight: 600,
-                            padding: '7px 12px',
+                            padding: '5px 10px',
                             borderRadius: 9999,
                             border: `1px solid ${on ? 'var(--accent-orange-solid)' : 'rgba(17,18,21,0.12)'}`,
                             background: on ? 'var(--accent-orange-solid)' : '#FFFFFF',
@@ -1671,7 +1669,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                         }}
                         style={{
                           display: 'inline-flex', alignItems: 'center', gap: 6,
-                          fontSize: 12, fontWeight: 600, padding: '7px 12px', borderRadius: 9999,
+                          fontSize: 12, fontWeight: 600, padding: '5px 10px', borderRadius: 9999,
                           border: `1px solid ${on ? 'var(--accent-orange-solid)' : 'rgba(17,18,21,0.12)'}`,
                           background: on ? 'var(--accent-orange-solid)' : '#FFFFFF',
                           color: on ? '#FFFFFF' : 'var(--ink-primary)',
@@ -1699,7 +1697,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               <div>
                 <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Brand Logo &amp; Custom Artwork</span>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6, alignItems: 'center' }}>
-                  <button className="btn-tactile" style={{ padding: '8px 14px', fontSize: 12 }} onClick={() => logoInputRef.current?.click()}>
+                  <button className="btn-tactile" style={{ padding: '6px 12px', fontSize: 12 }} onClick={() => logoInputRef.current?.click()}>
                     <Upload size={14} /> Upload PNG / JPG / SVG
                   </button>
                   <input
@@ -1710,7 +1708,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     onChange={(e) => { handleLogoUpload(e.target.files?.[0]); e.target.value = ''; }}
                   />
                   {data.logoDataUrl && (
-                    <button className="btn-tactile" style={{ padding: '8px 14px', fontSize: 12 }} onClick={() => setData({ ...data, logoDataUrl: '' })}>
+                    <button className="btn-tactile" style={{ padding: '6px 12px', fontSize: 12 }} onClick={() => setData({ ...data, logoDataUrl: '' })}>
                       <Trash2 size={13} /> Remove logo
                     </button>
                   )}
@@ -1771,7 +1769,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   const action = data.qrAction || (data.codeType === 'qr-upi' ? 'upi' : data.codeType === 'qr-whatsapp' ? 'whatsapp' : 'link');
                   if (action === 'link') {
                     return (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
                         <div>
                           <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Destination URL or Text</label>
                           <input className="input-recessed-box" placeholder="https://your-shop.example" value={data.codeValue} onChange={(e) => setData({ ...data, codeValue: e.target.value })} />
@@ -1785,8 +1783,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   }
                   if (action === 'whatsapp') {
                     return (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
-                        <div style={{ display: 'grid', gridTemplateColumns: '90px 1fr', gap: 10 }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: '90px 1fr', gap: 8 }}>
                           <div>
                             <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Country</label>
                             <input className="input-recessed-box" value={data.whatsappCountryCode || '+91'} onChange={(e) => setData({ ...data, whatsappCountryCode: e.target.value })} />
@@ -1813,7 +1811,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   if (action === 'upi') {
                     const vpaOk = isValidVpa(data.codeValue);
                     return (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
                         <div>
                           <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>UPI ID (VPA)</label>
                           <input className="input-recessed-box" placeholder="yourname@okhdfcbank" value={data.codeValue} onChange={(e) => setData({ ...data, codeValue: e.target.value })} />
@@ -1823,7 +1821,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                             </div>
                           )}
                         </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                           <div>
                             <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Payee / Shop Name</label>
                             <input className="input-recessed-box" value={data.upiPayeeName} onChange={(e) => setData({ ...data, upiPayeeName: e.target.value })} />
@@ -1848,7 +1846,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     );
                   }
                   return (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
                       <div>
                         <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Instagram Username</label>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -1901,7 +1899,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                         key={p.id}
                         type="button"
                         className="btn-tactile"
-                        style={{ padding: '7px 12px', fontSize: 12 }}
+                        style={{ padding: '5px 10px', fontSize: 12 }}
                         onClick={() => {
                           setSerialPrefix(p.prefix);
                           setSerialStart(p.start);
@@ -1912,7 +1910,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                       </button>
                     ))}
                   </div>
-                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginTop: 10 }}>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 10 }}>
                     <label style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>
                       Prefix:{' '}
                       <input value={serialPrefix} onChange={(e) => setSerialPrefix(e.target.value)} style={{ width: 72, padding: '4px 8px', borderRadius: 8, border: '1px solid #ccc' }} />
@@ -1933,7 +1931,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   </div>
                   <button
                     className="btn-tactile"
-                    style={{ padding: '8px 14px', fontSize: 12, marginTop: 10 }}
+                    style={{ padding: '6px 12px', fontSize: 12, marginTop: 10 }}
                     onClick={() => {
                       const next = serialStart + totalSlots;
                       setSerialStart(next);
@@ -2042,7 +2040,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
                     Text Scale — {Math.round((data.textScale || 1) * 100)}%
                   </label>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}>
                     <input
                       type="range"
                       min={80}
@@ -2141,7 +2139,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     </button>
                   ))}
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
                   <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Display Units</span>
                   <div className="segmented-group">
                     {(['mm', 'in'] as const).map((u) => (
@@ -2212,9 +2210,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 </button>
               )}
               <hr className="dotted-divider" />
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <div style={{ fontWeight: 600, fontSize: 13 }}>Custom Grid Builder</div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                   {(
                     [
                       ['pageW', 'Page Width (mm)'],
@@ -2250,7 +2248,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     Label: {Math.round(computedLabelW * 10) / 10} × {Math.round(computedLabelH * 10) / 10} mm
                   </div>
                 ) : (
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                     <div>
                       <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Label Width (mm)</label>
                       <input type="number" step={0.5} min={1} className="input-recessed-box" value={customForm.labelW} onChange={(e) => setCustomForm({ ...customForm, labelW: parseFloat(e.target.value) || 1 })} />
@@ -2267,9 +2265,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               </div>
               <hr className="dotted-divider" />
               {/* Grid Dimensions editor (in current display units) */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <div style={{ fontWeight: 600, fontSize: 13 }}>Grid Dimensions — {units === 'in' ? 'inches' : 'mm'}</div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                   {(
                     [
                       ['cols', 'Columns'],
@@ -2383,7 +2381,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                         aria-pressed={(data.dieCutShape || 'rounded') === s}
                         onClick={() => setData({ ...data, dieCutShape: s, dieCutRadiusMm: s === 'rounded' ? data.dieCutRadiusMm ?? 3 : data.dieCutRadiusMm })}
                         style={{
-                          minHeight: 44, padding: '8px 14px', borderRadius: 999, border: '1px solid #ccc', cursor: 'pointer', textTransform: 'capitalize',
+                          minHeight: 36, padding: '6px 12px', borderRadius: 999, border: '1px solid #ccc', cursor: 'pointer', textTransform: 'capitalize',
                           background: (data.dieCutShape || 'rounded') === s ? 'var(--ink-primary)' : '#FFFFFF',
                           color: (data.dieCutShape || 'rounded') === s ? '#FFFFFF' : 'var(--ink-primary)',
                         }}
@@ -2393,7 +2391,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     ))}
                   </div>
                   {(data.dieCutShape || 'rounded') === 'rounded' && (
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12 }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
                       Radius (mm):
                       <input
                         type="range"
@@ -2418,9 +2416,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               </div>
               <hr className="dotted-divider" />
               {/* Printer Calibration & Pages */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <div style={{ fontWeight: 600, fontSize: 13 }}>Printer Calibration &amp; Pages</div>
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                   <label style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>
                     Nudge X ({units}):{' '}
                     <input
@@ -2444,7 +2442,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--ink-secondary)' }}>
                     Pages (PDF): {pagesCount}
                   </span>
-                  <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={handleTestGridPdf}>
+                  <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={handleTestGridPdf}>
                     <Printer size={14} /> Test Sheet PDF
                   </button>
                 </div>
@@ -2459,7 +2457,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                           key={p.name}
                           type="button"
                           className="btn-tactile"
-                          style={{ padding: '7px 12px', fontSize: 12, background: activeProfile === p.name ? 'var(--bg-surface-recessed)' : undefined }}
+                          style={{ padding: '5px 10px', fontSize: 12, background: activeProfile === p.name ? 'var(--bg-surface-recessed)' : undefined }}
                           onClick={() => applyPrinterProfile(p.name)}
                         >
                           {p.name} ({p.xMm}, {p.yMm}mm)
@@ -2475,7 +2473,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                       value={profileName}
                       onChange={(e) => setProfileName(e.target.value)}
                     />
-                    <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={savePrinterProfile} disabled={!profileName.trim()}>
+                    <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={savePrinterProfile} disabled={!profileName.trim()}>
                       <Save size={14} /> Save Current
                     </button>
                   </div>
@@ -2688,7 +2686,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             Bluetooth / Wi-Fi printers. Browsers can&apos;t talk to a Bluetooth printer directly, so the
             system dialog is the route; nothing uploads, the sheet prints at 100% scale.
           </p>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
             {[
               { ok: true, text: 'PDF exports at 100% scale — print “Actual Size”, never “Fit to page”.' },
               { ok: calibrationDone, text: calibrationDone ? `Calibration set: X ${calibration.xMm} mm, Y ${calibration.yMm} mm.` : 'Calibration not set — offsets are 0, 0 mm. Run the 20 mm ruler test if prints drift.' },
@@ -2728,6 +2726,23 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
          position. bottom: 26px clears the fixed bottom ruler, left: 24px
          clears the fixed left ruler. */}
       <footer id="export-bar" className={`studio-footer${footerCollapsed ? ' studio-footer--collapsed' : ''}`} ref={footerRef}>
+        {/* Floating hide/show button: a large white square with a big
+            black chevron, floating at the right edge just above the
+            footer — the user's reference. Built from the theme card
+            components: white surface, hairline border, 22px card
+            radius, soft shadow + inset highlight. Drives the same
+            footerCollapsed state as the strip toggle below (one state,
+            two controls). Chevron follows the reference: ^ while the
+            bar is expanded, v once collapsed. */}
+        <button
+          className="studio-footer-fab"
+          onClick={() => setFooterCollapsed((v) => !v)}
+          aria-expanded={!footerCollapsed}
+          aria-label={footerCollapsed ? 'Show bottom bar' : 'Hide bottom bar'}
+          title={footerCollapsed ? 'Show bottom bar' : 'Hide bottom bar'}
+        >
+          {footerCollapsed ? <ChevronDown size={48} strokeWidth={2.5} /> : <ChevronUp size={48} strokeWidth={2.5} />}
+        </button>
         <div className="studio-footer-inner">
           {/* Collapsible rows — grid-template-rows 1fr → 0fr animates the
               hide/show; the slim strip below stays visible either way. */}
@@ -2788,7 +2803,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         />
         <button
           className="btn-tactile"
-          style={{ padding: '7px 12px', fontSize: 12 }}
+          style={{ padding: '5px 10px', fontSize: 12 }}
           onClick={() => {
             const chips = randomSampleChips(1);
             if (chips[0]) setData({ ...data, brandName: chips[0].brand, title: chips[0].title, mrp: chips[0].mrp });
@@ -2796,22 +2811,16 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         >
           <Shuffle size={13} /> Try sample
         </button>
-        <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={() => setViewMode('single')}>
+        <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => setViewMode('single')}>
           Zoom Single Label →
         </button>
-        <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', marginLeft: 'auto' }}>
+        <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'nowrap', marginLeft: 'auto' }}>
           <span style={{ fontSize: 11, fontWeight: 700, background: '#15803D', color: '#FFFFFF', borderRadius: 999, padding: '3px 9px' }}>✓ 100% Scale ({preset.pageWidthMm > 200 ? 'A4' : 'Letter'})</span>
           <span style={{ fontSize: 11, fontWeight: 700, background: marginsSafe ? '#15803D' : '#B45309', color: '#FFFFFF', borderRadius: 999, padding: '3px 9px' }}>{marginsSafe ? '✓ Margins Safe' : '! Grid exceeds page'}</span>
           <span style={{ fontSize: 11, fontWeight: 700, background: data.codeType.startsWith('qr-') && buildSmartQrPayload(data) ? '#15803D' : '#B45309', color: '#FFFFFF', borderRadius: 999, padding: '3px 9px' }}>
             {data.codeType.startsWith('qr-') && buildSmartQrPayload(data) ? '✓ Scannable QR' : '! QR empty'}
           </span>
         </span>
-        <button className="btn-tactile" style={{ padding: '7px 12px', fontSize: 12 }} onClick={() => void handleTestRowPdf()} disabled={isExporting}>
-          Test Row 1
-        </button>
-        <button className="btn-vermilion" style={{ padding: '8px 16px' }} onClick={() => void handleExportPdf()} disabled={isExporting}>
-          <Download size={15} /> Download Print-Ready PDF ({exactQty || (batchActive ? serializedBatch.length : activeCount)} Labels)
-        </button>
           </div>
             </div>
           </div>

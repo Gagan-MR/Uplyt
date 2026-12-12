@@ -540,7 +540,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
           {onOpenCropper && (
             <button
               className="btn-tactile"
-              style={{ padding: '8px 14px', fontSize: 13 }}
+              style={{ padding: '6px 12px', fontSize: 12 }}
               onClick={onOpenCropper}
               title="Crop marketplace shipping PDFs to 4×6 thermal or 4-up A4 — 100% local"
             >
@@ -609,7 +609,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
                   key={t.id}
                   type="button"
                   className="btn-tactile"
-                  style={{ padding: '8px 14px', fontSize: 13, minHeight: 44, background: quickTemplateId === t.id ? 'var(--bg-surface-recessed)' : undefined }}
+                  style={{ padding: '6px 12px', fontSize: 12, minHeight: 32, background: quickTemplateId === t.id ? 'var(--bg-surface-recessed)' : undefined }}
                   onClick={() => {
                     setQuickTemplateId(t.id);
                     const tpl = STARTER_TEMPLATES.find((x) => x.id === t.id);
@@ -631,7 +631,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
                   type="button"
                   className="btn-tactile"
                   aria-pressed={quickTemplateId === t.id}
-                  style={{ padding: '8px 14px', fontSize: 13, minHeight: 44, background: quickTemplateId === t.id ? 'var(--bg-surface-recessed)' : undefined }}
+                  style={{ padding: '6px 12px', fontSize: 12, minHeight: 32, background: quickTemplateId === t.id ? 'var(--bg-surface-recessed)' : undefined }}
                   onClick={() => setQuickTemplateId(t.id)}
                 >
                   {t.label}
@@ -650,7 +650,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
                     key={i}
                     type="button"
                     className="btn-tactile"
-                    style={{ padding: '6px 12px', fontSize: 12, minHeight: 36 }}
+                    style={{ padding: '6px 12px', fontSize: 12, minHeight: 32 }}
                     onClick={() => {
                       setBrand(c.brand);
                       setProduct(c.title);
@@ -686,13 +686,13 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
                     e.target.value = '';
                   }}
                 />
-                <button type="button" className="btn-tactile" style={{ padding: '8px 14px', fontSize: 13, minHeight: 44 }} onClick={() => logoInputRef.current?.click()}>
+                <button type="button" className="btn-tactile" style={{ padding: '6px 12px', fontSize: 12, minHeight: 32 }} onClick={() => logoInputRef.current?.click()}>
                   <Upload size={15} /> {logoDataUrl ? 'Change logo' : 'Upload logo'}
                 </button>
                 {logoDataUrl && (
                   <>
                     <img src={logoDataUrl} alt="Uploaded logo" style={{ height: 28, width: 'auto', maxWidth: 72, objectFit: 'contain' }} />
-                    <button type="button" className="btn-tactile" style={{ padding: '8px 12px', fontSize: 12, minHeight: 44 }} onClick={() => setLogoDataUrl(undefined)}>
+                    <button type="button" className="btn-tactile" style={{ padding: '6px 12px', fontSize: 12, minHeight: 32 }} onClick={() => setLogoDataUrl(undefined)}>
                       Remove
                     </button>
                   </>
@@ -725,13 +725,13 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
               preset={quickSheet}
             />
             <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
-              <button className="btn-vermilion" style={{ flex: 1, minHeight: 44 }} onClick={openQuick}>
+              <button className="btn-vermilion" style={{ flex: 1, minHeight: 36 }} onClick={openQuick}>
                 Open in Studio <ArrowRight size={15} />
               </button>
               <button
                 type="button"
                 className="btn-tactile"
-                style={{ minHeight: 44, padding: '8px 14px', flexShrink: 0 }}
+                style={{ minHeight: 32, padding: '6px 12px', flexShrink: 0 }}
                 title="Open the Studio with this label and send it straight to your printer"
                 onClick={directPrintHero}
               >
@@ -864,7 +864,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
               <button
                 key={job}
                 className={`btn-tactile ${activeJob === job ? 'active' : ''}`}
-                style={{ padding: '7px 14px', fontSize: 13, minHeight: 44 }}
+                style={{ padding: '6px 12px', fontSize: 12, minHeight: 32 }}
                 onClick={() => setActiveJob(job)}
               >
                 {job === 'All' ? 'All jobs' : JOB_GROUPS.find((g) => g.id === job)?.title}
@@ -889,7 +889,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
                   {suggestedTpl.description}
                 </p>
               </div>
-              <button type="button" className="btn-vermilion" style={{ flexShrink: 0, minHeight: 44 }} onClick={() => onOpenStudio(suggestedTpl)}>
+              <button type="button" className="btn-vermilion" style={{ flexShrink: 0, minHeight: 36 }} onClick={() => onOpenStudio(suggestedTpl)}>
                 Open in Studio <ArrowRight size={15} />
               </button>
             </div>
@@ -953,13 +953,13 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
                         </div>
                         <div aria-hidden="true" style={{ borderTop: '1px solid var(--border-hairline)' }} />
                         <div style={{ display: 'flex', gap: 8 }}>
-                          <span className="btn-vermilion" style={{ flex: 1, minHeight: 44 }} aria-hidden="true">
+                          <span className="btn-vermilion" style={{ flex: 1, minHeight: 32 }} aria-hidden="true">
                             Open in Studio <ArrowRight size={15} />
                           </span>
                           <button
                             type="button"
                             className="btn-tactile"
-                            style={{ minHeight: 44, padding: '8px 14px', flexShrink: 0 }}
+                            style={{ minHeight: 32, padding: '6px 12px', flexShrink: 0 }}
                             title={`Print ${tpl.title} — opens the Studio and sends it to your printer`}
                             aria-label={`Print ${tpl.title}`}
                             onClick={(e) => {

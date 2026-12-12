@@ -191,7 +191,7 @@ const LP_FALLBACK_CSS = `
 .lp-logo{height:20px}
 .lp-mark{font-size:18px}
 .lp-fssai{width:16px;height:16px}
-.lp-stamp{padding:2px 6px}
+.lp-stamp{padding:2px 6px;margin-top:3px}
 .lp-hairline{padding-top:4px}
 @container (max-height:165px){.lp-body{-webkit-line-clamp:2 !important}}
 @container (max-height:130px){.lp-body{display:none !important}}
@@ -891,10 +891,12 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
                 border: '1.5px dashed #15803D',
                 color: '#15803D',
                 borderRadius: 2,
-                padding: '0.4cqh 1.5cqw',
-                // When the chip wraps to its own line it needs air above
-                // it or it reads as colliding with the Mfg line.
-                margin: '0.8cqh 0 0 2cqw',
+                padding: '0.7cqh 1.5cqw',
+                // When the chip wraps to its own line it needs real air
+                // above it: at 0.8cqh the gap was ~1px and the stamp read
+                // as colliding with the Mfg line. 2.2cqh is ~0.5x the
+                // footer font size at every label size.
+                margin: '2.2cqh 0 0 2cqw',
                 fontWeight: 600,
                 whiteSpace: 'nowrap',
               }}
