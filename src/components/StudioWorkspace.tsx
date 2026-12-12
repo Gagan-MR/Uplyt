@@ -2942,7 +2942,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             <span className="export-summary">
               {preset.name} · {formatDim(preset.labelWidthMm, units)}×{formatDim(preset.labelHeightMm, units)} · {pagesCount} page{pagesCount === 1 ? '' : 's'}
             </span>
-            <button className="btn-vermilion" onClick={handlePrint} title="Print this sheet now — one tap">
+            <button className="btn-vermilion footer-first" onClick={handlePrint} title="Print this sheet now — one tap">
               <Printer size={15} /> Print
             </button>
             <button className="btn-tactile" onClick={() => void handleTestRowPdf()} disabled={isExporting} title="Print/export only the first row">
@@ -2954,10 +2954,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             <button className="btn-tactile" onClick={() => void handleExportSvg()} disabled={isExporting}>
               <FileText size={15} /> SVG
             </button>
-            <button className="btn-tactile" onClick={handleExportKissSvg} disabled={isExporting} title="Kiss-cut outlines for your plotter — SVG, true mm scale">
+            <button className="btn-tactile footer-first" onClick={handleExportKissSvg} disabled={isExporting} title="Kiss-cut outlines for your plotter — SVG, true mm scale">
               <Scissors size={15} /> Kiss SVG
             </button>
-            <button className="btn-tactile" onClick={handleExportKissDxf} disabled={isExporting} title="Kiss-cut outlines for your plotter — DXF, true mm scale">
+            <button className="btn-tactile footer-first" onClick={handleExportKissDxf} disabled={isExporting} title="Kiss-cut outlines for your plotter — DXF, true mm scale">
               <Scissors size={15} /> Kiss DXF
             </button>
             <button className="btn-tactile" onClick={() => void handleExportZip()} disabled={isExporting} title="All labels as 300 DPI PNGs in one .zip">
@@ -2969,7 +2969,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             <button className="btn-tactile" onClick={() => setShowShareModal(true)} title="Open this exact sheet on PC or phone — no login">
               <Share2 size={15} /> Open on PC
             </button>
-            <button className="btn-tactile" onClick={() => void handleExportPdf()} disabled={isExporting}>
+            <button className="btn-tactile footer-first" onClick={() => void handleExportPdf()} disabled={isExporting}>
               <Download size={15} />
               {isExporting ? 'Rendering…' : `Export 100% PDF (${labelCount})`}
             </button>

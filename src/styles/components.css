@@ -674,8 +674,50 @@ textarea:focus-visible,
   }
   .dock-pill-btn {
     min-width: 40px;
-    padding: 0 10px;
+    /* 5 pills measured 359px wide in a 343px dock at 375px — the
+       Guides pill was cut 16px. 2px less side padding per pill
+       (20px total) makes the whole dock fit without scrolling. */
+    padding: 0 8px;
     flex-shrink: 0;
+  }
+  /* Studio toolbar: on phones the 10 action pills + checklist + qty
+     wrap into 5 rows (~313px at 375px) and push the sheet below the
+     fold. One scrolling row instead — same pattern as the progress
+     strip: the toolbar and its inner divs must not wrap (their inline
+     flexWrap: 'wrap' is overridden with !important) and must not
+     shrink, so the row scrolls sideways at ~50px tall and the sheet
+     comes up the page. */
+  .studio-toolbar {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .studio-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+  .studio-toolbar > div {
+    flex-wrap: nowrap !important;
+    flex-shrink: 0;
+  }
+  /* Footer export row: on phones the 10 export actions scroll as one
+     1074px line, burying Kiss SVG/DXF and Export PDF off-screen with
+     no affordance — the user turned Kiss Cut on and could not find the
+     export. The four essential actions (Print, Kiss SVG, Kiss DXF,
+     Export PDF — .footer-first) come first so they are visible
+     without swiping; the rest stays a swipe away. The export summary
+     duplicates the strip's and is hidden here to make room. */
+  .studio-footer .export-summary {
+    display: none;
+  }
+  .studio-footer-row--export .footer-first {
+    order: -1;
+  }
+  /* Collapsed strip: toggle text + Print + Export PDF measured 418px
+     in a 351px row at 375px, so Export was cut mid-word ("Export
+     100% P"). Icon-only toggle on phones saves ~75px and all three
+     fit without scrolling; the aria-label keeps the meaning. */
+  .studio-footer-toggle span {
+    display: none;
   }
 }
 
