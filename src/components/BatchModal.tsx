@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Download, FileText, Plus, Trash2, Upload, X } from 'lucide-react';
 import type { LabelData } from '../engine/sheetPresets';
-import { parseCsvBatch, SAMPLE_CSV } from '../engine/batchCsv';
+import { parseCsvBatchWithCounts, sampleCsvForTemplate } from '../engine/batchCsv';
 import {
   BATCH_CSV_HEADERS,
   BatchTableRow,
@@ -51,22 +51,27 @@ export const BatchModal: React.FC<BatchModalProps> = ({ template, base, slotsPer
     setUnparsed([]);
   };
 
+  const csvToTableRows = (parsed: { rows: LabelData[]; counts: number[]; notes: string[] }, sourceLabel: string) => {
+    const total = parsed.counts.reduce((s, c) => s + c, 0);
+    loadRows(
+      parsed.rows.map((r, i) => ({
+        title: r.title,
+        subtitle: r.subtitle,
+        notes: r.bodyText,
+        warning: '',
+        barcode: r.codeValue,
+        qrUrl: r.codeType === 'qr-url' ? r.codeValue : '',
+        copies: parsed.counts[i] ?? 1,
+        data: r,
+      })),
+      `${parsed.rows.length} row(s) parsed from ${sourceLabel} — ${total} total label${total === 1 ? '' : 's'} (Count column honoured).${parsed.notes.length > 0 ? ` ${parsed.notes.join(' ')}` : ''}`
+    );
+  };
+
   const handlePaste = () => {
     if (!pasteText.trim()) return;
     if (pasteMode === 'csv') {
-      const parsed = parseCsvBatch(pasteText, base);
-      loadRows(
-        parsed.map((r) => ({
-          title: r.title,
-          subtitle: r.subtitle,
-          notes: r.bodyText,
-          warning: '',
-          barcode: r.codeValue,
-          qrUrl: r.codeType === 'qr-url' ? r.codeValue : '',
-          copies: 1,
-        })),
-        `${parsed.length} row(s) parsed from CSV.`
-      );
+      csvToTableRows(parseCsvBatchWithCounts(pasteText, base), 'CSV');
     } else if (pasteMode === 'tsv') {
       loadRows(parseTsvBatch(pasteText), `${parseTsvBatch(pasteText).length} row(s) parsed from the spreadsheet paste.`);
     } else if (pasteMode === 'free') {
@@ -87,21 +92,21 @@ export const BatchModal: React.FC<BatchModalProps> = ({ template, base, slotsPer
     const reader = new FileReader();
     reader.onload = () => {
       const text = String(reader.result || '');
-      const parsed = parseCsvBatch(text, base);
-      loadRows(
-        parsed.map((r) => ({
-          title: r.title,
-          subtitle: r.subtitle,
-          notes: r.bodyText,
-          warning: '',
-          barcode: r.codeValue,
-          qrUrl: r.codeType === 'qr-url' ? r.codeValue : '',
-          copies: 1,
-        })),
-        `${parsed.length} row(s) loaded from ${file.name}.`
-      );
+      csvToTableRows(parseCsvBatchWithCounts(text, base), file.name);
     };
     reader.readAsText(file);
+  };
+
+  const downloadSampleCsv = () => {
+    const { filename, csv } = sampleCsvForTemplate(template, base);
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setNote(`Sample CSV for "${template.title}" downloaded — 3 example rows with a Count column. Edit the rows, then Upload CSV.`);
   };
 
   const loadSampleDataset = (kind: 'bakery' | 'candle' | 'retail') => {
@@ -144,7 +149,7 @@ export const BatchModal: React.FC<BatchModalProps> = ({ template, base, slotsPer
     const lines = [BATCH_CSV_HEADERS];
     rows.forEach((r) => {
       const esc = (v: string) => (v.includes(',') || v.includes('"') ? `"${v.replace(/"/g, '""')}"` : v);
-      lines.push([r.title, r.subtitle, base.brandName, r.barcode, '', '', '', '', '', '', '', r.notes, r.warning, r.qrUrl, String(r.copies)].map(esc).join(','));
+      lines.push([r.title, r.subtitle, base.brandName, r.barcode, r.data?.mrp ?? '', r.data?.netWeight ?? '', r.data?.mfgDate ?? '', String(r.data?.shelfLifeMonths ?? ''), r.data?.fssaiNumber ?? '', r.data?.dietaryMark ?? '', r.data?.codeType ?? (r.qrUrl ? 'qr-url' : ''), r.notes, r.warning, r.qrUrl, String(r.copies)].map(esc).join(','));
     });
     const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -167,17 +172,24 @@ export const BatchModal: React.FC<BatchModalProps> = ({ template, base, slotsPer
 
   const applyBatch = () => {
     // Wire the table into the existing batch engine: expand copies, then
-    // parseCsvBatch's row shape is rebuilt from the table.
+    // parseCsvBatch's row shape is rebuilt from the table. CSV-imported
+    // rows carry their full parsed data (r.data) so fields the table
+    // does not show (mrp, net weight, FSSAI, dates, code type, …) are
+    // kept; the visible table columns win when edited.
     const expanded: LabelData[] = [];
     rows.forEach((r) => {
+      const d = r.data;
+      const codeType = r.qrUrl ? 'qr-url' : (d?.codeType ?? base.codeType);
+      const codeValue = r.qrUrl ? r.qrUrl : (r.barcode || d?.codeValue || base.codeValue);
       for (let i = 0; i < Math.max(1, r.copies); i++) {
         expanded.push({
           ...base,
-          title: r.title || base.title,
-          subtitle: r.subtitle || base.subtitle,
-          bodyText: r.notes || base.bodyText,
-          codeValue: r.barcode || base.codeValue,
-          codeType: r.qrUrl ? 'qr-url' : base.codeType,
+          ...(d ?? {}),
+          title: r.title || d?.title || base.title,
+          subtitle: r.subtitle || d?.subtitle || base.subtitle,
+          bodyText: r.notes || d?.bodyText || base.bodyText,
+          codeValue,
+          codeType,
         });
       }
     });
@@ -217,6 +229,9 @@ export const BatchModal: React.FC<BatchModalProps> = ({ template, base, slotsPer
           <button className="btn-tactile" style={{ padding: '8px 14px', fontSize: 12 }} onClick={downloadBlankTemplate}>
             <FileText size={14} /> Blank CSV Template
           </button>
+          <button className="btn-tactile" style={{ padding: '8px 14px', fontSize: 12 }} onClick={downloadSampleCsv}>
+            <Download size={14} /> Sample CSV for this label
+          </button>
           <button className="btn-tactile" style={{ padding: '8px 14px', fontSize: 12 }} onClick={previewSample}>
             Preview Sample on Sheet (1-Click)
           </button>
@@ -249,7 +264,7 @@ export const BatchModal: React.FC<BatchModalProps> = ({ template, base, slotsPer
             style={{ resize: 'vertical', fontFamily: 'var(--font-mono)', fontSize: 12 }}
             placeholder={
               pasteMode === 'csv'
-                ? 'title,subtitle,codeValue,mrp\nLemon Pickle,100% Preservative Free,8901234560013,299'
+                ? 'title,subtitle,codeValue,mrp,count\nLemon Pickle,100% Preservative Free,8901234560013,299,12'
                 : pasteMode === 'tsv'
                   ? 'Paste tab-separated rows from Excel / Sheets (Title, Subtitle, Notes, Warning, Barcode, QR URL, Copies)'
                   : pasteMode === 'free'
@@ -263,7 +278,7 @@ export const BatchModal: React.FC<BatchModalProps> = ({ template, base, slotsPer
             <button className="btn-tactile" style={{ padding: '8px 14px', fontSize: 12 }} onClick={handlePaste}>
               Parse &amp; Add Rows
             </button>
-            <button className="btn-tactile" style={{ padding: '8px 14px', fontSize: 12 }} onClick={() => { setPasteText(SAMPLE_CSV); setPasteMode('csv'); }}>
+            <button className="btn-tactile" style={{ padding: '8px 14px', fontSize: 12 }} onClick={() => { setPasteText(sampleCsvForTemplate(template, base).csv); setPasteMode('csv'); }}>
               Load sample CSV
             </button>
           </div>

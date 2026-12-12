@@ -44,6 +44,12 @@ export interface PdfExportOptions {
   exactQty?: number;
   /** Print/export only the first row of labels (test-row print). */
   rowOnly?: boolean;
+  /** Removed slots, keyed `${page}:${slot}` — no design prints there on any page. */
+  removedSlots?: Set<string>;
+  /** Slots filled with the current design, keyed `${page}:${slot}` (batch pages that ran out of rows). */
+  addedSlots?: Set<string>;
+  /** Total sheet pages in the Studio (base sheet + batch pages + added sheets) — the PDF prints at least this many pages. */
+  pageCount?: number;
 }
 
 interface CodeImage {
@@ -1053,7 +1059,7 @@ function drawBackLabel(
 export async function exportSheetToPdf(
   preset: SheetPreset,
   data: LabelData,
-  skippedSlots: Set<number>,
+  skippedSlots: Set<string>,
   calibration: CalibrationOffset,
   showCutGuides = false,
   options: PdfExportOptions = {}
@@ -1072,7 +1078,30 @@ export async function exportSheetToPdf(
   const rowOnly = Boolean(options.rowOnly);
   // Exact qty: total labels capped at exactQty (last page partial).
   const totalLabels = rowOnly ? preset.cols : batch ? batch.length : exactQty || slotsPerPage;
-  const totalPages = Math.max(1, Math.ceil(totalLabels / slotsPerPage));
+  const batchPages = batch ? Math.ceil(batch.length / slotsPerPage) : 0;
+  const basePages = rowOnly ? 1 : Math.max(1, Math.ceil(totalLabels / slotsPerPage));
+  // Exact qty is a hard cap on labels: it governs the page count, so an
+  // added sheet never prints blank pages under a qty cap.
+  const totalPages = rowOnly ? 1 : exactQty && !batch ? Math.ceil(exactQty / slotsPerPage) : Math.max(basePages, options.pageCount ?? 1);
+  // Stop drawing once the requested label count is reached (exact qty /
+  // test row). A batch's own length needs no cap — resolveItem below
+  // returns null past the last row.
+  const cap = rowOnly ? preset.cols : !batch ? exactQty : null;
+  // Per-slot resolution — the SAME rule as the Studio's itemForSlot, so
+  // what prints matches the screen: batch rows on batch pages, the
+  // current design on manually added sheets, nothing on removed slots.
+  const resolveItem = (page: number, slot: number): LabelData | null => {
+    const key = `${page}:${slot}`;
+    if (options.removedSlots?.has(key)) return null;
+    if (options.addedSlots?.has(key)) return data;
+    if (batch) {
+      const g = page * slotsPerPage + slot;
+      if (g < batch.length) return batch[g];
+      if (page < batchPages) return null;
+      return data; // manually added sheet: filled with the current design
+    }
+    return data;
+  };
   const bleedMm = options.bleedMm ?? data.bleedMm ?? (options.duplex ? 2 : 0);
   const cropMarks = options.cropMarks ?? data.cropMarks ?? showCutGuides;
   const cache = new Map<string, CodeImage>();
@@ -1090,15 +1119,12 @@ export async function exportSheetToPdf(
 
   for (let page = 0; page < totalPages; page++) {
     if (page > 0) doc.addPage();
-    const pageItems: LabelData[] = batch
-      ? batch.slice(page * slotsPerPage, (page + 1) * slotsPerPage)
-      : Array.from({ length: slotsPerPage }, () => data);
     // Front page
     for (let slot = 0; slot < slotsPerPage; slot++) {
-      if (page === 0 && skippedSlots.has(slot)) continue;
+      if (skippedSlots.has(`${page}:${slot}`)) continue;
       // Exact qty / test row: stop after the requested labels.
-      if (page * slotsPerPage + slot >= totalLabels) continue;
-      const item = pageItems[slot];
+      if (cap && page * slotsPerPage + slot >= cap) continue;
+      const item = resolveItem(page, slot);
       if (!item) continue;
       const { x, y } = slotXY(slot, false);
       const code = await codeImageForItem(item, cache);
@@ -1120,9 +1146,9 @@ export async function exportSheetToPdf(
     if (options.duplex) {
       doc.addPage();
       for (let slot = 0; slot < slotsPerPage; slot++) {
-        if (page === 0 && skippedSlots.has(slot)) continue;
-        if (page * slotsPerPage + slot >= totalLabels) continue;
-        const item = pageItems[slot];
+        if (skippedSlots.has(`${page}:${slot}`)) continue;
+        if (cap && page * slotsPerPage + slot >= cap) continue;
+        const item = resolveItem(page, slot);
         if (!item) continue;
         const { x, y } = slotXY(slot, true);
         const itemFont = item.language && item.language !== data.language ? await ensureIndicFont(doc, item.language) : indicFont;
@@ -1138,7 +1164,7 @@ export async function exportSheetToPdf(
 export async function exportTestRowPdf(
   preset: SheetPreset,
   data: LabelData,
-  skippedSlots: Set<number>,
+  skippedSlots: Set<string>,
   calibration: CalibrationOffset,
   showCutGuides = false,
   batch?: LabelData[]
@@ -1204,7 +1230,7 @@ export function exportAlignmentTestPdf(preset: SheetPreset): void {
 export async function exportDuplexPdf(
   preset: SheetPreset,
   data: LabelData,
-  skippedSlots: Set<number>,
+  skippedSlots: Set<string>,
   calibration: CalibrationOffset,
   showCutGuides = false,
   batch?: LabelData[]
