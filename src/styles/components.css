@@ -377,6 +377,11 @@ textarea:focus-visible,
   background: var(--bg-surface-primary);
   border-bottom: 1px solid var(--border-hairline);
   overflow-x: auto;
+  /* The Studio's only navigation layer — sticky at the top while the
+     long inspector scrolls, so the steps are always reachable. */
+  position: sticky;
+  top: 0;
+  z-index: 40;
 }
 .progress-step {
   display: inline-flex;
@@ -451,6 +456,50 @@ textarea:focus-visible,
 }
 .studio-footer-row--export {
   border-bottom: 1px solid var(--border-hairline);
+}
+/* Footer hide/show: the two content rows live in a grid row that
+   animates 1fr → 0fr (the inner wrapper clips), so the footer collapses
+   smoothly to the slim strip below. The ResizeObserver on the footer
+   re-measures in both states, so the spacer always matches. */
+.studio-footer-collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 0.3s ease;
+}
+.studio-footer--collapsed .studio-footer-collapse {
+  grid-template-rows: 0fr;
+}
+.studio-footer-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+.studio-footer-strip {
+  border-top: 1px solid var(--border-hairline);
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.studio-footer-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface-recessed);
+  color: var(--ink-secondary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 7px 12px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+.studio-footer-toggle:hover {
+  color: var(--ink-primary);
+  border-color: var(--ink-secondary);
+}
+.studio-footer-toggle svg {
+  transition: transform 0.3s ease;
 }
 .studio-footer .export-summary {
   font-family: var(--font-mono);

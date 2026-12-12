@@ -27,100 +27,6 @@ const JOB_GROUPS: {
   templateIds: string[];
 }[] = [
   {
-    id: 'ship',
-    title: 'Ship It',
-    blurb: 'Parcels, couriers and cartons — out the door, scanned clean.',
-    chipColor: '#111215',
-    templateIds: [
-      'courier-awb',
-      'meesho-sku-3x2',
-      'master-carton-2up',
-      'thermal-packing-slip',
-      'speed-post-4up',
-      'return-gst-sticker',
-      'fragile-seal',
-      'fragile-icon',
-      'unboxing-video-sticker',
-      'awb-air-waybill',
-      'this-side-up-handling',
-      'perishable-cold-chain',
-      'heavy-overweight',
-      'cod-cash-on-delivery',
-      'customs-international',
-      'hazmat-transport-text',
-      'warehouse-bin-rack',
-      'delivery-last-mile',
-      'courier-pouch-seal',
-      'proof-of-delivery',
-      'address-mailing',
-      'return-address-label',
-      'tracking-qr',
-    ],
-  },
-  {
-    id: 'sell',
-    title: 'Sell It',
-    blurb: 'SKUs, MRP and price tags — for shelves, shops and marketplaces.',
-    chipColor: '#C2410C',
-    templateIds: [
-      'sku-barcode-30up',
-      'fba-fnsku',
-      'warehouse-batch-sku',
-      'retail-ean13-pos',
-      'upc-a-retail',
-      'generic-mrp-price',
-      'thermal-price-2x1',
-      'mrp-batch-65up',
-      'boutique-price-65up',
-      'jewellery-price-65up',
-      'stamp-price',
-      'apparel-care-tag',
-      'apparel-hang-tag',
-      'ean8-small-pack',
-      'flipkart-fsn-sku',
-      'shopify-d2c-product',
-      'private-label-product',
-      'bundle-multipack',
-      'clearance-markdown',
-      'sale-discount-sticker',
-      'shelf-edge-talker',
-      'inventory-stocktake',
-      'return-exchange-rma',
-      'warranty-serial',
-      'electronics-product',
-      'toy-product',
-      'stationery-product',
-      'footwear-box',
-      'home-appliance',
-      'mobile-accessory',
-      'book-isbn',
-      'pet-food-treats',
-      'plant-nursery-tag',
-      'weighted-variable-price',
-      'apparel-size-label',
-      'brand-woven-label',
-      'fabric-composition-label',
-      'made-in-origin-label',
-      'kids-baby-clothing-label',
-      'footwear-size-label',
-      'socks-hosiery-label',
-      'underwear-lingerie-label',
-      'sportswear-activewear-label',
-      'uniform-workwear-label',
-      'handloom-handicraft-label',
-      'linen-bedding-label',
-      'gold-jewellery-tag',
-      'diamond-gemstone-tag',
-      'imitation-jewellery-tag',
-      'watch-tag',
-      'pearl-bead-tag',
-      'hallmark-huid-tag',
-      'jewellery-box-label',
-      'loose-stone-cert-label',
-      'bridal-set-tag',
-    ],
-  },
-  {
     id: 'food',
     title: 'Food & Care',
     blurb: 'FSSAI food, skincare and candles — ingredients, expiry and care, done right.',
@@ -213,6 +119,69 @@ const JOB_GROUPS: {
       'water-bottle-name',
       'keychain-sticker',
       'handmade-jewellery-tag',
+    ],
+  },
+  {
+    id: 'sell',
+    title: 'Sell It',
+    blurb: 'SKUs, MRP and price tags — for shelves, shops and marketplaces.',
+    chipColor: '#C2410C',
+    templateIds: [
+      'sku-barcode-30up',
+      'fba-fnsku',
+      'warehouse-batch-sku',
+      'retail-ean13-pos',
+      'upc-a-retail',
+      'generic-mrp-price',
+      'thermal-price-2x1',
+      'mrp-batch-65up',
+      'boutique-price-65up',
+      'jewellery-price-65up',
+      'stamp-price',
+      'apparel-care-tag',
+      'apparel-hang-tag',
+      'ean8-small-pack',
+      'flipkart-fsn-sku',
+      'shopify-d2c-product',
+      'private-label-product',
+      'bundle-multipack',
+      'clearance-markdown',
+      'sale-discount-sticker',
+      'shelf-edge-talker',
+      'inventory-stocktake',
+      'return-exchange-rma',
+      'warranty-serial',
+      'electronics-product',
+      'toy-product',
+      'stationery-product',
+      'footwear-box',
+      'home-appliance',
+      'mobile-accessory',
+      'book-isbn',
+      'pet-food-treats',
+      'plant-nursery-tag',
+      'weighted-variable-price',
+      'apparel-size-label',
+      'brand-woven-label',
+      'fabric-composition-label',
+      'made-in-origin-label',
+      'kids-baby-clothing-label',
+      'footwear-size-label',
+      'socks-hosiery-label',
+      'underwear-lingerie-label',
+      'sportswear-activewear-label',
+      'uniform-workwear-label',
+      'handloom-handicraft-label',
+      'linen-bedding-label',
+      'gold-jewellery-tag',
+      'diamond-gemstone-tag',
+      'imitation-jewellery-tag',
+      'watch-tag',
+      'pearl-bead-tag',
+      'hallmark-huid-tag',
+      'jewellery-box-label',
+      'loose-stone-cert-label',
+      'bridal-set-tag',
     ],
   },
   {
@@ -318,6 +287,37 @@ const JOB_GROUPS: {
       'donation-charity-label',
     ],
   },
+  {
+    id: 'ship',
+    title: 'Ship It',
+    blurb: 'Parcels, couriers and cartons — out the door, scanned clean.',
+    chipColor: '#111215',
+    templateIds: [
+      'courier-awb',
+      'meesho-sku-3x2',
+      'master-carton-2up',
+      'thermal-packing-slip',
+      'speed-post-4up',
+      'return-gst-sticker',
+      'fragile-seal',
+      'fragile-icon',
+      'unboxing-video-sticker',
+      'awb-air-waybill',
+      'this-side-up-handling',
+      'perishable-cold-chain',
+      'heavy-overweight',
+      'cod-cash-on-delivery',
+      'customs-international',
+      'hazmat-transport-text',
+      'warehouse-bin-rack',
+      'delivery-last-mile',
+      'courier-pouch-seal',
+      'proof-of-delivery',
+      'address-mailing',
+      'return-address-label',
+      'tracking-qr',
+    ],
+  },
 ];
 
 
@@ -402,11 +402,11 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
   // Quick-pick template tabs — top templates; tapping one opens the Studio.
   const quickTabs = useMemo(
     () => [
+      { label: 'FSSAI', id: 'fssai-pickle' },
       { label: 'QR Care Card', id: 'candle-care' },
       { label: '4×6 Thermal', id: 'thermal-packing-slip' },
       { label: '65-Up MRP', id: 'mrp-batch-65up' },
       { label: 'Speed Post', id: 'speed-post-4up' },
-      { label: 'FSSAI', id: 'fssai-pickle' },
       { label: 'Avery 5371', id: STARTER_TEMPLATES.find((t) => t.sheetId === 'avery-5371')?.id || 'apparel-care-tag' },
     ],
     []
@@ -433,6 +433,15 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
   const quickSample = useMemo(
     () => randomSampleForTemplate(quickTpl, (Math.random() * 0xffffffff) >>> 0),
     [quickTpl]
+  );
+  // Suggested strip — the best-suggested design, a shortcut to the same
+  // template (not a second gallery copy): FSSAI Food & Pickle Jar Label.
+  const suggestedTpl = STARTER_TEMPLATES.find((t) => t.id === 'fssai-pickle');
+  const suggestedSheet =
+    (suggestedTpl && SHEET_PRESETS.find((s) => s.id === suggestedTpl.sheetId)) || SHEET_PRESETS[0];
+  const suggestedSample = useMemo(
+    () => (suggestedTpl ? randomSampleForTemplate(suggestedTpl, (Math.random() * 0xffffffff) >>> 0) : undefined),
+    [suggestedTpl]
   );
   // The hero label as the user has it right now — typed fields + logo.
   const heroData = {
@@ -862,6 +871,29 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
               </button>
             ))}
           </div>
+
+          {/* Suggested — start here: one quiet row, a shortcut to the FSSAI
+              Food & Pickle Jar Label. The same template also lives in the
+              Food & Care group below — this is not a second copy. */}
+          {suggestedTpl && suggestedSample && (
+            <div className="tactile-card" style={{ display: 'flex', gap: 20, alignItems: 'center', flexWrap: 'wrap', padding: 20, marginBottom: 40 }}>
+              <div style={{ flex: '0 1 320px', minWidth: 'min(320px, 100%)' }}>
+                <LabelPreview data={suggestedSample} preset={suggestedSheet} frameHeight={160} />
+              </div>
+              <div style={{ flex: '1 1 260px', minWidth: 'min(260px, 100%)' }}>
+                <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--ink-secondary)', marginBottom: 6 }}>
+                  Suggested — start here
+                </div>
+                <h3 style={{ fontSize: 18, fontWeight: 600, margin: '0 0 6px', lineHeight: 1.25 }}>{suggestedTpl.title}</h3>
+                <p style={{ fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.5, margin: 0, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
+                  {suggestedTpl.description}
+                </p>
+              </div>
+              <button type="button" className="btn-vermilion" style={{ flexShrink: 0, minHeight: 44 }} onClick={() => onOpenStudio(suggestedTpl)}>
+                Open in Studio <ArrowRight size={15} />
+              </button>
+            </div>
+          )}
 
           {JOB_GROUPS.filter((g) => activeJob === 'All' || activeJob === g.id).map((group) => {
             const templates = group.templateIds

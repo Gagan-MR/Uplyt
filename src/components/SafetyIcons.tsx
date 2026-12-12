@@ -1,29 +1,27 @@
 import React from 'react';
+import {
+  AlertTriangle,
+  BadgeCheck,
+  Ban,
+  Clock,
+  Droplets,
+  Flame,
+  FlaskConical,
+  Heart,
+  Leaf,
+  Recycle,
+  Scissors,
+  Square,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { SAFETY_ICONS, SAFETY_ICON_IDS } from '../engine/labelExtras';
 
 /**
- * Safety icons — Uplyt's own minimal line art (24×24, stroke currentColor).
- * No emoji, no copied icon-font assets. Veg / Non-Veg reuse the FSSAI
- * mark geometry (square + circle / triangle); the rest are simple line
- * drawings: scissors, flame, clock, tub, bleach cross, dry-flat square,
- * dryer cross, allergen triangle, heart-hands, leaf, check-circle,
- * recycle triangle.
+ * Safety icons — lucide-react line icons (24×24, stroke currentColor,
+ * strokeWidth 1.8 to match the old hand-drawn line weight). Veg / Non-Veg
+ * stay hand-drawn: they are the FSSAI regulatory marks (square + circle /
+ * triangle), not icons, and must not be replaced.
  */
-
-const S = (props: React.SVGProps<SVGSVGElement>) => (
-  <svg
-    viewBox="0 0 24 24"
-    width="100%"
-    height="100%"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth={1.8}
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-    {...props}
-  />
-);
 
 function VegIcon() {
   return (
@@ -41,83 +39,19 @@ function NonVegIcon() {
   );
 }
 
-const PATHS: Record<string, React.ReactNode> = {
-  trim: (
-    <S>
-      <circle cx="6" cy="6" r="2.4" />
-      <circle cx="6" cy="18" r="2.4" />
-      <path d="M8.2 7.6 20 19" />
-      <path d="M8.2 16.4 20 5" />
-    </S>
-  ),
-  'flame-safe': (
-    <S>
-      <path d="M12 3.5c1 2.5 4.5 4.5 4.5 8.5a4.5 4.5 0 0 1-9 0c0-1.8.8-3.2 1.8-4.4.3 1 .9 1.7 1.7 2.1.2-2.3.5-4.3 1-6.2Z" />
-    </S>
-  ),
-  'max-4h': (
-    <S>
-      <circle cx="12" cy="12" r="8.5" />
-      <path d="M12 7v5l3.5 2" />
-    </S>
-  ),
-  'hand-wash': (
-    <S>
-      <path d="M4 12h16v2a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6v-2Z" />
-      <path d="M8 12V6.5M12 12V4.5M16 12V7" />
-    </S>
-  ),
-  'no-bleach': (
-    <S>
-      <path d="M9 3h6l1 4h2l-1.5 14h-9L6 7h2l1-4Z" />
-      <path d="M5 5l14 14" />
-    </S>
-  ),
-  'dry-flat': (
-    <S>
-      <rect x="4" y="7" width="16" height="10" rx="1" />
-      <path d="M4 12h16" />
-    </S>
-  ),
-  'no-dryer': (
-    <S>
-      <rect x="4" y="5" width="16" height="14" rx="2" />
-      <circle cx="12" cy="12" r="3.5" />
-      <path d="M5 5l14 14" />
-    </S>
-  ),
-  allergen: (
-    <S>
-      <path d="M12 4 21 20H3L12 4Z" />
-      <path d="M12 10v4.5" />
-      <circle cx="12" cy="17.2" r="0.4" fill="currentColor" />
-    </S>
-  ),
-  handmade: (
-    <S>
-      <path d="M12 20.5S4 15.5 4 10a4.2 4.2 0 0 1 8-1.6A4.2 4.2 0 0 1 20 10c0 5.5-8 10.5-8 10.5Z" />
-      <path d="M12 8.5v6M9.5 11h5" />
-    </S>
-  ),
-  plant: (
-    <S>
-      <path d="M12 21v-8" />
-      <path d="M12 13c0-4-3-6.5-7-6.5 0 4.5 3 6.5 7 6.5Z" />
-      <path d="M12 11c0-3.5 2.5-5.5 6-5.5 0 4-2.5 5.5-6 5.5Z" />
-    </S>
-  ),
-  'cruelty-free': (
-    <S>
-      <circle cx="12" cy="12" r="8.5" />
-      <path d="M8 12.5l2.5 2.5L16 9.5" />
-    </S>
-  ),
-  recycle: (
-    <S>
-      <path d="M7 8l-2.5 4L7 16M7 8h6l2 3.5M17 16l2.5-4L17 8M17 16H9" />
-      <path d="M12 4.5 14 8h-4l2-3.5Z" />
-    </S>
-  ),
+const ICONS: Record<string, LucideIcon> = {
+  trim: Scissors,
+  'flame-safe': Flame,
+  'max-4h': Clock,
+  'hand-wash': Droplets,
+  'no-bleach': FlaskConical,
+  'dry-flat': Square,
+  'no-dryer': Ban,
+  allergen: AlertTriangle,
+  handmade: Heart,
+  plant: Leaf,
+  'cruelty-free': BadgeCheck,
+  recycle: Recycle,
 };
 
 export const SafetyIcon: React.FC<{ id: string; size?: number; color?: string }> = ({
@@ -135,7 +69,13 @@ export const SafetyIcon: React.FC<{ id: string; size?: number; color?: string }>
   };
   if (id === 'veg') return <span style={style}><VegIcon /></span>;
   if (id === 'non-veg') return <span style={style}><NonVegIcon /></span>;
-  return <span style={style}>{PATHS[id] || null}</span>;
+  const Icon = ICONS[id];
+  if (!Icon) return <span style={style} />;
+  return (
+    <span style={style}>
+      <Icon size={size} strokeWidth={1.8} aria-hidden="true" />
+    </span>
+  );
 };
 
 /** The icon row rendered on a label (preview + Studio) — sharp, in the

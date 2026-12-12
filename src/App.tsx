@@ -57,6 +57,7 @@ export function App() {
   if (activeTemplate) {
     return (
       <StudioWorkspace
+        key={activeTemplate.id}
         initialTemplate={activeTemplate}
         autoPrint={autoPrint}
         onBackHome={() => {

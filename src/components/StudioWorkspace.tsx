@@ -7,6 +7,8 @@ import {
   ArrowLeftRight,
   BookOpen,
   Check,
+  ChevronDown,
+  ChevronUp,
   Cloud,
   Copy,
   Crop,
@@ -42,10 +44,8 @@ import {
   SHEET_PRESETS,
   SheetPreset,
   StarterTemplate,
-  careSymbolsText,
   computeBestBefore,
   effectiveCodeValue,
-  effectiveCornerRadiusMm,
   formatDisplayDate,
 } from '../engine/sheetPresets';
 import {
@@ -82,15 +82,15 @@ import {
   formatDim,
   isValidVpa,
   languageDef,
-  paletteColor,
   validateCode128,
   validateEan13,
   validateQrPayload,
   validateUpcA,
 } from '../engine/labelExtras';
 import type { EmblemId, LabelLanguage } from '../engine/labelExtras';
-import { SafetyIcon, SafetyIconRow } from './SafetyIcons';
+import { SafetyIcon } from './SafetyIcons';
 import { Emblem } from './Emblems';
+import { LabelPreview } from './LabelPreview';
 import { BatchModal } from './BatchModal';
 import type { BatchTableRow } from '../engine/batchParse';
 import { ShareModal } from './ShareModal';
@@ -144,6 +144,11 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   // first measurement the CSS fallback (280px / 620px mobile) applies.
   const footerRef = useRef<HTMLElement | null>(null);
   const [footerHeight, setFooterHeight] = useState(0);
+  // Footer hide/show: collapsed = a slim strip (toggle + summary + the
+  // two essential actions) that never blocks content. Default expanded.
+  // The ResizeObserver below measures the footer in both states, so the
+  // spacer always matches the real height.
+  const [footerCollapsed, setFooterCollapsed] = useState(false);
   useLayoutEffect(() => {
     const el = footerRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return undefined;
@@ -159,12 +164,31 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   // every printer — AirPrint on iPhone, Android system printers, and
   // portable Bluetooth / Wi-Fi printers. Browsers cannot talk to a
   // Bluetooth printer directly, so Uplyt never claims to.
+  // Deterministic print: wait for webfonts AND the next two animation
+  // frames before opening the dialog — never a fixed setTimeout. The old
+  // 800ms timer raced font loading and the @page/layout settle, so in
+  // real Chrome the sheet sometimes printed half-set (wrong scale, header
+  // / footer present). fonts.ready + double rAF means the @page size /
+  // margins and the measured sheet zoom are applied before print().
+  const printWhenReady = () => {
+    void (async () => {
+      try {
+        await document.fonts.ready;
+      } catch {
+        /* fonts API unavailable — fall through to the frames below */
+      }
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+      window.print();
+    })();
+  };
   useEffect(() => {
     if (!autoPrint || autoPrintedRef.current) return;
     autoPrintedRef.current = true;
     setViewMode('sheet');
-    const t = window.setTimeout(() => window.print(), 800);
-    return () => window.clearTimeout(t);
+    printWhenReady();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoPrint]);
   const [preset, setPreset] = useState<SheetPreset>(
     () => SHEET_PRESETS.find((s) => s.id === initialTemplate.sheetId) || SHEET_PRESETS[0]
@@ -813,441 +837,22 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     Math.ceil((batchActive ? serializedBatch.length : totalSlots) / Math.max(1, activeCount))
   ) * (duplexEnabled ? 2 : 1);
   const calibrationDone = calibration.xMm !== 0 || calibration.yMm !== 0;
-  const handlePrint = () => window.print();
+  const handlePrint = () => printWhenReady();
   const bestBefore = computeBestBefore(data.mfgDate, data.shelfLifeMonths);
   const mfgFormatted = formatDisplayDate(data.mfgDate);
 
   const itemForSlot = (idx: number): LabelData | null =>
     batchActive ? serializedBatch[idx] ?? null : data;
 
-  const renderLabelCard = (item: LabelData, compact = false, isBack = false, measureRef?: React.Ref<HTMLDivElement>, contentFit?: number) => {
-    const showCodeImg =
-      liveCodeImg !== '' && item.codeValue === data.codeValue && item.codeType === data.codeType;
-    const body = isBack ? (item.backText || '').trim() || item.bodyText : item.bodyText;
-    const itemBestBefore = computeBestBefore(item.mfgDate, item.shelfLifeMonths);
-    const itemMfg = formatDisplayDate(item.mfgDate);
-    // --- Pinterest layout style (V1.1) — same vocabulary as LabelPreview.
-    const layout = item.layoutStyle || 'standard';
-    const serifFont = 'var(--font-serif)';
-    const scriptFont = 'var(--font-script)';
-    const langFont = languageDef(item.language).fontVar;
-    const isIndic = (item.language || 'en') !== 'en';
-    const typoFont =
-      item.typography === 'editorial' ? serifFont : item.typography === 'mono' ? 'var(--font-mono)' : 'var(--font-sans)';
-    const titleFont = isIndic
-      ? langFont
-      : layout === 'script-rules' || layout === 'qr-script'
-        ? scriptFont
-        : layout === 'centred-serif' || item.typography === 'editorial'
-          ? serifFont
-          : item.typography === 'mono'
-            ? 'var(--font-mono)'
-            : 'var(--font-sans)';
-    const centreAll = item.alignment === 'center' || (layout === 'centred-serif' && item.alignment !== 'left');
-    const ruled = layout === 'ruled-grid' || layout === 'script-rules';
-    const showStat = (layout === 'ruled-grid' || layout === 'stamp') && Boolean(item.statValue);
-    const colourBand = layout === 'colour-block';
-    // Inner padding MUST clear the 4% safe-margin boundary on every
-    // side. The old fixed 16px (8px compact) was 3.5% of a 99.1mm
-    // label's width — LESS than the 4% boundary inset — so the dashed
-    // line struck through the first glyph of every line (the "T" of
-    // THE PICKLE PANTRY, the "M" of Mfg) on screen and in print, and
-    // the footer sat on the bottom dashed line. Padding is now
-    // 7% of the label width horizontally and 10% of the height
-    // vertically (the label is drawn at 4.6px/mm, then scaled whole
-    // by the slot / single-view transform, so mm-derived px is exact
-    // at every zoom). Floors keep tiny labels readable.
-    const padV = Math.max(8, Math.round(preset.labelHeightMm * 0.1 * 4.6));
-    const padH = Math.max(10, Math.round(preset.labelWidthMm * 0.07 * 4.6));
-    const hairline = ruled ? { borderTop: '1px solid rgba(17, 18, 21, 0.35)', paddingTop: 4 } : {};
-    const inkSaver = item.inkSaver || item.monochromeThermal;
-    const itemAccent = inkSaver
-      ? '#000000'
-      : paletteColor(item.palette, item.paletteColor) || item.accentColor;
-    const textScale = Math.min(1.3, Math.max(0.8, item.textScale || 1));
-    const ts = (px: number): number => Math.round(px * textScale * 10) / 10;
-    // Category compositions (parity with LabelPreview): barcode-bottom
-    // puts a full-width barcode at the bottom; qr-script is QR-forward
-    // with a coloured QR frame + CTA; food labels get a prominent Veg
-    // mark and a Best-Before stamp chip.
-    const barcodeBottom = layout === 'barcode-bottom';
-    const qrForward = layout === 'qr-script';
-    const foodLabel = item.dietaryMark !== 'none' && (layout === 'ruled-grid' || layout === 'standard' || layout === 'script-rules');
-    const qrFrameColor = item.codeType === 'qr-upi' ? '#15803D' : itemAccent;
-    const expStamp = foodLabel && itemBestBefore ? `BEST BEFORE ${itemBestBefore.toUpperCase()}` : '';
-    // Corner radius: the label carries its own radius at true scale
-    // (4.6 px/mm, uniform) — a circle for round presets, px otherwise.
-    // % radii would go elliptical on wide labels; the slot must NOT
-    // impose its own radius (it used to clip round labels).
-    // Die-cut override (sharp/rounded/circle) wins over the preset.
-    const effRadiusMm = effectiveCornerRadiusMm(item, preset);
-    const isRound = effRadiusMm >= Math.min(preset.labelWidthMm, preset.labelHeightMm) / 2 - 0.01;
-    const labelRadius = isRound ? '50%' : effRadiusMm * 4.6;
-    return (
-      <div
-        style={{
-          width: '100%',
-          height: '100%',
-          backgroundColor: '#FFFFFF',
-          backgroundImage:
-            item.pattern === 'dots'
-              ? 'radial-gradient(circle, rgba(17,18,21,0.10) 1px, transparent 1.4px)'
-              : item.pattern === 'grid'
-                ? 'linear-gradient(rgba(17,18,21,0.07) 1px, transparent 1px), linear-gradient(90deg, rgba(17,18,21,0.07) 1px, transparent 1px)'
-                : item.pattern === 'diagonal'
-                  ? 'repeating-linear-gradient(45deg, rgba(17,18,21,0.06) 0 1px, transparent 1px 14px)'
-                  : item.pattern === 'corners'
-                    ? 'radial-gradient(circle at 0 0, rgba(17,18,21,0.10) 0 18px, transparent 19px), radial-gradient(circle at 100% 0, rgba(17,18,21,0.10) 0 18px, transparent 19px), radial-gradient(circle at 0 100%, rgba(17,18,21,0.10) 0 18px, transparent 19px), radial-gradient(circle at 100% 100%, rgba(17,18,21,0.10) 0 18px, transparent 19px)'
-                    : undefined,
-          backgroundSize: item.pattern === 'dots' || item.pattern === 'grid' ? '16px 16px' : undefined,
-          color: inkSaver ? '#000000' : item.textColor,
-          padding: `${padV}px ${padH}px`,
-          overflow: 'hidden',
-          overflowWrap: 'anywhere',
-          minWidth: 0,
-          fontFamily: isIndic ? langFont : typoFont,
-          // Border style (Finish) overrides the stamp dashed edge when set.
-          border:
-            item.borderStyle === 'thin'
-              ? `1.5px solid ${itemAccent}`
-              : item.borderStyle === 'double'
-                ? `4px double ${itemAccent}`
-                : item.borderStyle === 'dashed'
-                  ? `2px dashed ${itemAccent}`
-                  : layout === 'stamp'
-                    ? `2px dashed ${itemAccent}`
-                    : undefined,
-          borderRadius: labelRadius,
-          boxSizing: 'border-box',
-          position: 'relative',
-        }}
-      >
-        {item.watermark && (
-          <div
-            aria-hidden="true"
-            style={{
-              position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', pointerEvents: 'none',
-              transform: 'rotate(-24deg)', fontFamily: 'var(--font-mono)', fontWeight: 700,
-              fontSize: compact ? 14 : 22, letterSpacing: '0.18em', color: inkSaver ? '#000000' : item.textColor,
-              opacity: 0.09, whiteSpace: 'nowrap', zIndex: 1,
-            }}
-          >
-            {item.watermark.toUpperCase()}
-          </div>
-        )}
-        {item.showMarginBoundary !== false && !compact && (
-          <div
-            aria-hidden="true"
-            className="label-margin-boundary"
-            style={{
-              position: 'absolute', inset: '4%', border: `1px dashed ${itemAccent}`, opacity: 0.45,
-              pointerEvents: 'none', borderRadius: labelRadius, zIndex: 1,
-            }}
-          />
-        )}
-        {/*
-          Content-fit wrapper: the flex column lives HERE, not on the
-          root, so a measured contentFit can shrink the CONTENT inside
-          the fixed-size label box (single view). Scaling the root or
-          its outer wrapper scales box and content together and the
-          overflow ratio never changes — that was the 1× bug: the
-          barcode + footer stayed clipped below the label edge.
-          The wrapper is sized 100/fit % tall and scaled by fit, so its
-          rendered height always equals the label box exactly.
-        */}
-        <div
-          ref={measureRef}
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-            width: '100%',
-            height: contentFit !== undefined && contentFit < 1 ? `${100 / contentFit}%` : '100%',
-            transform: contentFit !== undefined && contentFit < 1 ? `scale(${contentFit})` : undefined,
-            transformOrigin: 'top left',
-            flexShrink: 0,
-            minHeight: 0,
-            minWidth: 0,
-          }}
-        >
-        {layout === 'icon-shipping' && !isBack && (
-          <div
-            style={{
-              background: '#B91C1C',
-              color: '#FFFFFF',
-              fontFamily: 'var(--font-mono)',
-              fontSize: compact ? 8 : 10,
-              fontWeight: 600,
-              letterSpacing: '0.06em',
-              textAlign: 'center',
-              padding: '4px 6px',
-              margin: `-${padV}px -${padH}px 6px`,
-              flexShrink: 0,
-              overflow: 'hidden',
-              whiteSpace: 'nowrap',
-              textOverflow: 'ellipsis',
-            }}
-          >
-            {(item.stripLabel || 'FRAGILE · THIS SIDE UP ↑↑').toUpperCase()}
-          </div>
-        )}
-        {colourBand && !isBack ? (
-          // Colour-block: brand + title live inside the accent band.
-          <div style={{ background: itemAccent, margin: `-${padV}px -${padH}px 0`, padding: `${padV}px ${padH}px 8px`, flexShrink: 0 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
-              <span
-                style={{
-                  fontFamily: 'var(--font-mono)',
-                  fontSize: compact ? 9 : 10,
-                  fontWeight: 600,
-                  letterSpacing: '0.05em',
-                  color: '#FFFFFF',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  minWidth: 0,
-                }}
-              >
-                {item.brandName.toUpperCase()}
-              </span>
-              {item.dietaryMark !== 'none' && (
-                <span
-                  style={{
-                    width: compact ? (foodLabel ? 14 : 12) : (foodLabel ? 16 : 14),
-                    height: compact ? (foodLabel ? 14 : 12) : (foodLabel ? 16 : 14),
-                    aspectRatio: '1 / 1',
-                    border: `1.5px solid #FFFFFF`,
-                    display: 'inline-grid',
-                    placeItems: 'center',
-                    flexShrink: 0,
-                  }}
-                >
-                  <span style={{ width: '55%', height: '55%', aspectRatio: '1 / 1', borderRadius: item.dietaryMark === 'veg' ? '50%' : '0', background: '#FFFFFF' }} />
-                </span>
-              )}
-            </div>
-            <div style={{ fontFamily: titleFont, fontWeight: 600, fontSize: compact ? 12 : 15, lineHeight: 1.2, marginTop: 4, color: '#FFFFFF', minWidth: 0, overflow: 'hidden', overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
-              {item.title}
-            </div>
-          </div>
-        ) : (
-        <div>
-          <div style={{ display: 'flex', justifyContent: centreAll ? 'center' : 'space-between', alignItems: 'center', gap: 4 }}>
-            {item.logoDataUrl ? (
-              <img src={item.logoDataUrl} alt="" style={{ height: compact ? 16 : 22, width: 'auto', maxWidth: 90, objectFit: 'contain', flexShrink: 0 }} />
-            ) : item.emblem ? (
-              <span style={{ color: itemAccent, display: 'inline-flex', flexShrink: 0 }}>
-                <Emblem id={item.emblem} size={compact ? 18 : 24} />
-              </span>
-            ) : null}
-            <span
-              style={{
-                fontFamily: 'var(--font-mono)',
-                fontSize: compact ? 9 : 10,
-                fontWeight: 600,
-                letterSpacing: '0.05em',
-                color: inkSaver ? '#000000' : item.accentColor,
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                minWidth: 0,
-              }}
-            >
-              {item.brandName.toUpperCase()}
-            </span>
-            {isBack ? (
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 8 : 9, fontWeight: 600, color: 'var(--ink-secondary)' }}>
-                BACK
-              </span>
-            ) : (
-              item.dietaryMark !== 'none' && (
-                <span
-                  style={{
-                    width: compact ? (foodLabel ? 14 : 12) : (foodLabel ? 16 : 14),
-                    height: compact ? (foodLabel ? 14 : 12) : (foodLabel ? 16 : 14),
-                    aspectRatio: '1 / 1',
-                    border: `1.5px solid ${item.monochromeThermal ? '#000000' : item.dietaryMark === 'veg' ? '#15803D' : '#9A3412'}`,
-                    display: 'inline-grid',
-                    placeItems: 'center',
-                    flexShrink: 0,
-                  }}
-                >
-                  <span
-                    style={{
-                      width: compact ? 6 : 7,
-                      height: compact ? 6 : 7,
-                      aspectRatio: '1 / 1',
-                      borderRadius: item.dietaryMark === 'veg' ? '50%' : '0',
-                      background: item.monochromeThermal ? '#000000' : item.dietaryMark === 'veg' ? '#15803D' : '#9A3412',
-                    }}
-                  />
-                </span>
-              )
-            )}
-          </div>
-          <div style={{ fontFamily: titleFont, letterSpacing: centreAll ? '0.08em' : undefined, textAlign: centreAll ? 'center' : undefined, fontWeight: 600, fontSize: compact ? 12 : 15, lineHeight: 1.2, marginTop: compact ? 3 : 6, minWidth: 0, overflow: 'hidden', overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: compact ? 2 : 3, WebkitBoxOrient: 'vertical' }}>
-            {item.title}
-          </div>
-        </div>
-        )}
-        {/* Subtitle / stat / body — shared by both branches: the colour
-            band holds brand + title only, never the meta/body. */}
-        <div style={{ minWidth: 0 }}>
-          {!isBack && (item.subtitle || item.netWeight || item.mrp) && (
-            <div style={{ fontSize: compact ? 9 : 11, color: 'var(--ink-secondary)', marginTop: 2, textAlign: centreAll ? 'center' : undefined, minWidth: 0, overflowWrap: 'anywhere', ...hairline }}>
-              {/* "MRP Rs. 220" / "Net: 250g" use non-breaking spaces so
-                  the value never wraps alone onto its own line; wraps
-                  happen at the ' · ' separators instead. */}
-              {[item.subtitle, item.netWeight ? `Net:\u00A0${item.netWeight}` : '', item.mrp ? `MRP Rs.\u00A0${item.mrp}` : '']
-                .filter(Boolean)
-                .join(' · ')}
-            </div>
-          )}
-          {showStat && !isBack && (
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, marginTop: compact ? 2 : 4, justifyContent: centreAll ? 'center' : undefined, ...hairline }}>
-              <span style={{ fontSize: compact ? 14 : 22, fontWeight: 700, lineHeight: 1, color: itemAccent }}>{item.statValue}</span>
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 8 : 9, letterSpacing: '0.08em', color: 'var(--ink-secondary)' }}>{item.statLabel}</span>
-            </div>
-          )}
-          {body && (!compact || preset.labelHeightMm >= 40) && (
-            // Compact slots on roomy labels (>= 40mm tall) show 2 lines of
-            // body too — without it the slot is brand/title at the top,
-            // footer at the bottom, and ~60% empty middle. Tiny slots
-            // (65-up, 21mm) stay top-only so they cannot overflow.
-            // Care cards (centred-serif, roomy): burn/wash steps as rows
-            // with accent square bullets instead of a plain paragraph.
-            centreAll && !compact && body.includes('\n') ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8, ...hairline }}>
-                {body
-                  .split('\n')
-                  .map((l) => l.replace(/^[•\-]\s*/, '').trim())
-                  .filter(Boolean)
-                  .slice(0, 3)
-                  .map((l, i) => (
-                    <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'baseline', justifyContent: 'center', fontSize: 11, lineHeight: 1.4, textAlign: 'center' }}>
-                      <span style={{ width: 7, height: 7, background: itemAccent, flexShrink: 0, display: 'inline-block' }} />
-                      <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{l}</span>
-                    </div>
-                  ))}
-              </div>
-            ) : (
-              <div style={{ fontSize: compact ? 8.5 : 11, lineHeight: 1.4, marginTop: compact ? 4 : 8, whiteSpace: 'pre-line', color: 'var(--ink-primary)', textAlign: centreAll ? 'center' : undefined, minWidth: 0, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: compact ? 2 : 6, WebkitBoxOrient: 'vertical', overflow: 'hidden', ...hairline }}>
-                {body}
-              </div>
-            )
-          )}
-        </div>
-        {/* Care symbols row (text picker) — between body and footer. */}
-        {!isBack && item.careSymbols && item.careSymbols.length > 0 && (
-          <div style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 8 : 9.5, lineHeight: 1.4, marginTop: compact ? 2 : 8, color: 'var(--ink-secondary)', textAlign: centreAll ? 'center' : undefined, minWidth: 0, overflowWrap: 'anywhere' }}>
-            {careSymbolsText(item.careSymbols)}
-          </div>
-        )}
-        {/* Safety icons — only on labels >= 38 mm tall (the >=38mm rule). */}
-        {!isBack && preset.labelHeightMm >= SAFETY_ICON_MIN_HEIGHT_MM && item.safetyIcons && item.safetyIcons.length > 0 && (
-          <div style={{ display: 'flex', justifyContent: centreAll ? 'center' : 'flex-start', marginTop: compact ? 2 : 6 }}>
-            <SafetyIconRow ids={item.safetyIcons} color={itemAccent} size={compact ? 14 : 18} />
-          </div>
-        )}
-        {/* Footer + code. Barcode-bottom tags: footer line, then a
-            full-width barcode. Everything else: footer left, code right. */}
-        {barcodeBottom && !isBack ? (
-          <div style={{ flexShrink: 0, marginTop: compact ? 4 : 8, minWidth: 0 }}>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 8 : 9.5, fontWeight: 500, lineHeight: 1.3, minWidth: 0, overflowWrap: 'anywhere' }}>
-              {[itemMfg ? `Mfg: ${itemMfg}` : '', item.fssaiNumber ? `FSSAI: ${item.fssaiNumber}` : '', item.serialNumber ? `Serial: ${item.serialNumber}` : '']
-                .filter(Boolean)
-                .join(' · ') || item.footerNote}
-              {expStamp && (
-                <span style={{ display: 'inline-block', border: '1.5px dashed #15803D', color: '#15803D', borderRadius: 2, padding: '1px 6px', margin: '2px 0 0 8px', fontWeight: 600, whiteSpace: 'nowrap' }}>
-                  {expStamp}
-                </span>
-              )}
-            </div>
-            {showCodeImg ? (
-              <img
-                src={liveCodeImg}
-                alt="Generated Barcode"
-                style={{ width: '100%', maxHeight: compact ? 28 : 44, objectFit: 'contain', flexShrink: 0, marginTop: 4 }}
-              />
-            ) : (
-              item.codeValue && (
-                <span style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 8 : 9, fontWeight: 600, color: itemAccent }}>{item.codeValue}</span>
-              )
-            )}
-          </div>
-        ) : (
-          <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 6, marginTop: compact ? 4 : 8, flexShrink: 0 }}>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 8 : 9.5, fontWeight: 500, lineHeight: 1.3, minWidth: 0, overflowWrap: 'anywhere' }}>
-              {isBack
-                ? [item.serialNumber ? `Serial: ${item.serialNumber}` : '', item.footerNote].filter(Boolean).join(' · ')
-                : [itemMfg ? `Mfg: ${itemMfg}` : '', expStamp ? '' : itemBestBefore ? `Exp: ${itemBestBefore}` : '', item.fssaiNumber ? `FSSAI: ${item.fssaiNumber}` : '', item.serialNumber ? `Serial: ${item.serialNumber}` : '']
-                    .filter(Boolean)
-                    .join(' · ') || item.footerNote}
-              {expStamp && !isBack && (
-                <span style={{ display: 'inline-block', border: '1.5px dashed #15803D', color: '#15803D', borderRadius: 2, padding: '1px 6px', margin: '2px 0 0 8px', fontWeight: 600, whiteSpace: 'nowrap' }}>
-                  {expStamp}
-                </span>
-              )}
-            </div>
-            {!isBack && showCodeImg && (
-              <span
-                style={{
-                  display: 'inline-flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: 2,
-                  flexShrink: 0,
-                }}
-              >
-                <span
-                  style={{
-                    display: 'inline-block',
-                    padding: qrForward ? 2 : 0,
-                    border: qrForward ? `2px solid ${qrFrameColor}` : undefined,
-                    background: '#FFFFFF',
-                    flexShrink: 0,
-                    lineHeight: 0,
-                  }}
-                >
-                  <img
-                    src={liveCodeImg}
-                    alt="Generated Barcode or QR"
-                    style={{
-                      height: item.codeType.startsWith('qr-') ? (compact ? 34 : 48) : compact ? 26 : 34,
-                      maxWidth: item.codeType.startsWith('qr-') ? (compact ? 34 : 48) : compact ? 96 : 130,
-                      objectFit: 'contain',
-                      flexShrink: 0,
-                    }}
-                  />
-                </span>
-                {item.codeType.startsWith('qr-') &&
-                  (item.qrCaption ||
-                    (item.qrAction === 'upi' && 'Scan to pay via UPI') ||
-                    (item.qrAction === 'whatsapp' && 'WhatsApp to reorder') ||
-                    (item.qrAction === 'instagram' && 'Follow on Instagram')) && (
-                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 7 : 8, fontWeight: 600, letterSpacing: '0.03em', color: itemAccent, textAlign: 'center', lineHeight: 1.2, maxWidth: compact ? 60 : 90, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {(item.qrCaption || (item.qrAction === 'upi' ? 'Scan to pay via UPI' : item.qrAction === 'whatsapp' ? 'WhatsApp to reorder' : 'Follow on Instagram')).toUpperCase()}
-                    </span>
-                  )}
-              </span>
-            )}
-            {!isBack && !showCodeImg && item.codeValue && (
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 8 : 9, color: 'var(--ink-secondary)' }}>
-                {item.codeValue}
-              </span>
-            )}
-          </div>
-        )}
-        {/* QR-forward CTA line (pay / review cards). */}
-        {qrForward && !isBack && item.footerNote && (
-          <div style={{ fontFamily: 'var(--font-mono)', fontSize: compact ? 8 : 9.5, fontWeight: 600, letterSpacing: '0.04em', color: itemAccent, textAlign: 'center', marginTop: 6, flexShrink: 0, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
-            {item.footerNote.toUpperCase()}
-          </div>
-        )}
-        </div>
-      </div>
-    );
-  };
+  // The real generated barcode/QR image for a slot — only when the slot's
+  // code is the current label's code (liveCodeImg is generated for the
+  // edited label). Otherwise the shared renderer shows the code value as
+  // plain text, never a fake barcode.
+  const codeImgFor = (item: LabelData): string | undefined =>
+    liveCodeImg !== '' && item.codeValue === data.codeValue && item.codeType === data.codeType
+      ? liveCodeImg
+      : undefined;
+
 
   /* Print exact-scale zoom for the single-label card: the card is drawn
      on screen at labelWidthMm × singleCardScale px; true print is 96dpi
@@ -1290,9 +895,13 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             <ArrowLeft size={15} /> Back
           </button>
           <div>
-            <div style={{ fontWeight: 600, fontSize: 15 }}>{preset.name}</div>
+            {/* Template name first — this is the design the user opened,
+                not just the sheet preset. (Opening any template used to
+                show only the preset name here, so every open read the
+                same.) */}
+            <div style={{ fontWeight: 600, fontSize: 15 }}>{initialTemplate.title}</div>
             <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)' }}>
-              {preset.pageWidthMm}×{preset.pageHeightMm}mm · {activeCount}/{totalSlots} active slots
+              {preset.name} · {preset.pageWidthMm}×{preset.pageHeightMm}mm · {activeCount}/{totalSlots} active slots
               {batchActive ? ` · Batch ${serializedBatch.length} rows` : ''}
               {duplexEnabled ? ' · Duplex' : ''}
             </div>
@@ -1456,7 +1065,11 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         </div>
       </header>
 
-      {/* 4-step progress — Sheet → Content → Batch → Print */}
+      {/* The Studio's ONE navigation layer — Sheet → Content → Style →
+          Print. The old second layer (Content / Style / Sheet & Grid tabs
+          in the inspector) is gone: these four steps set the same
+          inspector panel, so there is no second set of tabs to disagree
+          with. Print scrolls to the export footer. */}
       <nav className="progress-strip" aria-label="Studio steps">
         {(
           [
@@ -1783,37 +1396,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         }}
       >
         <aside className="tactile-card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(3, 1fr)',
-              gap: 6,
-              background: 'var(--bg-surface-recessed)',
-              padding: 5,
-              borderRadius: 999,
-            }}
-          >
-            {(['content', 'style', 'sheet'] as const).map((tab) => (
-              <button
-                key={tab}
-                onClick={() => setActiveTab(tab)}
-                style={{
-                  border: 'none',
-                  borderRadius: 999,
-                  padding: '8px 6px',
-                  fontSize: 12,
-                  fontWeight: 600,
-                  textTransform: 'capitalize',
-                  cursor: 'pointer',
-                  background: activeTab === tab ? '#FFFFFF' : 'transparent',
-                  color: activeTab === tab ? 'var(--ink-primary)' : 'var(--ink-secondary)',
-                  boxShadow: activeTab === tab ? 'var(--shadow-tactile-raised)' : 'none',
-                }}
-              >
-                {tab === 'sheet' ? 'Sheet & Grid' : tab}
-              </button>
-            ))}
-          </div>
+          {/* (No tab row here — the progress strip above is the Studio's
+              only navigation; it sets activeTab. The panels below switch
+              on the same state.) */}
 
           {activeTab === 'content' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -2985,7 +2570,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   transformOrigin: 'top left',
                 }}
               >
-                {renderLabelCard(data, false, side === 'back', singleInnerRef, singleFit)}
+                {<LabelPreview data={data} preset={preset} variant="studio" isBack={side === 'back'} codeImg={liveCodeImg || undefined} contentRef={singleInnerRef} contentFit={singleFit} />}
               </div>
             </div>
           ) : (
@@ -3057,7 +2642,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                           flexShrink: 0,
                         }}
                       >
-                        {renderLabelCard(item, preset.labelHeightMm < 40, side === 'back')}
+                        {<LabelPreview data={item} preset={preset} variant="studio" isBack={side === 'back'} compact={preset.labelHeightMm < 40} codeImg={codeImgFor(item)} />}
                       </div>
                     ) : (
                       <div style={{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--ink-muted)' }}>
@@ -3142,8 +2727,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
          and never clip; the footer stays reachable at every scroll
          position. bottom: 26px clears the fixed bottom ruler, left: 24px
          clears the fixed left ruler. */}
-      <footer id="export-bar" className="studio-footer" ref={footerRef}>
+      <footer id="export-bar" className={`studio-footer${footerCollapsed ? ' studio-footer--collapsed' : ''}`} ref={footerRef}>
         <div className="studio-footer-inner">
+          {/* Collapsible rows — grid-template-rows 1fr → 0fr animates the
+              hide/show; the slim strip below stays visible either way. */}
+          <div className="studio-footer-collapse">
+            <div className="studio-footer-collapse-inner">
           <div className="studio-footer-row studio-footer-row--export">
             <span className="export-summary">
               {preset.name} · {formatDim(preset.labelWidthMm, units)}×{formatDim(preset.labelHeightMm, units)} · {pagesCount} page{pagesCount === 1 ? '' : 's'}
@@ -3224,6 +2813,37 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           <Download size={15} /> Download Print-Ready PDF ({exactQty || (batchActive ? serializedBatch.length : activeCount)} Labels)
         </button>
           </div>
+            </div>
+          </div>
+          {/* Slim strip — always visible: the hide/show toggle, the sheet
+              summary, and (only while collapsed) the two essential
+              actions, so the collapsed footer can still print + export. */}
+          <div className="studio-footer-row studio-footer-strip">
+            <button
+              className="studio-footer-toggle"
+              onClick={() => setFooterCollapsed((v) => !v)}
+              aria-expanded={!footerCollapsed}
+              aria-label={footerCollapsed ? 'Show footer actions' : 'Hide footer actions'}
+              title={footerCollapsed ? 'Show footer actions' : 'Hide footer actions'}
+            >
+              {footerCollapsed ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              <span>{footerCollapsed ? 'Show actions' : 'Hide'}</span>
+            </button>
+            <span className="export-summary">
+              {preset.name} · {formatDim(preset.labelWidthMm, units)}×{formatDim(preset.labelHeightMm, units)} · {pagesCount} page{pagesCount === 1 ? '' : 's'}
+            </span>
+            {footerCollapsed && (
+              <>
+                <button className="btn-vermilion" onClick={handlePrint} title="Print this sheet now — one tap">
+                  <Printer size={16} /> Print
+                </button>
+                <button className="btn-tactile" onClick={() => void handleExportPdf()} disabled={isExporting}>
+                  <Download size={15} />
+                  {isExporting ? 'Rendering…' : `Export 100% PDF (${exactQty || (batchActive ? serializedBatch.length : activeCount)})`}
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </footer>
 
@@ -3271,8 +2891,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               </button>
             </div>
             <div style={{ fontSize: 14, lineHeight: 1.7, color: 'var(--ink-secondary)', marginTop: 12 }}>
-              <p><strong>1. Print at 100% / Actual Size.</strong> Never &ldquo;Fit to page&rdquo; — the PDF is already at true size.</p>
-              <p><strong>2. Match the paper size.</strong> In the print dialog, set the paper size to your sheet — e.g. 4&times;6&Prime; for thermal shipping labels, A4 for A4 sheets. If the dialog stays on A4, a 4&times;6&Prime; label prints true-size but small in the middle of the page. Under More settings, set Margins to Default and turn OFF &ldquo;Headers and footers&rdquo; — otherwise the date, title and URL print on your label sheet.</p>
+              <p><strong>1. Print at 100% / Actual Size.</strong> Never &ldquo;Fit to page&rdquo; — the sheet is already at true size.</p>
+              <p><strong>2. Paper size, margins &amp; headers are set for you.</strong> Uplyt tells the browser the exact sheet size — A4, Letter, or 4&times;6&Prime; thermal — with zero margins, and waits for fonts to load before opening the dialog. No date, title or URL prints on your sheet, and there is nothing to set under More settings. Just check the dialog&rsquo;s paper size matches your sheet (a 4&times;6&Prime; label on A4 paper prints true-size but small in the middle of the page).</p>
               <p><strong>3. One-tap print.</strong> Tap Print and your phone or computer&apos;s print dialog does the rest — it lists AirPrint printers on iPhone and Android system printers, including portable Bluetooth / Wi-Fi printers. Browsers can&apos;t talk to a Bluetooth printer directly, so the system dialog is the route.</p>
               <p><strong>4. Test first.</strong> Print Row 1 only, or download the Test Grid PDF and hold it over your sticker sheet against a window. If it drifts, nudge X/Y by 0.5 mm in calibration.</p>
               <p><strong>5. Nothing uploads.</strong> Every label, barcode and QR is generated on this device.</p>

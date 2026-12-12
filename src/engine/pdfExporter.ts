@@ -114,43 +114,53 @@ export function drawEmblem(
   doc.setLineWidth(0.4);
   const r = size / 2;
   if (id === 'botanical') {
+    // Sprout: stem with two leaves.
     doc.line(cx, cy + r, cx, cy - r * 0.4);
     doc.ellipse(cx - r * 0.45, cy - r * 0.3, r * 0.45, r * 0.25);
     doc.ellipse(cx + r * 0.45, cy - r * 0.5, r * 0.4, r * 0.22);
   } else if (id === 'candle-glow') {
-    doc.rect(cx - r * 0.6, cy - r * 0.1, r * 1.2, r * 1.1);
-    doc.circle(cx, cy - r * 0.45, r * 0.28, 'F');
+    // Flame: teardrop outline (pointed tip, round base) + inner flame dot.
+    doc.line(cx, cy - r, cx - r * 0.55, cy + r * 0.35);
+    doc.line(cx, cy - r, cx + r * 0.55, cy + r * 0.35);
+    doc.ellipse(cx, cy + r * 0.35, r * 0.55, r * 0.4);
+    doc.circle(cx, cy + r * 0.15, r * 0.22, 'F');
   } else if (id === 'wax-crest') {
-    doc.circle(cx, cy, r, 'D');
-    doc.circle(cx, cy, r * 0.55, 'D');
-    doc.line(cx - r * 0.3, cy, cx + r * 0.3, cy);
-    doc.line(cx, cy - r * 0.3, cx, cy + r * 0.3);
+    // Stamp: handle on top, flat base below.
+    doc.rect(cx - r * 0.22, cy - r, r * 0.44, r * 0.55);
+    doc.line(cx - r * 0.45, cy - r * 0.45, cx + r * 0.45, cy - r * 0.45);
+    doc.rect(cx - r * 0.85, cy + r * 0.15, r * 1.7, r * 0.7);
+    doc.line(cx - r * 0.45, cy + r * 0.5, cx + r * 0.45, cy + r * 0.5);
   } else if (id === 'atelier-mark') {
-    doc.line(cx, cy - r, cx + r * 0.85, cy + r);
-    doc.line(cx, cy - r, cx - r * 0.85, cy + r);
-    doc.line(cx - r * 0.35, cy + r * 0.3, cx + r * 0.35, cy + r * 0.3);
+    // PenTool: pen nib — pointed tip, side edges, centre hole.
+    doc.line(cx, cy + r, cx - r * 0.6, cy - r * 0.1);
+    doc.line(cx, cy + r, cx + r * 0.6, cy - r * 0.1);
+    doc.line(cx - r * 0.6, cy - r * 0.1, cx - r * 0.35, cy - r * 0.7);
+    doc.line(cx + r * 0.6, cy - r * 0.1, cx + r * 0.35, cy - r * 0.7);
+    doc.line(cx - r * 0.35, cy - r * 0.7, cx + r * 0.35, cy - r * 0.7);
+    doc.circle(cx, cy - r * 0.15, r * 0.18, 'D');
   }
 }
 
 // ---------------------------------------------------------------- safety icons
 /** Which safety icons are drawn as true PDF vectors vs text badges.
- * Vector: veg, non-veg, max-4h, no-bleach, dry-flat, no-dryer, allergen,
- * cruelty-free, recycle. Text badge: trim, flame-safe, hand-wash,
- * handmade, plant (their line art does not reduce cleanly to jsPDF
- * primitives at 4mm). Reported honestly — never faked as drawn icons. */
+ * Every icon now has a vector drawing matching its Lucide concept
+ * (scissors, flame, clock, droplets, flask, square, ban, alert
+ * triangle, heart, leaf, badge-check, recycle) — the text badge below
+ * remains only as the fallback for an unknown id. Veg / Non-Veg keep
+ * the hand-drawn FSSAI mark geometry. */
 export const SAFETY_ICON_PDF_MODE: Record<string, 'vector' | 'badge'> = {
   veg: 'vector',
   'non-veg': 'vector',
-  trim: 'badge',
-  'flame-safe': 'badge',
+  trim: 'vector',
+  'flame-safe': 'vector',
   'max-4h': 'vector',
-  'hand-wash': 'badge',
+  'hand-wash': 'vector',
   'no-bleach': 'vector',
   'dry-flat': 'vector',
   'no-dryer': 'vector',
   allergen: 'vector',
-  handmade: 'badge',
-  plant: 'badge',
+  handmade: 'vector',
+  plant: 'vector',
   'cruelty-free': 'vector',
   recycle: 'vector',
 };
@@ -175,23 +185,63 @@ function drawSafetyIcon(doc: jsPDF, id: string, x: number, yTop: number, size: n
         doc.rect(x, yTop, size, size);
         doc.triangle(cx, yTop + size * 0.18, x + size * 0.78, yTop + size * 0.82, x + size * 0.22, yTop + size * 0.82, 'F');
         break;
+      case 'trim':
+        // Scissors: two finger rings + crossing blades.
+        doc.circle(x + size * 0.22, yTop + size * 0.22, size * 0.13, 'D');
+        doc.circle(x + size * 0.22, yTop + size * 0.78, size * 0.13, 'D');
+        doc.line(x + size * 0.32, yTop + size * 0.3, x + size * 0.9, yTop + size * 0.85);
+        doc.line(x + size * 0.32, yTop + size * 0.7, x + size * 0.9, yTop + size * 0.15);
+        break;
+      case 'flame-safe':
+        // Flame: teardrop outline (pointed tip, round base).
+        doc.line(cx, yTop + size * 0.08, x + size * 0.18, yTop + size * 0.65);
+        doc.line(cx, yTop + size * 0.08, x + size * 0.82, yTop + size * 0.65);
+        doc.ellipse(cx, yTop + size * 0.65, size * 0.32, size * 0.22);
+        break;
+      case 'hand-wash':
+        // Droplets: two teardrops side by side.
+        doc.circle(x + size * 0.3, yTop + size * 0.62, size * 0.17, 'D');
+        doc.line(x + size * 0.3, yTop + size * 0.18, x + size * 0.15, yTop + size * 0.55);
+        doc.line(x + size * 0.3, yTop + size * 0.18, x + size * 0.45, yTop + size * 0.55);
+        doc.circle(x + size * 0.72, yTop + size * 0.62, size * 0.17, 'D');
+        doc.line(x + size * 0.72, yTop + size * 0.18, x + size * 0.57, yTop + size * 0.55);
+        doc.line(x + size * 0.72, yTop + size * 0.18, x + size * 0.87, yTop + size * 0.55);
+        break;
       case 'max-4h':
         doc.circle(cx, cy, size * 0.45, 'D');
         doc.line(cx, cy, cx, yTop + size * 0.2);
         doc.line(cx, cy, cx + size * 0.25, cy + size * 0.15);
         break;
       case 'no-bleach':
-        doc.rect(x, yTop, size, size);
-        doc.line(x + size * 0.15, yTop + size * 0.15, x + size * 0.85, yTop + size * 0.85);
+        // FlaskConical: conical flask — neck, sloping sides, flat base.
+        doc.line(cx - size * 0.14, yTop + size * 0.12, cx - size * 0.14, yTop + size * 0.35);
+        doc.line(cx + size * 0.14, yTop + size * 0.12, cx + size * 0.14, yTop + size * 0.35);
+        doc.line(cx - size * 0.14, yTop + size * 0.35, x + size * 0.12, yTop + size * 0.88);
+        doc.line(cx + size * 0.14, yTop + size * 0.35, x + size * 0.88, yTop + size * 0.88);
+        doc.line(x + size * 0.12, yTop + size * 0.88, x + size * 0.88, yTop + size * 0.88);
+        doc.line(x + size * 0.2, yTop + size * 0.62, x + size * 0.8, yTop + size * 0.62);
         break;
       case 'dry-flat':
+        // Square: plain square outline (Lucide Square).
         doc.rect(x, yTop, size, size);
-        doc.line(x, cy, x + size, cy);
         break;
       case 'no-dryer':
-        doc.rect(x, yTop, size, size);
-        doc.circle(cx, cy, size * 0.2, 'D');
-        doc.line(x + size * 0.1, yTop + size * 0.1, x + size * 0.9, yTop + size * 0.9);
+        // Ban: circle with a diagonal slash.
+        doc.circle(cx, cy, size * 0.45, 'D');
+        doc.line(x + size * 0.18, yTop + size * 0.18, x + size * 0.82, yTop + size * 0.82);
+        break;
+      case 'handmade':
+        // Heart: two lobes + point at the bottom.
+        doc.circle(x + size * 0.32, yTop + size * 0.36, size * 0.19, 'D');
+        doc.circle(x + size * 0.68, yTop + size * 0.36, size * 0.19, 'D');
+        doc.line(x + size * 0.15, yTop + size * 0.45, cx, yTop + size * 0.9);
+        doc.line(x + size * 0.85, yTop + size * 0.45, cx, yTop + size * 0.9);
+        break;
+      case 'plant':
+        // Leaf: pointed oval + stem.
+        doc.ellipse(cx, cy - size * 0.05, size * 0.3, size * 0.2);
+        doc.line(cx, cy + size * 0.15, cx, yTop + size * 0.9);
+        doc.line(cx, cy + size * 0.05, x + size * 0.82, yTop + size * 0.3);
         break;
       case 'allergen':
         doc.triangle(cx, yTop + size * 0.1, x + size * 0.9, yTop + size * 0.9, x + size * 0.1, yTop + size * 0.9, 'D');
@@ -205,7 +255,16 @@ function drawSafetyIcon(doc: jsPDF, id: string, x: number, yTop: number, size: n
         doc.line(cx - size * 0.05, cy + size * 0.2, x + size * 0.8, yTop + size * 0.2);
         break;
       case 'recycle':
-        doc.triangle(cx, yTop + size * 0.1, x + size * 0.9, yTop + size * 0.9, x + size * 0.1, yTop + size * 0.9, 'D');
+        // Recycle: three chasing arrows around a triangle.
+        doc.line(cx, yTop + size * 0.12, x + size * 0.82, yTop + size * 0.78);
+        doc.line(x + size * 0.82, yTop + size * 0.78, x + size * 0.68, yTop + size * 0.72);
+        doc.line(x + size * 0.82, yTop + size * 0.78, x + size * 0.82, yTop + size * 0.62);
+        doc.line(x + size * 0.78, yTop + size * 0.88, x + size * 0.22, yTop + size * 0.88);
+        doc.line(x + size * 0.22, yTop + size * 0.88, x + size * 0.32, yTop + size * 0.74);
+        doc.line(x + size * 0.22, yTop + size * 0.88, x + size * 0.38, yTop + size * 0.88);
+        doc.line(x + size * 0.18, yTop + size * 0.78, cx, yTop + size * 0.12);
+        doc.line(cx, yTop + size * 0.12, x + size * 0.14, yTop + size * 0.22);
+        doc.line(cx, yTop + size * 0.12, cx + size * 0.14, yTop + size * 0.22);
         break;
       default:
         break;
@@ -675,7 +734,8 @@ function drawLabel(
       });
     }
     // Safety icons (≥38 mm tall only — the same rule as on screen):
-    // vector shapes where feasible, small text badges otherwise.
+    // vector shapes matching the Lucide concepts (text badge only as
+    // the fallback for an unknown id).
     const safetyIds = (item.safetyIcons || []).filter((id) => SAFETY_ICONS.some((s) => s.id === id)).slice(0, 4);
     if (h >= SAFETY_ICON_MIN_HEIGHT_MM && safetyIds.length > 0) {
       const iconSize = 4.5;
