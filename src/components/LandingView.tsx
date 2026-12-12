@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { ArrowRight, Crop, Dices, Printer, Search, Sparkles } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { ArrowRight, ChevronDown, Crop, Dices, Printer, Search, Sparkles, Upload } from 'lucide-react';
 import { LabelData, SHEET_PRESETS, STARTER_TEMPLATES, StarterTemplate } from '../engine/sheetPresets';
 import { randomHeroSample, randomSampleChips, randomSampleForTemplate } from '../engine/randomSamples';
 import { LabelPreview } from './LabelPreview';
@@ -321,6 +321,67 @@ const JOB_GROUPS: {
 ];
 
 
+/** "How it prints" capabilities — the features that keep a sheet
+ * aligned and a label scannable. Uplyt's own wording throughout. */
+const CAPABILITIES: { title: string; desc: string }[] = [
+  {
+    title: 'QR stickers that pay & reorder',
+    desc: 'UPI pay, WhatsApp reorder, review and website QRs — one scan, no app, no sign-up. The code is generated in your browser and printed sharp enough to scan off the packet.',
+  },
+  {
+    title: 'FSSAI marks, expiry & MRP',
+    desc: 'Veg and non-veg marks, the 14-digit FSSAI licence number, and a Best-Before date that computes itself from your Mfg date and shelf life — stamped on the label, not typed twice.',
+  },
+  {
+    title: 'CSV barcodes & half-used sheets',
+    desc: 'Paste a batch and every row gets its own barcode and serial. Already peeled half a sheet? Skip the used slots and print only the rest — no wasted labels.',
+  },
+  {
+    title: 'Calibration & 0.5 mm nudge',
+    desc: 'Print a test grid, hold it over your sheet, and nudge X/Y by half a millimetre until it lands. Saved per printer, so the next sheet just works.',
+  },
+  {
+    title: 'Double-sided & bleed',
+    desc: 'Duplex backs are mirrored to match the front, with trim bleed and crop marks. Print one test row first, flip the sheet, and the back lands where it should.',
+  },
+  {
+    title: 'Indic type & vector codes',
+    desc: 'Hindi, Marathi, Gujarati, Tamil, Bengali and Kannada render with embedded fonts — no tofu boxes in the PDF — and every barcode is vector, so it stays crisp at any size.',
+  },
+  {
+    title: 'Free & local-first',
+    desc: 'No account, no upload, no watermark. Everything renders on your device; sign in only if you want your presets synced to the cloud.',
+  },
+];
+
+/** FAQ — Uplyt's own answers. */
+const FAQ_ITEMS: { q: string; a: string }[] = [
+  {
+    q: 'Will my labels line up on Avery, Oddy or plain A4 sheets?',
+    a: 'Yes — every sheet is measured to the millimetre: label size, gaps and margins match the sheet standard. Print from the PDF at 100% / Actual Size (never “Fit to page”) and the grid lands on the die-cut. If a printer drifts, print the test grid once and save a calibration profile for it.',
+  },
+  {
+    q: 'Can I put different barcodes or SKUs on one sheet?',
+    a: 'Yes. Paste a CSV or WhatsApp order list and each row gets its own barcode, MRP and serial — or mix flavours and sizes in one batch. You set the exact quantity, and a partial last page prints only what is left.',
+  },
+  {
+    q: 'How do the QR stickers work?',
+    a: 'Pick the action — pay by UPI, reorder on WhatsApp, leave a review, open a website — and Uplyt builds the QR in your browser. Stick it on the pack and a customer scans it with a normal phone camera; nothing needs an app or an account.',
+  },
+  {
+    q: 'What about FSSAI marks and expiry dates?',
+    a: 'Food labels get the veg or non-veg mark, your 14-digit FSSAI licence number, and a Best-Before date that is worked out from the manufacturing date and shelf life you enter. The stamp is printed on the label, so the date is never a hand-written afterthought.',
+  },
+  {
+    q: 'How do double-sided cards stay aligned?',
+    a: 'Duplex backs are mirrored to the front, so when you flip the sheet the back of each card meets its front. Set trim bleed and crop marks, print one test row first, and check the flip direction your printer expects — long edge or short edge.',
+  },
+  {
+    q: 'Does it work with my thermal printer?',
+    a: 'Yes — 4×6 direct-thermal labels (Rollo, Munbyn, Dymo and similar) are first-class: a black-and-white thermal mode, exact 4×6 output, and a 300 DPI PNG if your printer prefers images. Print through your system dialog at 100% and it comes out at true size.',
+  },
+];
+
 export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCropper }) => {
   const [brand, setBrand] = useState('');
   const [product, setProduct] = useState('');
@@ -328,6 +389,13 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
   const [quickTemplateId, setQuickTemplateId] = useState('fssai-pickle');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeJob, setActiveJob] = useState<string>('All');
+  // Hero logo upload — client-side only: FileReader → data URL into the
+  // same LabelData logo field the Studio uses, so the hero preview shows
+  // the uploaded logo. Nothing is uploaded to any server.
+  const [logoDataUrl, setLogoDataUrl] = useState<string | undefined>(undefined);
+  const logoInputRef = useRef<HTMLInputElement>(null);
+  // FAQ accordion — first answer open by default.
+  const [openFaq, setOpenFaq] = useState<number | null>(0);
   // 1-tap sample chips — random per load, seeded from the random-samples
   // engine. Never fixed names.
   const sampleChips = useMemo(() => randomSampleChips(4), []);
@@ -344,19 +412,52 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
     []
   );
 
+  // Format switcher tabs — switch the hero preview to a representative
+  // template of that sheet format (same setQuickTemplateId mechanism as
+  // the quick-pick tabs, but they only switch the preview — they do not
+  // open the Studio).
+  const formatTabs = useMemo(
+    () => [
+      { label: 'A4 30-Up', id: 'sku-barcode-30up' },
+      { label: '4×6 Thermal', id: 'thermal-packing-slip' },
+      { label: '65-Up', id: 'mrp-batch-65up' },
+    ],
+    []
+  );
+
   const quickTpl = STARTER_TEMPLATES.find((t) => t.id === quickTemplateId) || STARTER_TEMPLATES[0];
   const quickSheet = SHEET_PRESETS.find((s) => s.id === quickTpl.sheetId) || SHEET_PRESETS[0];
-  // Hero preview base: the template's deterministic random sample — never
-  // the fixed demo identity. The typed fields override it when filled.
-  const quickSample = useMemo(() => randomSampleForTemplate(quickTpl), [quickTpl]);
+  // Hero preview base: a fresh random sample per load (and per format
+  // switch) — never the template's deterministic sample and never a fixed
+  // demo identity. The typed fields override it when filled.
+  const quickSample = useMemo(
+    () => randomSampleForTemplate(quickTpl, (Math.random() * 0xffffffff) >>> 0),
+    [quickTpl]
+  );
+  // The hero label as the user has it right now — typed fields + logo.
+  const heroData = {
+    brandName: brand.trim() || quickSample.brandName,
+    title: product.trim() || quickSample.title,
+    mrp: mrp.trim() || quickSample.mrp,
+    ...(logoDataUrl ? { logoDataUrl } : {}),
+  };
 
   const openQuick = () => {
-    const tpl = quickTpl;
-    onOpenStudio(tpl, undefined, {
-      brandName: brand.trim() || quickSample.brandName,
-      title: product.trim() || quickSample.title,
-      mrp: mrp.trim() || quickSample.mrp,
-    });
+    onOpenStudio(quickTpl, undefined, heroData);
+  };
+
+  const directPrintHero = () => {
+    // Same mechanism as a template card's Print button: open the Studio
+    // with the hero label and auto-print once after 800ms (the Studio
+    // guards it with a ref, so it fires once).
+    onOpenStudio(quickTpl, undefined, heroData, true);
+  };
+
+  const onLogoFile = (file: File | undefined) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => setLogoDataUrl(String(reader.result));
+    reader.readAsDataURL(file);
   };
 
   const surpriseMe = () => {
@@ -414,9 +515,18 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
             {STARTER_TEMPLATES.length} templates · Local-First
           </span>
         </div>
-        <nav style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <nav style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <a href="#templates" className="header-nav-link" style={{ textDecoration: 'none', color: 'var(--ink-secondary)', fontSize: 14, fontWeight: 500, padding: '8px 12px' }}>
             Templates
+          </a>
+          <a href="#presets" className="header-nav-link" style={{ textDecoration: 'none', color: 'var(--ink-secondary)', fontSize: 14, fontWeight: 500, padding: '8px 12px' }}>
+            Presets
+          </a>
+          <a href="#how-it-prints" className="header-nav-link" style={{ textDecoration: 'none', color: 'var(--ink-secondary)', fontSize: 14, fontWeight: 500, padding: '8px 12px' }}>
+            How It Prints
+          </a>
+          <a href="#faq" className="header-nav-link" style={{ textDecoration: 'none', color: 'var(--ink-secondary)', fontSize: 14, fontWeight: 500, padding: '8px 12px' }}>
+            FAQ
           </a>
           {onOpenCropper && (
             <button
@@ -464,7 +574,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
               }}
             >
               <Sparkles size={13} color="var(--accent-orange-solid)" />
-              Avery · Oddy A4 · Thermal · Zero Server Upload
+              MAKE IT · PRINT IT · PEEL IT
             </div>
             <h1
               style={{
@@ -475,11 +585,12 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
                 margin: '0 0 18px 0',
               }}
             >
-              Type your product once. Print aligned sheets in 60s.
+              Make a label. Print it at true size.
             </h1>
             <p style={{ fontSize: 16, lineHeight: 1.55, color: 'var(--ink-secondary)', margin: '0 0 28px 0', maxWidth: 500 }}>
-              FSSAI food labels, UPI &amp; WhatsApp QR stickers, Amazon FNSKU tags and courier
-              labels — rendered 100% locally in your browser at exact millimetre scale.
+              Uplyt turns a product name, an MRP and a barcode into exact-millimetre sheets — FSSAI
+              food labels, UPI and WhatsApp QR stickers, FNSKU tags and courier labels — all
+              rendered in your browser. Nothing uploads.
             </p>
 
             {/* Quick-pick template tabs — tap one to open it in the Studio */}
@@ -495,6 +606,24 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
                     const tpl = STARTER_TEMPLATES.find((x) => x.id === t.id);
                     if (tpl) onOpenStudio(tpl);
                   }}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Format switcher — switches the hero preview to a representative
+                template of that sheet format (preview only, no Studio open) */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 20, alignItems: 'center' }} role="group" aria-label="Switch hero preview sheet format">
+              <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--ink-secondary)' }}>FORMAT</span>
+              {formatTabs.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className="btn-tactile"
+                  aria-pressed={quickTemplateId === t.id}
+                  style={{ padding: '8px 14px', fontSize: 13, minHeight: 44, background: quickTemplateId === t.id ? 'var(--bg-surface-recessed)' : undefined }}
+                  onClick={() => setQuickTemplateId(t.id)}
                 >
                   {t.label}
                 </button>
@@ -529,12 +658,38 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
               </label>
               <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
                 Product
-                <input className="input-recessed-box" style={{ marginTop: 6 }} value={product} onChange={(e) => setProduct(e.target.value)} placeholder="e.g. Mixed Pickle" />
+                <input className="input-recessed-box" style={{ marginTop: 6 }} value={product} onChange={(e) => setProduct(e.target.value)} placeholder="e.g. Roasted Almond Butter" />
               </label>
               <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
                 MRP (Rs.) — optional
                 <input className="input-recessed-box" style={{ marginTop: 6 }} value={mrp} onChange={(e) => setMrp(e.target.value)} placeholder="e.g. 299" inputMode="numeric" />
               </label>
+              {/* Logo upload — client-side only, same field the Studio uses */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <input
+                  ref={logoInputRef}
+                  type="file"
+                  accept="image/*"
+                  style={{ display: 'none' }}
+                  aria-label="Upload a logo for the label"
+                  onChange={(e) => {
+                    onLogoFile(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+                <button type="button" className="btn-tactile" style={{ padding: '8px 14px', fontSize: 13, minHeight: 44 }} onClick={() => logoInputRef.current?.click()}>
+                  <Upload size={15} /> {logoDataUrl ? 'Change logo' : 'Upload logo'}
+                </button>
+                {logoDataUrl && (
+                  <>
+                    <img src={logoDataUrl} alt="Uploaded logo" style={{ height: 28, width: 'auto', maxWidth: 72, objectFit: 'contain' }} />
+                    <button type="button" className="btn-tactile" style={{ padding: '8px 12px', fontSize: 12, minHeight: 44 }} onClick={() => setLogoDataUrl(undefined)}>
+                      Remove
+                    </button>
+                  </>
+                )}
+                <span style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>Stays on this device.</span>
+              </div>
               <button className="btn-vermilion" style={{ width: '100%' }} onClick={openQuick}>
                 Make my label <ArrowRight size={16} />
               </button>
@@ -548,20 +703,32 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
           <div className="tactile-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
               <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)' }}>
-                LIVE PREVIEW · {quickSheet.labelWidthMm} × {quickSheet.labelHeightMm} MM
+                YOUR LABEL · {quickSheet.labelWidthMm} × {quickSheet.labelHeightMm} MM
               </span>
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: '#15803D', fontWeight: 600 }}>● 1:1 SCALE</span>
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: '#15803D', fontWeight: 600 }}>● TRUE SIZE · 1:1</span>
             </div>
             <LabelPreview
               variant="hero"
               data={{
                 ...quickSample,
-                brandName: brand.trim() || quickSample.brandName,
-                title: product.trim() || quickSample.title,
-                mrp: mrp.trim() || quickSample.mrp,
+                ...heroData,
               }}
               preset={quickSheet}
             />
+            <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+              <button className="btn-vermilion" style={{ flex: 1, minHeight: 44 }} onClick={openQuick}>
+                Open in Studio <ArrowRight size={15} />
+              </button>
+              <button
+                type="button"
+                className="btn-tactile"
+                style={{ minHeight: 44, padding: '8px 14px', flexShrink: 0 }}
+                title="Open the Studio with this label and send it straight to your printer"
+                onClick={directPrintHero}
+              >
+                <Printer size={15} /> Direct Print
+              </button>
+            </div>
             <p style={{ fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.5, margin: '16px 0 0' }}>
               Nothing uploads. Your brand, prices and addresses never leave this device unless
               you sign in to sync presets.
@@ -620,11 +787,30 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
           </div>
         </section>
 
+        {/* How it prints — the capabilities that keep a sheet aligned */}
+        <section id="how-it-prints" style={{ marginBottom: 56 }}>
+          <h2 style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-0.02em', margin: '0 0 6px' }}>
+            How it prints
+          </h2>
+          <p style={{ fontSize: 14, color: 'var(--ink-secondary)', margin: '0 0 14px' }}>
+            The details that keep a sheet aligned, a code scannable, and a label legal — all
+            worked out in your browser before anything reaches the printer.
+          </p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
+            {CAPABILITIES.map((c) => (
+              <div key={c.title} className="tactile-card" style={{ padding: 20 }}>
+                <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 6, lineHeight: 1.3 }}>{c.title}</div>
+                <div style={{ fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.55 }}>{c.desc}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+
         {/* Stepped format bar */}
-        <section style={{ marginBottom: 56 }}>
+        <section id="presets" style={{ marginBottom: 56 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 14 }}>
             <h2 style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-0.02em', margin: 0 }}>Calibrated Sheet Geometries</h2>
-            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--ink-muted)' }}>Click a sheet standard to launch</span>
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--ink-muted)' }}>Tap a sheet to start from it</span>
           </div>
           <div className="stepped-bar">
             {SHEET_PRESETS.slice(0, 5).map((sheet) => (
@@ -709,26 +895,26 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
                             onOpenStudio(tpl);
                           }
                         }}
-                        style={{ display: 'flex', flexDirection: 'column', gap: 16, cursor: 'pointer', height: '100%' }}
+                        style={{ display: 'flex', flexDirection: 'column', gap: 14, cursor: 'pointer', height: '100%' }}
                       >
                         <LabelPreview data={randomSampleForTemplate(tpl)} preset={sheet || SHEET_PRESETS[0]} frameHeight={240} />
-                        <div style={{ flex: '1 1 auto', minHeight: 0 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-                            <span style={{ fontSize: 11, fontWeight: 600, color: group.chipColor, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                              {tpl.category}
-                            </span>
-                            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)', background: 'var(--bg-surface-recessed)', padding: '3px 8px', borderRadius: 6, whiteSpace: 'nowrap' }}>
-                              {sheet ? `${sheet.labelWidthMm}×${sheet.labelHeightMm} mm` : tpl.sheetId}
-                            </span>
+                        <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          {/* Mono meta line: category · label size, then the
+                              per-sheet line — the card's spec, never cropped. */}
+                          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--ink-secondary)', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
+                            <span style={{ fontWeight: 600, color: group.chipColor }}>{tpl.category}</span>
+                            {' · '}
+                            {sheet ? `${sheet.labelWidthMm}×${sheet.labelHeightMm} mm` : tpl.sheetId}
                           </div>
-                          <h3 style={{ fontSize: 17, fontWeight: 600, margin: '0 0 8px', lineHeight: 1.25, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{tpl.title}</h3>
-                          <p style={{ fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.5, margin: '0 0 12px', display: '-webkit-box', WebkitLineClamp: 1, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{tpl.description}</p>
                           {sheet && perSheet !== null && (
                             <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)' }}>
                               {perSheet} label{perSheet === 1 ? '' : 's'} / sheet · {sheet.code}
                             </div>
                           )}
+                          <h3 style={{ fontSize: 17, fontWeight: 600, margin: 0, lineHeight: 1.25, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{tpl.title}</h3>
+                          <p style={{ fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.5, margin: 0, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{tpl.description}</p>
                         </div>
+                        <div aria-hidden="true" style={{ borderTop: '1px solid var(--border-hairline)' }} />
                         <div style={{ display: 'flex', gap: 8 }}>
                           <span className="btn-vermilion" style={{ flex: 1, minHeight: 44 }} aria-hidden="true">
                             Open in Studio <ArrowRight size={15} />
@@ -761,7 +947,77 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
             </p>
           )}
         </section>
+
+        {/* FAQ — the questions every label maker asks first */}
+        <section id="faq" style={{ marginBottom: 64 }}>
+          <h2 style={{ fontSize: 22, fontWeight: 600, letterSpacing: '-0.025em', margin: '0 0 6px' }}>
+            Questions, answered
+          </h2>
+          <p style={{ fontSize: 14, color: 'var(--ink-secondary)', margin: '0 0 20px' }}>
+            Alignment, barcodes, QR stickers, expiry dates and thermal printers — the short version.
+          </p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {FAQ_ITEMS.map((item, i) => {
+              const open = openFaq === i;
+              return (
+                <div key={item.q} className="tactile-card" style={{ padding: 0, overflow: 'hidden' }}>
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    aria-controls={`faq-panel-${i}`}
+                    onClick={() => setOpenFaq(open ? null : i)}
+                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, width: '100%', padding: '16px 20px', background: 'none', border: 'none', cursor: 'pointer', fontSize: 15, fontWeight: 600, textAlign: 'left', color: 'var(--ink-primary)' }}
+                  >
+                    <span>{item.q}</span>
+                    <ChevronDown size={18} style={{ flexShrink: 0, transform: open ? 'rotate(180deg)' : undefined, transition: 'transform 150ms ease' }} />
+                  </button>
+                  {open && (
+                    <div id={`faq-panel-${i}`} style={{ padding: '0 20px 18px', fontSize: 14, color: 'var(--ink-secondary)', lineHeight: 1.6 }}>
+                      {item.a}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
       </main>
+
+      <footer style={{ maxWidth: 1200, width: '100%', margin: '0 auto', padding: '8px 24px 24px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 32, justifyContent: 'space-between', borderTop: '1px solid var(--border-hairline)', paddingTop: 28 }}>
+          <div>
+            <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 10 }}>Start from a generator</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-start' }}>
+              {quickTabs.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    const tpl = STARTER_TEMPLATES.find((x) => x.id === t.id);
+                    if (tpl) onOpenStudio(tpl);
+                  }}
+                  style={{ background: 'none', border: 'none', padding: '4px 0', cursor: 'pointer', fontSize: 14, color: 'var(--ink-secondary)', textAlign: 'left' }}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div style={{ maxWidth: 460 }}>
+            <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 10 }}>Print first, ask later</div>
+            <p style={{ fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.6, margin: 0 }}>
+              Uplyt is free and local-first: your brand names, prices and addresses are rendered
+              in your browser and never uploaded — unless you sign in to sync presets. Label
+              rules (FSSAI, MRP, barcodes) change by product and country, so check your local
+              requirements before you print a run.
+            </p>
+          </div>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginTop: 28, paddingTop: 16, borderTop: '1px solid var(--border-hairline)', fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-muted)' }}>
+          <span>UPLYT — MAKE IT · PRINT IT · PEEL IT</span>
+          <span>FREE · NO SIGN-UP · NOTHING UPLOADS</span>
+        </div>
+      </footer>
 
     </div>
   );

@@ -22,32 +22,46 @@ import { Emblem } from './Emblems';
  *   the DOM on first paint. (The old RO-gated render left empty frames
  *   whenever the observer callback had not fired yet — reproduced at
  *   1440/1600px, and the live browser saw the same empty hero.)
- * - Template CARDS use COVER: the label is scaled up to fill the frame
- *   (width = max(zone width, frameH × aspect)) and the zone centre-crops
- *   the overflow, so there are no empty bands — tall labels fill the
- *   width, wide labels fill the height. COVER IS FOR CARD PREVIEWS ONLY
- *   (marketing thumbnails): Studio sheet / single view, PDF and print
- *   must NEVER crop — there the label fits whole by contain. Wide cards
- *   (aspect >= 1.5) also STRETCH their content: the inner column uses
- *   space-between so brand sits at the top and the code at the bottom
- *   instead of a small centred cluster (30-Up SKU was 58% fill).
+ * - Template CARDS use CONTAIN at 80% — the WHOLE label visible,
+ *   centred in its frame, never cropped, equal padding all round
+ *   (width = min(80% of zone width, 0.8 × frameH × aspect)): the 20%
+ *   padding rule, the same rule the Studio uses. Tall labels show whole,
+ *   wide labels show whole, round labels show the whole circle with
+ *   padding. COVER was removed 2026-12-11: it centre-cropped tall
+ *   labels to their middle band and sliced wide labels at the edges.
+ *   Studio sheet / single view, PDF and print also use contain and
+ *   must NEVER crop.
+ * - HERO labels use the same CONTAIN at 80% (width = min(80% of zone
+ *   width, 0.8 × frameH × aspect)): the 20% padding rule — the label
+ *   occupies at most 80% of the frame, centred, equal padding all
+ *   round. Round labels keep contain — a circle must stay whole.
+ * - cqw DEFENSIVE FALLBACKS: every cqw-based padding and font-size in
+ *   the label is declared TWICE — a px value first, then the cqw value
+ *   (React renders both declarations; the later valid one wins). If
+ *   container-query units misbehave in a browser, the px fallback
+ *   stands instead of collapsing padding/type to zero. The label's
+ *   horizontal padding additionally uses max(12px, …) so its effective
+ *   left inset never computes below 12px.
  * - CORNER RADIUS: never use % — a % radius is elliptical on a
  *   non-square label (7% of a 468×200 label = 33px across, 14px down).
  *   Radius is set in cqw (1cqw = 1% of the label width, the same px
  *   value on both axes), so corners stay truly circular at any aspect.
- * - HERO labels use CONTAIN at 80% (width = min(80% of zone width,
- *   0.8 × frameH × aspect)): the 20% padding rule — the label occupies
- *   at most 80% of the frame, centred, equal padding all round. Round
- *   labels keep contain at 100% — a circle must stay whole.
+ * - HERO and CARD labels use CONTAIN at 80% (width = min(80% of zone
+ *   width, 0.8 × frameH × aspect)): the 20% padding rule — the label
+ *   occupies at most 80% of the frame, centred, equal padding all
+ *   round. Round labels keep contain — a circle must stay whole.
  * - Fonts use clamp() over container-query units, so text stays legible
  *   even on narrow labels — never 5–6px type.
  * - The code block (QR / barcode) is sized against label HEIGHT (cqh),
  *   never width alone: a 24cqw QR on a 99×42mm label ate 56% of the
  *   label height and the flex column then shrank the title to zero.
  *   That was the first hero empty-middle bug.
- * - Wide labels (aspect >= 1.4) use a side-by-side layout in the HERO:
- *   text left, code right, footer full-width at the bottom — the middle
- *   fills. Cards use the centred stacked layout instead (see COVER).
+ * - Wide labels (aspect >= 1.4) use a side-by-side layout in the HERO
+ *   and in CARDS: text left, code right, footer full-width at the
+ *   bottom — the middle fills. (The Studio stacks wide labels instead:
+ *   body, then a footer+code row — scale-driven, the Studio label is
+ *   rendered at true size with room to stack; see the divergence note
+ *   in the report. Field order is the same either way.)
  * - Tall labels stack: title/meta/body, then a height-capped code row.
  * - ROUND labels (60mm lid): content lives in an absolutely positioned
  *   inset box (19% each side — inside the inscribed square), with
@@ -96,6 +110,50 @@ const clampLines = (n: number): React.CSSProperties => ({
   overflowWrap: 'anywhere',
 });
 
+/**
+ * px FALLBACKS for every cqw/cqh-based padding and font-size in the label.
+ * Rendered as a <style> tag by the hero instance only (it always exists
+ * on the landing page); the rules apply document-wide, so card labels
+ * use them too. Why a stylesheet: React cannot emit two declarations of
+ * one property from an inline style object — an array value is
+ * comma-joined into one INVALID declaration (verified in React 18.3.1:
+ * padding:['16px 18px','4cqw 4.5cqw'] renders as
+ * `padding:16px 18px,4cqw 4.5cqw`, which the browser drops, leaving
+ * padding 0). So the cqw values stay inline and the px values live here.
+ * Cascade order does the fallback: a VALID inline cqw declaration
+ * always beats these rules, and an INVALID inline declaration is dropped
+ * by the CSS parser, so the px rule underneath applies. Same semantics
+ * as "px first, cqw second" — split across the two places the cascade
+ * allows. The label's inline padding additionally uses max(12px, …), so
+ * its effective horizontal padding never computes below 12px.
+ * Short labels: the body is line-clamped to 2 lines when the label is
+ * <=165px tall and hidden when <=130px tall (container queries on the
+ * label itself, which is container-type:size) — a 4-line body cannot fit
+ * a 105px-tall phone hero label, and the overflow read as clipped text.
+ */
+const LP_FALLBACK_CSS = `
+.lp-label{padding:16px 18px}
+.lp-band{padding:16px 18px 10px}
+.lp-strip{padding:5px 8px;font-size:11px}
+.lp-brand{font-size:11px}
+.lp-title{font-size:15px}
+.lp-meta{font-size:10px}
+.lp-stat{font-size:26px}
+.lp-care{font-size:10px}
+.lp-body{font-size:10px}
+.lp-footer{font-size:9px}
+.lp-qrcap{font-size:8px}
+.lp-code{font-size:9px}
+.lp-barcodenum{font-size:8px}
+.lp-logo{height:20px}
+.lp-mark{font-size:18px}
+.lp-fssai{width:16px;height:16px}
+.lp-stamp{padding:2px 6px}
+.lp-hairline{padding-top:4px}
+@container (max-height:165px){.lp-body{-webkit-line-clamp:2 !important}}
+@container (max-height:130px){.lp-body{display:none !important}}
+`;
+
 function FssaiMark({ data, size }: { data: LabelData; size: string }) {
   // Undefined means "no mark" — only render when a mark is explicitly set.
   if (!data.dietaryMark || data.dietaryMark === 'none') return null;
@@ -107,6 +165,7 @@ function FssaiMark({ data, size }: { data: LabelData; size: string }) {
         : '#9A3412';
   return (
     <span
+      className="lp-fssai"
       aria-label={data.dietaryMark === 'veg' ? 'Vegetarian mark' : 'Non-vegetarian mark'}
       style={{
         width: size,
@@ -158,8 +217,10 @@ function CssBarcode({ value, ink, numInk, height, width }: { value: string; ink:
         ))}
       </div>
       <div
+        className="lp-barcodenum"
         style={{
           fontFamily: 'var(--font-mono)',
+          // px fallback: .lp-barcodenum in LP_FALLBACK_CSS (hero <style>).
           fontSize: 'clamp(6px, 2.6cqw, 10px)',
           lineHeight: 1.2,
           textAlign: 'center',
@@ -261,11 +322,23 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   const textScale = Math.min(1.3, Math.max(0.8, data.textScale || 1));
   const sc = (clamp: string): string =>
     textScale === 1 ? clamp : clamp.replace(/[\d.]+/g, (n) => String(Math.round(parseFloat(n) * textScale * 100) / 100));
+  // px FALLBACKS for the cqw declarations below live in LP_FALLBACK_CSS
+  // (rendered as a <style> tag by the hero instance, document-wide):
+  // React CANNOT emit two declarations of one property from an inline
+  // style object — an array value is comma-joined into one INVALID
+  // declaration (verified: padding:['16px 18px','4cqw 4.5cqw'] renders
+  // as `padding:16px 18px,4cqw 4.5cqw`, which the browser drops, leaving
+  // padding 0). So the cqw values stay inline, and the px values live
+  // in the stylesheet. Cascade order does the fallback: a VALID inline
+  // cqw declaration always beats the stylesheet, and an INVALID inline
+  // declaration (cqw unsupported) is dropped by the parser, so the
+  // stylesheet px rule applies. Same semantics as "px first, cqw
+  // second" — just split across the two places the cascade allows.
   const mfgFormatted = formatDisplayDate(data.mfgDate);
   const bestBefore = computeBestBefore(data.mfgDate, data.shelfLifeMonths);
 
   // Meta line: drop the Net part when the subtitle already states the
-  // same weight (e.g. subtitle "Homestyle · 250g" + Net "250g" printed
+  // same weight (e.g. subtitle "Lemon Pickle · 250g" + Net "250g" printed
   // "250g" twice and made the line needlessly long on round labels).
   const netPart =
     data.netWeight && !(data.subtitle || '').includes(data.netWeight) ? `Net: ${data.netWeight}` : '';
@@ -302,28 +375,10 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   // true circular arc: radiusMm × (label px width / labelWidthMm).
   const radiusCqw = (effRadiusMm / w) * 100;
 
-  // COVER mode (template cards only — hero keeps contain, it passed live):
-  // the preview must FILL its frame like a PressGrid thumbnail. The label
-  // is scaled UP to cover the zone (width = max(zone width, frameH×aspect))
-  // and the zone crops the overflow — no empty bands left or right, above
-  // or below. Because the crop eats the label's edges, cover content is a
-  // CENTRED stacked column whose text blocks are capped at 300px wide:
-  // the visible window is always >=300px wide, so centred text survives
-  // the crop instead of being sliced at an edge. Round labels are the one
-  // exception: a circle must stay whole, so they keep contain sizing and
-  // get a deeper inset + smaller type instead (see below).
-  const cover = variant === 'card' && !round;
-  // Wide-cover FILL: aspect >= 1.5 means the label's height is (nearly)
-  // the frame height, so the content column stretches top-to-bottom
-  // (space-between) instead of clustering in the middle. Tall labels
-  // keep the centred cluster — their label is taller than the frame and
-  // the frame only shows the middle band, so spreading would push the
-  // brand/barcode out of view.
-  const wideFill = cover && aspect >= 1.5;
-  // Generous inner padding, tighter top/bottom on wide-fill cards so the
-  // content can reach ~90% of the frame height. Type floors are never
-  // lowered to fit — the crop eats padding, not type.
-  const padV = wideFill ? '2cqw' : '4cqw';
+  // CONTAIN (cards and hero alike — the 20% padding rule): the label
+  // occupies at most 80% of the frame, centred, whole, never cropped.
+  // Generous inner padding; type floors are never lowered to fit.
+  const padV = '4cqw';
   const padH = '4.5cqw';
   // Round labels get smaller type so every line fits the inscribed square
   // even with a wider fallback font (live browsers don't always load Inter).
@@ -332,10 +387,10 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   const metaSize = sc(round ? 'clamp(7px, 3cqw, 10px)' : 'clamp(8px, 3.4cqw, 13px)');
   const bodySize = sc(round ? 'clamp(7px, 3cqw, 10px)' : 'clamp(8px, 3.2cqw, 12px)');
   const footerSize = sc(round ? 'clamp(6px, 2.6cqw, 9px)' : 'clamp(7px, 3cqw, 11px)');
-  // In cover/round modes the brand must WRAP (2 lines), never ellipsis:
+  // In card/round modes the brand must WRAP (2 lines), never ellipsis:
   // "EXPRESS DISPATCH · PREPAID" truncated to "EXPRESS DISPATCH · PR…"
   // at the old 132px label width.
-  const brandWrap = cover || round;
+  const brandWrap = variant === 'card' || round;
 
   // --- Pinterest layout styles (V1.1) -------------------------------------
   // Fraunces (serif) + Caveat (script) from Google Fonts, OFL, via the
@@ -362,7 +417,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   const centreAll = data.alignment === 'center' || (layout === 'centred-serif' && data.alignment !== 'left');
   const ruled = layout === 'ruled-grid' || layout === 'script-rules';
   const showStat = (layout === 'ruled-grid' || layout === 'stamp') && Boolean(data.statValue);
-  const colourBand = layout === 'colour-block' && !cover && !round;
+  const colourBand = layout === 'colour-block' && !round;
   // Category compositions — colour lives in the label artwork, flat
   // accents only, white base stays:
   //  - barcode-bottom: full-width barcode at the bottom (SKU / price tags)
@@ -377,19 +432,23 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   const hairline: React.CSSProperties = ruled
     ? { borderTop: '1px solid rgba(17, 18, 21, 0.35)', paddingTop: '1cqh' }
     : {};
+  // className helper for ruled (hairline) elements: the hairline's 1cqh
+  // top padding gets a 4px stylesheet fallback (.lp-hairline) when cqh
+  // fails in the browser.
+  const hc = (base: string): string => (ruled ? `${base} lp-hairline` : base);
   const lightTitle = colourBand; // brand + title sit on the accent band
 
   const titleOnly = (
-    <div style={{ fontFamily: titleFont, letterSpacing: titleSpacing, color: lightTitle ? '#FFFFFF' : undefined, fontWeight: 600, fontSize: titleSize, lineHeight: 1.2, textAlign: centreAll || cover ? 'center' : undefined, ...clampLines(2) }}>
+    <div className="lp-title" style={{ fontFamily: titleFont, letterSpacing: titleSpacing, color: lightTitle ? '#FFFFFF' : undefined, fontWeight: 600, fontSize: titleSize, lineHeight: 1.2, textAlign: centreAll ? 'center' : undefined, ...clampLines(2) }}>
       {data.title}
     </div>
   );
 
-  // Care steps (centred-serif, non-cover): each line gets a small
+  // Care steps (centred-serif): each line gets a small
   // accent-coloured square bullet instead of a plain "•".
   const careSteps =
-    centreAll && !cover && data.bodyText.includes('\n') ? (
-      <div style={{ marginTop: '1.2cqh', display: 'flex', flexDirection: 'column', gap: '0.9cqh', ...hairline }}>
+    centreAll && data.bodyText.includes('\n') ? (
+      <div className={hc('lp-care')} style={{ marginTop: '1.2cqh', display: 'flex', flexDirection: 'column', gap: '0.9cqh', ...hairline }}>
         {data.bodyText
           .split('\n')
           .map((l) => l.replace(/^[•\-]\s*/, '').trim())
@@ -407,30 +466,30 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   const metaStatBody = (
     <>
       {metaLine && (
-        <div style={{ fontSize: metaSize, color: 'var(--ink-secondary)', lineHeight: 1.3, marginTop: '0.8cqh', textAlign: centreAll || cover ? 'center' : undefined, ...hairline, ...clampLines(2) }}>
+        <div className={hc('lp-meta')} style={{ fontSize: metaSize, color: 'var(--ink-secondary)', lineHeight: 1.3, marginTop: '0.8cqh', textAlign: centreAll ? 'center' : undefined, ...hairline, ...clampLines(2) }}>
           {metaLine}
         </div>
       )}
       {showStat && (
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: '2cqw', marginTop: '1.2cqh', justifyContent: centreAll || cover ? 'center' : undefined, ...hairline }}>
-          <span style={{ fontSize: 'clamp(18px, 10cqw, 34px)', fontWeight: 700, lineHeight: 1, color: accent }}>{data.statValue}</span>
+        <div className={ruled ? 'lp-hairline' : undefined} style={{ display: 'flex', alignItems: 'baseline', gap: '2cqw', marginTop: '1.2cqh', justifyContent: centreAll ? 'center' : undefined, ...hairline }}>
+          <span className="lp-stat" style={{ fontSize: 'clamp(18px, 10cqw, 34px)', fontWeight: 700, lineHeight: 1, color: accent }}>{data.statValue}</span>
           <span style={{ fontFamily: 'var(--font-mono)', fontSize: metaSize, letterSpacing: '0.08em', color: 'var(--ink-secondary)' }}>{data.statLabel}</span>
         </div>
       )}
       {careSteps}
       {data.careSymbols && data.careSymbols.length > 0 && (
-        <div style={{ fontFamily: 'var(--font-mono)', fontSize: bodySize, lineHeight: 1.4, marginTop: '1.2cqh', color: 'var(--ink-secondary)', textAlign: centreAll || cover ? 'center' : undefined, ...hairline, ...clampLines(2) }}>
+        <div className={hc('lp-care')} style={{ fontFamily: 'var(--font-mono)', fontSize: bodySize, lineHeight: 1.4, marginTop: '1.2cqh', color: 'var(--ink-secondary)', textAlign: centreAll ? 'center' : undefined, ...hairline, ...clampLines(2) }}>
           {careSymbolsText(data.careSymbols)}
         </div>
       )}
       {/* Safety icons: only on labels >= 38 mm tall (the >=38mm rule). */}
       {h >= SAFETY_ICON_MIN_HEIGHT_MM && data.safetyIcons && data.safetyIcons.length > 0 && (
-        <div style={{ display: 'flex', justifyContent: centreAll || cover ? 'center' : 'flex-start' }}>
+        <div style={{ display: 'flex', justifyContent: centreAll ? 'center' : 'flex-start' }}>
           <SafetyIconRow ids={data.safetyIcons} color={accent} />
         </div>
       )}
       {showBody && !careSteps && (
-        <div style={{ fontSize: bodySize, lineHeight: 1.4, marginTop: '1.2cqh', color: 'var(--ink-primary)', textAlign: centreAll || cover ? 'center' : undefined, ...hairline, ...clampLines(bodyClamp) }}>
+        <div className={hc('lp-body')} style={{ fontSize: bodySize, lineHeight: 1.4, marginTop: '1.2cqh', color: 'var(--ink-primary)', textAlign: centreAll ? 'center' : undefined, ...hairline, ...clampLines(bodyClamp) }}>
           {data.bodyText.replace(/\n/g, ' ')}
         </div>
       )}
@@ -451,12 +510,12 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
           value={data.codeValue}
           ink={ink}
           numInk={barcodeBottom ? accent : ink}
-          height={cover ? (barcodeBottom ? 'min(12cqw, 20cqh)' : 'min(10cqw, 18cqh)') : 'min(10cqw, 13cqh)'}
+          height={'min(10cqw, 13cqh)'}
           // Cover cap 300px (was 340): the visible window is 315px, so a
           // 340px barcode lost its outer bars to the frame crop on the
           // widest labels (30-Up, EAN-13, 65-Up). 300px keeps every bar
           // inside the window at every viewport.
-          width={cover ? (barcodeBottom ? 'min(88cqw, 300px)' : 'min(42cqw, 200px)') : wide ? 'min(40cqw, 60cqh)' : '42cqw'}
+          width={wide ? 'min(40cqw, 60cqh)' : '42cqw'}
         />
       )}
       {isQr && (
@@ -483,17 +542,17 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
                 (brand + title/meta/body + 2-line footer + framed QR + CTA)
                 ran ~16px past the label bottom, slicing the CTA. 60px keeps
                 the QR large and scannable while the stack fits. */}
-            <CssQr payload={qrPayload} ink={ink} size={cover ? (qrForward ? 'min(20cqw, 60px)' : 'min(18cqw, 56px)') : wide ? 'min(26cqw, 46cqh)' : 'min(24cqw, 30cqh)'} />
+            <CssQr payload={qrPayload} ink={ink} size={wide ? 'min(26cqw, 46cqh)' : 'min(24cqw, 30cqh)'} />
           </span>
           {(data.qrCaption || (data.qrAction === 'upi' && 'Scan to pay via UPI') || (data.qrAction === 'whatsapp' && 'WhatsApp to reorder') || (data.qrAction === 'instagram' && 'Follow on Instagram')) && (
-            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'clamp(6px, 2.4cqw, 9px)', fontWeight: 600, letterSpacing: '0.03em', color: accent, textAlign: 'center', lineHeight: 1.2, maxWidth: '24cqw', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <span className="lp-qrcap" style={{ fontFamily: 'var(--font-mono)', fontSize: 'clamp(6px, 2.4cqw, 9px)', fontWeight: 600, letterSpacing: '0.03em', color: accent, textAlign: 'center', lineHeight: 1.2, maxWidth: '24cqw', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {(data.qrCaption || (data.qrAction === 'upi' ? 'Scan to pay via UPI' : data.qrAction === 'whatsapp' ? 'WhatsApp to reorder' : 'Follow on Instagram')).toUpperCase()}
             </span>
           )}
         </span>
       )}
       {!isBarcode && !isQr && data.codeValue && (
-        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'clamp(7px, 2.8cqw, 11px)', color: 'var(--ink-secondary)', flexShrink: 0 }}>
+        <span className="lp-code" style={{ fontFamily: 'var(--font-mono)', fontSize: 'clamp(7px, 2.8cqw, 11px)', color: 'var(--ink-secondary)', flexShrink: 0 }}>
           {data.codeValue}
         </span>
       )}
@@ -501,22 +560,23 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   );
 
   const brandRow = (
-    <div style={{ display: 'flex', justifyContent: centreAll || cover ? 'center' : 'space-between', alignItems: 'center', gap: '2cqw', flexShrink: 0 }}>
+    <div style={{ display: 'flex', justifyContent: centreAll ? 'center' : 'space-between', alignItems: 'center', gap: '2cqw', flexShrink: 0 }}>
       {data.logoDataUrl ? (
-        <img src={data.logoDataUrl} alt="" style={{ height: 'clamp(14px, 7cqw, 26px)', width: 'auto', maxWidth: '30cqw', objectFit: 'contain', flexShrink: 0 }} />
+        <img src={data.logoDataUrl} alt="" className="lp-logo" style={{ height: 'clamp(14px, 7cqw, 26px)', width: 'auto', maxWidth: '30cqw', objectFit: 'contain', flexShrink: 0 }} />
       ) : data.emblem ? (
         <span style={{ color: accent, display: 'inline-flex', flexShrink: 0 }}>
           <Emblem id={data.emblem} size={22} />
         </span>
       ) : null}
       <span
+        className="lp-brand"
         style={{
           fontFamily: 'var(--font-mono)',
           fontSize: brandSize,
           fontWeight: 600,
           letterSpacing: '0.05em',
           color: lightTitle ? '#FFFFFF' : accent,
-          textAlign: centreAll || cover ? 'center' : undefined,
+          textAlign: centreAll ? 'center' : undefined,
           ...(brandWrap
             ? { ...clampLines(2) }
             : { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }),
@@ -540,7 +600,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
           letterSpacing: '0.04em',
           color: accent,
           textAlign: 'center',
-          marginTop: cover ? '0.8cqh' : '1.2cqh',
+          marginTop: '1.2cqh',
           flexShrink: 0,
           overflow: 'hidden',
           whiteSpace: 'nowrap',
@@ -555,6 +615,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   const fragileStrip =
     layout === 'icon-shipping' ? (
       <div
+        className="lp-strip"
         style={{
           background: '#B91C1C',
           color: '#FFFFFF',
@@ -564,6 +625,9 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
           letterSpacing: '0.06em',
           textAlign: 'center',
           padding: '1.2cqh 2cqw',
+          // Bleeds to the label edges like the Studio's strip (which
+          // uses negative margins); the label's own padding is 4cqw.
+          margin: `-${padV} -${padH} 0`,
           flexShrink: 0,
           overflow: 'hidden',
           whiteSpace: 'nowrap',
@@ -577,27 +641,23 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   const footerPartsSplit = footerLine.split('·').map((p) => p.trim()).filter(Boolean);
   // Expiry stamp (FSSAI food labels): the Best-Before date renders as a
   // dashed green stamp chip instead of a plain "Exp:" in the footer line.
-  // COVER CAP: in card previews the label is wider than the visible
-  // window, and the footer line + chip on one row (~420px) got cropped
-  // at both ends ("Mfg:" cut left, chip cut right). Capped at 300px —
-  // the same window the title uses — the text wraps and the chip drops
-  // to its own line, centred, never sliced. Non-cover (Studio/PDF)
-  // shows the whole label, so no cap there.
+  // The footer wraps inside the whole visible label, so the chip drops
+  // to its own line rather than being sliced at an edge.
   const expPart = footerPartsSplit.find((p) => p.startsWith('Exp:'));
   const showExpStamp = Boolean(foodLabel && expPart && bestBefore);
   const footerOtherParts = showExpStamp ? footerPartsSplit.filter((p) => !p.startsWith('Exp:')) : footerPartsSplit;
   const footerBlock = (
     <div
+      className="lp-footer"
       style={{
         fontFamily: 'var(--font-mono)',
         fontSize: footerSize,
         fontWeight: 500,
         lineHeight: 1.35,
-        marginTop: cover ? '1cqh' : '1.5cqh',
+        marginTop: '1.5cqh',
         flexShrink: 0,
         overflowWrap: 'anywhere',
-        textAlign: centreAll || cover ? 'center' : undefined,
-        ...(cover ? { maxWidth: 300, width: '100%', marginLeft: 'auto', marginRight: 'auto' } : {}),
+        textAlign: centreAll ? 'center' : undefined,
       }}
     >
       {centreAll && footerOtherParts.length === 3 ? (
@@ -615,6 +675,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
           {footerOtherParts.join(' · ')}
           {showExpStamp && (
             <span
+              className="lp-stamp"
               style={{
                 display: 'inline-block',
                 border: '1.5px dashed #15803D',
@@ -636,31 +697,15 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
 
   // Colour-block: brand + title live INSIDE the accent band (flow, not
   // absolute) so meta/body below it can never land on the accent with the
-  // wrong ink. Band only in non-cover mode; cards keep the accent brand.
+  // wrong ink. Same as the Studio's colour-block band.
   const colourBandHead = colourBand ? (
-    <div style={{ background: accent, margin: '-4cqw -4.5cqw 0', padding: '4cqw 4.5cqw 2.5cqh', flexShrink: 0 }}>
+    <div className="lp-band" style={{ background: accent, margin: '-4cqw -4.5cqw 0', padding: '4cqw 4.5cqw 2.5cqh', flexShrink: 0 }}>
       {brandRow}
       <div style={{ marginTop: '1cqh' }}>{titleOnly}</div>
     </div>
   ) : null;
 
-  const content = cover ? (
-    // COVER: centred stacked column, text capped at 300px so the centre
-    // crop can never slice a line. Wide-fill cards stretch the column
-    // top-to-bottom (space-between on the wrapper) instead of clustering
-    // in the middle — that is the crop-fill. Content clusters in the
-    // middle of the (taller) label only for tall labels.
-    <>
-      {fragileStrip}
-      {brandRow}
-      <div style={{ flex: '0 0 auto', minHeight: 0, marginTop: '1.5cqh', overflow: 'hidden', maxWidth: 300, marginLeft: 'auto', marginRight: 'auto', width: '100%' }}>{titleBlock}</div>
-      {footerBlock}
-      {(isBarcode || isQr || data.codeValue) && (
-        <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'center', marginTop: '1cqh' }}>{codeBlock}</div>
-      )}
-      {qrCta}
-    </>
-  ) : (
+  const content = (
     <>
       {fragileStrip}
       {colourBand ? (
@@ -721,47 +766,59 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   );
 
   return (
-    <div
+    <>
+      {/* px fallbacks for the cqw declarations in this file — rendered
+          once by the hero instance (it always exists on the landing
+          page), document-wide, so card labels use them too. See
+          LP_FALLBACK_CSS above. */}
+      {variant === 'hero' && <style>{LP_FALLBACK_CSS}</style>}
+      <div
       style={{
         width: '100%',
         height: frameH,
         // FLEX, not grid: a grid auto-row sizes to the (taller) label and
-        // the item then centres inside that 488px row — i.e. top-aligned
-        // in the 200px zone, so only the label's top showed. Flex centres
-        // an oversized item in the container itself, overflowing equally
-        // top and bottom — the centre crop the cover mode needs.
+        // the item then centres inside that row — i.e. top-aligned in the
+        // zone, so only the label's top showed. Flex centres the label
+        // in the container itself.
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         boxSizing: 'border-box',
-        // Cover mode crops the label to the zone — the zone must clip it.
         overflow: 'hidden',
+        // Card previews sit in a soft recessed frame with a dotted-sheet
+        // background, so the whole label reads as one neat card even
+        // though it only fills 80% of the frame. The hero keeps a plain
+        // frame (its card already carries the chrome).
+        ...(variant === 'card'
+          ? {
+              backgroundColor: 'var(--bg-surface-recessed)',
+              backgroundImage:
+                'radial-gradient(circle, rgba(17,18,21,0.12) 1px, transparent 1.4px)',
+              backgroundSize: '12px 12px',
+              border: '1px solid var(--border-hairline)',
+              borderRadius: 14,
+              boxShadow: 'inset 0 1px 3px rgba(17,18,21,0.06)',
+            }
+          : {}),
       }}
     >
-      {/* Card (non-round): COVER — width = max(zone width, frameH × aspect),
-          so the label always fills the frame; the zone centre-crops the
-          overflow. Hero keeps CONTAIN at 80% (the 20% padding rule): the
-          label occupies at most 80% of the frame, centred, equal padding
-          all round. Round labels keep contain at 100% — a circle must
-          stay whole. Pure CSS, in the DOM on first paint; no ResizeObserver. */}
+      {/* CONTAIN at 80% (cards and hero alike — the 20% padding rule):
+          the label occupies at most 80% of the frame, centred, whole,
+          never cropped. Pure CSS, in the DOM on first paint; no
+          ResizeObserver. */}
       <div
         style={{
-          width:
-            cover
-              ? `max(100%, calc(${frameH}px * ${aspect}))`
-              : variant === 'hero'
-                ? `min(80%, calc(${frameH * 0.8}px * ${aspect}))`
-                : `min(100%, calc(${frameH}px * ${aspect}))`,
+          width: `min(80%, calc(${frameH * 0.8}px * ${aspect}))`,
           aspectRatio: `${aspect}`,
           containerType: 'size',
           position: 'relative',
-          // Cover labels are WIDER than the zone (wide labels) — a flex
-          // item's default flex-shrink: 1 would shrink them back to the
-          // zone width, silently undoing the cover. Never shrink.
+          // A flex item's default flex-shrink: 1 would shrink the label
+          // back to the zone width. Never shrink.
           flexShrink: 0,
         }}
       >
         <div
+          className="lp-label"
           style={{
             width: '100%',
             height: '100%',
@@ -793,14 +850,13 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
                       : '1.5px solid rgba(17, 18, 21, 0.14)',
             borderRadius: round ? '50%' : `${radiusCqw}cqw`,
             boxSizing: 'border-box',
-            padding: round ? 0 : `${padV} ${padH}`,
+            // px fallback first, then the cqw padding with a 12px floor:
+            // the label's effective horizontal padding never computes
+            // below ~12px, so text can never sit on the label's left edge
+            // even if container-query units misbehave.
+            padding: round ? 0 : `max(12px, ${padV}) max(12px, ${padH})`,
             display: 'flex',
             flexDirection: 'column',
-            // Cover: wide-fill cards stretch the content top-to-bottom
-            // (space-between on the inner wrapper); tall labels keep the
-            // centred cluster — the band the zone actually shows.
-            // Non-cover keeps the spread layout.
-            justifyContent: cover ? 'center' : undefined,
             overflow: 'hidden',
             position: 'relative',
             fontFamily: isIndic ? langFont : typoFont,
@@ -811,6 +867,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
           {data.watermark && (
             <div
               aria-hidden="true"
+              className="lp-mark"
               style={{
                 position: 'absolute',
                 inset: 0,
@@ -846,7 +903,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
               }}
             />
           )}
-          <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, justifyContent: cover ? (wideFill ? 'space-between' : 'center') : undefined }}>
+          <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
             {round ? (
               // Round label: content inside the inscribed square — 19% inset
               // each side (was 15%) + smaller type, so no text can cross
@@ -869,7 +926,8 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
           </div>
         </div>
       </div>
-    </div>
+      </div>
+    </>
   );
 };
 

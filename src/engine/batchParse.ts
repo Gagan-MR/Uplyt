@@ -23,7 +23,7 @@ export function emptyBatchRow(): BatchTableRow {
 
 /**
  * Free-text order parser. Accepts lines like:
- *   "2x Mixed Pickle Rs 299"      → title "Mixed Pickle", copies 2, MRP 299
+ *   "2x Lemon Pickle Rs 299"      → title "Lemon Pickle", copies 2, MRP 299
  *   "3 · Cotton Shirt · 899"      → title "Cotton Shirt", copies 3, MRP 899
  *   "5x Golden Honey"             → title "Golden Honey", copies 5
  *   "Plain Title"                 → title "Plain Title", copies 1
@@ -152,7 +152,7 @@ export function sampleDatasetRows(
     });
   };
   if (kind === 'bakery') {
-    mk('b1', 'Mixed Pickle', 'MRP ₹149 · 250 g', 'Mango, mustard oil, spices', 'Contains mustard');
+    mk('b1', 'Lemon Pickle', 'MRP ₹149 · 250 g', 'Lemon, mustard oil, spices', 'Contains mustard');
     mk('b2', 'Garam Masala', 'MRP ₹99 · 100 g', 'Coriander, cumin, pepper', 'May contain traces of nuts');
     mk('b3', 'Golden Honey', 'MRP ₹249 · 500 g', '100% pure honey', 'Not for infants under 12 months');
     mk('b4', 'Mixed Berry Jam', 'MRP ₹129 · 300 g', 'Mixed berries, sugar, pectin', 'Refrigerate after opening');

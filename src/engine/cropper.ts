@@ -294,7 +294,7 @@ export async function buildSampleShippingPdf(): Promise<Uint8Array> {
   const A4_W = 595.28;
   const A4_H = 841.89;
   const couriers = ['Valmo', 'Delhivery', 'Ekart', 'Valmo'];
-  const names = ['Aarav S.', 'Meera K.', 'Rohan P.', 'Ananya R.'];
+  const names = ['Aarav S.', 'Meera K.', 'Rohan P.', 'Diya S.'];
   for (let i = 0; i < 4; i++) {
     const p = doc.addPage([A4_W, A4_H]);
     p.drawText(`SHIPPING LABEL — ${couriers[i]}`, { x: 24, y: A4_H - 30, size: 13 });
@@ -316,7 +316,7 @@ export async function buildSampleShippingPdf(): Promise<Uint8Array> {
     p.drawText('TAX INVOICE', { x: 24, y: A4_H - 260, size: 13 });
     p.drawText('Invoice No: INV-2601' + (i + 1), { x: 24, y: A4_H - 282, size: 10 });
     p.drawText('Seller: Generic Goods Co. · GSTIN 29ABCDE1234F1Z5', { x: 24, y: A4_H - 300, size: 10 });
-    p.drawText('Item: Mixed Pickle 250g · Rs. 149 · Qty 1 · Total Rs. 149', { x: 24, y: A4_H - 320, size: 10 });
+    p.drawText('Item: Lemon Pickle 250g · Rs. 149 · Qty 1 · Total Rs. 149', { x: 24, y: A4_H - 320, size: 10 });
     p.drawText('IGST 5% · Rs. 7.45 · Grand Total Rs. 156.45', { x: 24, y: A4_H - 340, size: 10 });
   }
   return doc.save();

@@ -663,8 +663,8 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     sheetId: 'a4-12up-fssai',
     defaultData: {
       templateId: 'fssai-pickle',
-      brandName: "HOMESTYLE FOODS CO.",
-      title: 'Homestyle Pickle',
+      brandName: "THE PICKLE PANTRY",
+      title: 'Lemon Pickle',
       subtitle: '100% Preservative Free · Cold-Pressed Mustard Oil',
       bodyText: 'Ingredients: Raw mango, mustard oil, fenugreek, fennel, turmeric, chilli, rock salt. Use a dry spoon.',
       netWeight: '250g',
@@ -677,7 +677,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
       codeValue: '910000000000',
       upiPayeeName: '',
       upiAmount: '',
-      whatsappMessage: 'Hi! I want to reorder Homestyle Pickle (250g).',
+      whatsappMessage: 'Hi! I want to reorder Lemon Pickle (250g).',
       footerNote: 'Store in a cool, dry place.',
       accentColor: '#15803D',
       bgColor: '#FFFFFF',
@@ -1013,9 +1013,9 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     sheetId: 'a4-round-60mm',
     defaultData: {
       templateId: 'round-jar-lid-60mm',
-      brandName: "HOMESTYLE FOODS CO.",
-      title: 'Homestyle Pickle',
-      subtitle: 'Homestyle · 250g',
+      brandName: "FARMHOUSE FOODS",
+      title: 'Tomato Pickle',
+      subtitle: 'Tomato Pickle · 250g',
       bodyText: 'Best before 6 months from Mfg. Use a dry spoon.',
       backText: '',
       netWeight: '250g',
@@ -1359,7 +1359,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: 'masala-jar',
       layoutStyle: 'ruled-grid',
-      brandName: "HOMESTYLE FOODS CO.",
+      brandName: "SPICE ROUTE CO.",
       title: 'Garam Masala — Stone-Ground',
       subtitle: 'No added colour · Small batch',
       bodyText: 'Ingredients: Coriander, cumin, black pepper, cardamom, cinnamon, clove. No added colour or preservatives.',
@@ -1391,7 +1391,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
       templateId: 'jewellery-price-65up',
       layoutStyle: 'barcode-bottom',
       brandName: 'SILVER & CO.',
-      title: '925 Silver Studs — 2.4 g',
+      title: 'Sterling Silver Studs — 2.4 g',
       subtitle: 'HUID: AB1234 · 92.5% Pure Silver',
       bodyText: 'Purity 92.5% · Weight 2.4 g · Making charges as applicable.',
       netWeight: '2.4 g',
@@ -1401,7 +1401,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
       fssaiNumber: '',
       dietaryMark: 'none',
       codeType: 'code128',
-      codeValue: 'SLV-925-0001',
+      codeValue: 'SLV-0001',
       upiPayeeName: '',
       upiAmount: '',
       whatsappMessage: '',
@@ -1581,7 +1581,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
       layoutStyle: 'icon-shipping',
       brandName: 'EXPRESS DISPATCH',
       title: 'FRAGILE — HANDLE WITH CARE',
-      subtitle: 'Order #9041 · 1 × Handloom Cotton Kurti',
+      subtitle: 'Order #9041 · 1 × Handloom Cotton Tunic',
       bodyText: 'Ref number: RTO-9041-SMPL · Lot: B-2411\nDelivery instruction: Leave with receptionist.',
       netWeight: '0.6 kg',
       mrp: '',
@@ -1770,7 +1770,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: 'whatsapp-order-qr',
       layoutStyle: 'qr-script',
-      brandName: 'HOMESTYLE FOODS CO.',
+      brandName: 'KITCHEN GARDEN CO.',
       title: 'Order on WhatsApp',
       subtitle: 'Chat · Order · Track',
       bodyText: 'Scan to chat — order, pay & track in one thread.',
@@ -1801,7 +1801,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: 'snack-pack-label',
       layoutStyle: 'standard',
-      brandName: 'HOMESTYLE FOODS CO.',
+      brandName: 'DAILY PANTRY CO.',
       title: 'Roasted Snack Mix',
       subtitle: 'Crunchy · Lightly Salted',
       bodyText: 'Ingredients: Peanuts, chana, spices, salt. Contains: Peanuts.',
@@ -1834,7 +1834,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
       layoutStyle: 'ruled-grid',
       statValue: '100%',
       statLabel: 'PURE HONEY',
-      brandName: 'HOMESTYLE FOODS CO.',
+      brandName: 'SUNRISE PANTRY CO.',
       title: 'Raw Wild Honey',
       subtitle: 'Unprocessed · Single Origin',
       bodyText: 'Pure honey — no added sugar. Crystallisation is natural; warm gently.',
@@ -1930,7 +1930,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: "biscuits-cookies",
       layoutStyle: "standard",
-      brandName: "HOMESTYLE FOODS CO.",
+      brandName: "THE BAKERY SHELF",
       title: "Biscuits & Cookies",
       subtitle: "Butter Biscuits \u00b7 200g",
       bodyText: "Crisp butter biscuits baked with wheat flour, sugar and milk. Contains wheat (gluten) and milk.",
@@ -1961,7 +1961,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: "cakes-pastries",
       layoutStyle: "script-rules",
-      brandName: "HOMESTYLE BAKERY CO.",
+      brandName: "OVEN FRESH BAKERY CO.",
       title: "Cakes, Pastries & Desserts",
       subtitle: "Chocolate Truffle Cake \u00b7 500g",
       bodyText: "Freshly baked cake with cocoa, wheat flour and milk cream. Keep refrigerated. Contains wheat (gluten) and milk.",
@@ -2085,7 +2085,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: "ready-to-eat-meals",
       layoutStyle: "standard",
-      brandName: "HOMESTYLE FOODS CO.",
+      brandName: "HARVEST TABLE CO.",
       title: "Ready-to-Eat Meals",
       subtitle: "Vegetable Biryani \u00b7 300g",
       bodyText: "Ready-to-eat vegetable biryani with rice, vegetables and mild spices. Heat before serving. Contains milk (ghee).",
@@ -2116,7 +2116,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: "whole-spices",
       layoutStyle: "ruled-grid",
-      brandName: "HOMESTYLE FOODS CO.",
+      brandName: "GOLDEN GRAIN FOODS",
       title: "Whole Spices",
       subtitle: "Green Cardamom \u00b7 50g",
       bodyText: "Whole green cardamom, sun-dried and hand-graded. Store in a cool, dry place away from sunlight.",
@@ -2147,7 +2147,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: "cooking-oil-ghee",
       layoutStyle: "ruled-grid",
-      brandName: "HOMESTYLE FOODS CO.",
+      brandName: "GREEN VALLEY FOODS",
       title: "Cooking Oil, Ghee & Vanaspati",
       subtitle: "Pure Cow Ghee \u00b7 500ml",
       bodyText: "Pure cow ghee, slow-cooked from curd. Store in a cool, dry place. Contains milk.",
@@ -2178,7 +2178,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: "jam-preserves",
       layoutStyle: "ruled-grid",
-      brandName: "HOMESTYLE FOODS CO.",
+      brandName: "MILL & MEADOW CO.",
       title: "Jams, Preserves & Spreads",
       subtitle: "Mixed Fruit Jam \u00b7 500g",
       bodyText: "Mixed fruit jam made with seasonal fruits, sugar and lemon. Refrigerate after opening. Ingredients: fruit pulp, sugar, pectin, citric acid.",
@@ -2209,7 +2209,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: "sauces-ketchup",
       layoutStyle: "ruled-grid",
-      brandName: "HOMESTYLE FOODS CO.",
+      brandName: "RIVERBEND FOODS CO.",
       title: "Sauces, Ketchup & Mayo",
       subtitle: "Tomato Ketchup \u00b7 500g",
       bodyText: "Tomato ketchup made with ripe tomatoes, sugar, vinegar and spices. Shake well and refrigerate after opening.",
@@ -2240,7 +2240,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: "instant-noodles-pasta",
       layoutStyle: "standard",
-      brandName: "HOMESTYLE FOODS CO.",
+      brandName: "COUNTRY MILL FOODS",
       title: "Instant Noodles & Pasta",
       subtitle: "Masala Instant Noodles \u00b7 70g",
       bodyText: "Instant noodles with a mild masala seasoning sachet. Cook in 2 minutes. Contains wheat (gluten).",
@@ -2333,7 +2333,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: "tea-label",
       layoutStyle: "standard",
-      brandName: "HOMESTYLE FOODS CO.",
+      brandName: "THE PANTRY SHELF",
       title: "Tea",
       subtitle: "Assam CTC Tea \u00b7 250g",
       bodyText: "Strong Assam CTC tea leaves, sun-dried and graded. Brew 2\u20133 minutes for a full cup. Store in an airtight container.",
@@ -2364,7 +2364,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: "soft-drinks-juice",
       layoutStyle: "colour-block",
-      brandName: "HOMESTYLE FOODS CO.",
+      brandName: "SUGAR & SPICE CO.",
       title: "Soft Drinks & Juices",
       subtitle: "Mango Juice Drink \u00b7 1L",
       bodyText: "Mango juice drink made with mango pulp, water and sugar. Serve chilled. Shake well before use.",
@@ -2395,7 +2395,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: "bottled-water",
       layoutStyle: "standard",
-      brandName: "HOMESTYLE FOODS CO.",
+      brandName: "RIVERBEND FOODS CO.",
       title: "Bottled Water",
       subtitle: "Packaged Drinking Water \u00b7 1L",
       bodyText: "Packaged drinking water, purified and sealed. Store in a cool, dry place away from sunlight.",
@@ -2426,7 +2426,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: "energy-drinks",
       layoutStyle: "colour-block",
-      brandName: "HOMESTYLE FOODS CO.",
+      brandName: "SUNRISE PANTRY CO.",
       title: "Energy & Sports Drinks",
       subtitle: "Electrolyte Sports Drink \u00b7 500ml",
       bodyText: "Electrolyte sports drink with salts and glucose for hydration. Serve chilled. Contains caffeine.",
@@ -2457,7 +2457,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: "beer-wine-spirits",
       layoutStyle: "centred-serif",
-      brandName: "HOMESTYLE FOODS CO.",
+      brandName: "HARVEST TABLE CO.",
       title: "Beer, Wine & Spirits",
       subtitle: "Craft Lager Beer \u00b7 650ml",
       bodyText: "Craft lager brewed with malted barley, hops and water. Alcohol 8% ABV. Statutory warning: consumption of alcohol is injurious to health.",
@@ -2488,7 +2488,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: "baby-food",
       layoutStyle: "standard",
-      brandName: "HOMESTYLE FOODS CO.",
+      brandName: "GREEN VALLEY FOODS",
       title: "Baby Food & Infant Formula",
       subtitle: "Infant Cereal \u00b7 6+ Months \u00b7 400g",
       bodyText: "Infant cereal with rice, wheat and milk, for babies 6 months and above. Mix with warm water or milk. Contains wheat (gluten) and milk.",
@@ -2519,7 +2519,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: "frozen-food",
       layoutStyle: "standard",
-      brandName: "HOMESTYLE FOODS CO.",
+      brandName: "DAILY PANTRY CO.",
       title: "Frozen Food",
       subtitle: "Frozen Mixed Vegetables \u00b7 500g",
       bodyText: "Frozen mixed vegetables \u2014 peas, carrots, beans and corn. Cook from frozen. Store at -18\u00b0C or below.",
@@ -2550,7 +2550,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: "meat-poultry-seafood",
       layoutStyle: "standard",
-      brandName: "HOMESTYLE FOODS CO.",
+      brandName: "MILL & MEADOW CO.",
       title: "Meat, Poultry & Seafood",
       subtitle: "Fresh Chicken Curry Cut \u00b7 500g",
       bodyText: "Fresh chicken, cleaned and cut, packed on the day of purchase. Keep refrigerated at 0\u20134\u00b0C. Cook thoroughly before eating.",
@@ -2581,7 +2581,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: "eggs-label",
       layoutStyle: "standard",
-      brandName: "HOMESTYLE FOODS CO.",
+      brandName: "FARMHOUSE FOODS",
       title: "Eggs",
       subtitle: "Farm Fresh Eggs \u00b7 12 pcs",
       bodyText: "Farm fresh eggs, graded and packed. Store in a cool, dry place. Contains egg.",
@@ -2612,7 +2612,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: "fresh-fruit-veg",
       layoutStyle: "standard",
-      brandName: "HOMESTYLE FOODS CO.",
+      brandName: "KITCHEN GARDEN CO.",
       title: "Fresh Fruit & Vegetables",
       subtitle: "Alphonso Mangoes \u00b7 1kg",
       bodyText: "Fresh Alphonso mangoes, ripened naturally. Best eaten within a few days of purchase.",
@@ -2643,7 +2643,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: "dry-fruits-nuts",
       layoutStyle: "ruled-grid",
-      brandName: "HOMESTYLE FOODS CO.",
+      brandName: "GOLDEN GRAIN FOODS",
       title: "Dry Fruits & Nuts",
       subtitle: "California Almonds \u00b7 500g",
       bodyText: "Whole California almonds, hand-graded. Store in a cool, dry place. Contains tree nuts (almond).",
@@ -2674,7 +2674,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: "sweets-mithai",
       layoutStyle: "centred-serif",
-      brandName: "HOMESTYLE FOODS CO.",
+      brandName: "SUGAR & SPICE CO.",
       title: "Sweets & Mithai",
       subtitle: "Kaju Katli \u00b7 500g",
       bodyText: "Kaju katli made with cashews, sugar and a hint of cardamom. Store in a cool, dry place. Contains tree nuts (cashew) and milk.",
@@ -2736,7 +2736,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: "vegan-food",
       layoutStyle: "standard",
-      brandName: "HOMESTYLE FOODS CO.",
+      brandName: "GREEN VALLEY FOODS",
       title: "Vegan / Plant-Based Food",
       subtitle: "Almond Milk \u00b7 1L",
       bodyText: "Plant-based almond milk, unsweetened. Shake well and refrigerate after opening. Contains tree nuts (almond).",
@@ -2767,7 +2767,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: "gluten-free-food",
       layoutStyle: "standard",
-      brandName: "HOMESTYLE FOODS CO.",
+      brandName: "MILL & MEADOW CO.",
       title: "Gluten-Free Food",
       subtitle: "Gluten-Free Rice Flour \u00b7 500g",
       bodyText: "Gluten-free rice flour, milled from whole rice. Store in a cool, dry place in an airtight container.",
@@ -2798,7 +2798,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: "takeaway-food",
       layoutStyle: "standard",
-      brandName: "HOMESTYLE FOODS CO.",
+      brandName: "HARVEST TABLE CO.",
       title: "Street-Food / Cloud-Kitchen Takeaway",
       subtitle: "Paneer Butter Masala + 2 Rotis",
       bodyText: "Freshly cooked paneer butter masala with rotis. Best eaten hot within 2 hours of packing. Contains milk and wheat (gluten).",
@@ -2829,7 +2829,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: "restaurant-table",
       layoutStyle: "qr-script",
-      brandName: "HOMESTYLE FOODS CO.",
+      brandName: "THE PANTRY SHELF",
       title: "Restaurant \u2014 Dine-In / Table Label",
       subtitle: "Table 7 \u00b7 Scan for Menu",
       bodyText: "Scan the QR code to view the menu and place your order. Please tell our staff about any food allergies before ordering.",
@@ -2860,7 +2860,7 @@ export const STARTER_TEMPLATES: StarterTemplate[] = [
     defaultData: {
       templateId: "food-combo-hamper",
       layoutStyle: "centred-serif",
-      brandName: "HOMESTYLE FOODS CO.",
+      brandName: "THE PICKLE PANTRY",
       title: "Food \u2014 Combo / Gift Hamper",
       subtitle: "Festive Dry Fruits Hamper \u00b7 1kg",
       bodyText: "Festive hamper with almonds, cashews, raisins and dates. Contents list on pack. Contains tree nuts.",

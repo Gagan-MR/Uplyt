@@ -224,6 +224,40 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
      never stretched. */
   const sheetGridRef = useRef<HTMLDivElement | null>(null);
   const [sheetScale, setSheetScale] = useState(1);
+  /* Print exact-scale zoom for the sheet: the sheet is drawn on screen at
+     sheetGridWidth px for a pageWidthMm-wide page; true print is 96dpi
+     (3.7795 px/mm), so zooming the grid by
+     (pageWidthMm × 96/25.4) / sheetGridWidth px prints it at true size.
+     Measured in the same effect as sheetScale (same ResizeObserver). */
+  const [sheetPrintZoom, setSheetPrintZoom] = useState(1);
+  /* Print layout width of the sheet grid (border-box px). The grid is
+     width:100% / max-width:720 on screen; in print its containing block
+     is the page, so for a 4×6 page it would lay out at 384px and the
+     zoom below would shrink it to ~205px. Forcing the print width to
+     the measured screen width keeps the zoom ratio exact for every
+     preset and viewport (for A4/Letter the grid is already capped at
+     720px in print, so this is a no-op there). */
+  const [sheetPrintWidth, setSheetPrintWidth] = useState(720);
+  /* Print layout height of the sheet grid (pre-zoom px). Same reason as
+     the width pin: in print layout the grid's % row-gaps / aspect-ratio
+     resolve against the page box and the grid grows ~30% too tall on
+     multi-row presets (measured: an A4 40-up sheet laid out 1327px
+     instead of 1018px and spilled onto a second page). Pinning the
+     height to the measured screen width × page aspect makes the 1fr
+     rows divide a definite height, so the sheet stays exactly one page. */
+  const [sheetPrintHeight, setSheetPrintHeight] = useState(720);
+  /* Print padding/gaps (pre-zoom px, measured from the screen layout).
+     The grid's padding/gaps are % values, and % padding resolves against
+     the CONTAINING BLOCK's width — the print-area, which is ~890px on a
+     1920px screen but only the 793.7px page in print. Left to resolve in
+     print, the top margin shrinks ~2mm and the row pitch grows ~0.4mm
+     per row (measured on a 40-up A4 sheet: first slot top 8.55mm instead
+     of the screen's 10.49mm, pitch 28.18mm instead of 27.8mm, last row
+     3.2mm low). Pinning the used screen px values makes print an exact
+     scaled copy of the screen layout. Read from computed style so the
+     values are the real used ones at this viewport. */
+  const [sheetPrintPad, setSheetPrintPad] = useState({ x: 0, y: 0 });
+  const [sheetPrintGap, setSheetPrintGap] = useState({ x: 0, y: 0 });
   useLayoutEffect(() => {
     const measure = () => {
       const el = sheetGridRef.current;
@@ -231,6 +265,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       const gw = el.clientWidth;
       const gh = el.clientHeight;
       if (gw <= 0 || gh <= 0) return;
+      setSheetPrintZoom((preset.pageWidthMm * 96) / 25.4 / gw);
+      setSheetPrintWidth(gw);
+      setSheetPrintHeight((gw * preset.pageHeightMm) / preset.pageWidthMm);
+      const cs = getComputedStyle(el);
+      setSheetPrintPad({ x: parseFloat(cs.paddingLeft) || 0, y: parseFloat(cs.paddingTop) || 0 });
+      setSheetPrintGap({ x: parseFloat(cs.columnGap) || 0, y: parseFloat(cs.rowGap) || 0 });
       const padX = (preset.marginLeftMm / preset.pageWidthMm) * gw;
       const padY = (preset.marginTopMm / preset.pageHeightMm) * gw;
       const gapX = (preset.gapXMm / preset.pageWidthMm) * gw;
@@ -1175,8 +1215,23 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     );
   };
 
+  /* Print exact-scale zoom for the single-label card: the card is drawn
+     on screen at labelWidthMm × singleCardScale px; true print is 96dpi
+     (3.7795 px/mm), so zoom by (labelWidthMm × 96/25.4) / cardScreenWidth.
+     Same zoom approach as the sheet — the screen geometry stays whole
+     and is scaled, never flattened to width/height auto (that broke the
+     transform geometry and clipped text in print). */
+  const singleCardScale = Math.min(576 / preset.labelWidthMm, 486.4 / preset.labelHeightMm);
+  const singlePrintZoom = (preset.labelWidthMm * 96) / 25.4 / (preset.labelWidthMm * singleCardScale);
+
   return (
     <div className="tactile-shell" style={{ paddingLeft: 24, paddingBottom: 26 }}>
+      {/* Dynamic @page: the printed sheet is exactly the current preset's
+         page size (A4 210×297, Letter 215.9×279.4, thermal 4×6
+         101.6×152.4, or the custom preset's size). margin: 0 keeps the
+         sheet at exact scale — the sheet's own margins keep label
+         content inside the printable area. */}
+      <style>{`@page { size: ${preset.pageWidthMm}mm ${preset.pageHeightMm}mm; margin: 0; }`}</style>
       <Rulers
         widthMm={preset.labelWidthMm}
         heightMm={preset.labelHeightMm}
@@ -1394,7 +1449,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       </nav>
 
       {firebaseNote && (
-        <div style={{ background: 'var(--bg-surface-primary)', borderBottom: '1px solid var(--border-hairline)', padding: '10px 24px', fontSize: 13, color: 'var(--ink-secondary)', display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
+        <div className="studio-note" style={{ background: 'var(--bg-surface-primary)', borderBottom: '1px solid var(--border-hairline)', padding: '10px 24px', fontSize: 13, color: 'var(--ink-secondary)', display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
           <span>{firebaseNote}</span>
           <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => setFirebaseNote('')}>
             <X size={13} /> Dismiss
@@ -1402,13 +1457,14 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         </div>
       )}
       {exportNote && (
-        <div style={{ background: 'var(--bg-surface-primary)', borderBottom: '1px solid var(--border-hairline)', padding: '10px 24px', fontSize: 13, color: 'var(--ink-secondary)' }}>
+        <div className="studio-note" style={{ background: 'var(--bg-surface-primary)', borderBottom: '1px solid var(--border-hairline)', padding: '10px 24px', fontSize: 13, color: 'var(--ink-secondary)' }}>
           {exportNote}
         </div>
       )}
 
       {/* Studio top toolbar — sheet summary + quick actions (all working). */}
       <div
+        className="studio-toolbar"
         style={{
           background: 'var(--bg-surface-primary)',
           borderBottom: '1px solid var(--border-hairline)',
@@ -1466,6 +1522,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
 
       {/* Guided checklist bar — 3 steps with check states. */}
       <div
+        className="studio-checklist"
         style={{
           background: 'var(--bg-surface-primary)',
           borderBottom: '1px solid var(--border-hairline)',
@@ -1524,7 +1581,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
 
       {/* Scan-Test report */}
       {scanReport && (
-        <div style={{ background: 'var(--bg-surface-primary)', borderBottom: '1px solid var(--border-hairline)', padding: '12px 24px' }}>
+        <div className="studio-scan-report" style={{ background: 'var(--bg-surface-primary)', borderBottom: '1px solid var(--border-hairline)', padding: '12px 24px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
             <span style={{ fontWeight: 600, fontSize: 13 }}>
               Scan-Test — {scanReport.filter((r) => r.ok).length}/{scanReport.length} pass
@@ -1547,7 +1604,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       )}
 
       {showCloud && (
-        <div style={{ background: 'var(--bg-surface-primary)', borderBottom: '1px solid var(--border-hairline)', padding: '16px 24px' }}>
+        <div className="studio-cloud-panel" style={{ background: 'var(--bg-surface-primary)', borderBottom: '1px solid var(--border-hairline)', padding: '16px 24px' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
             <span style={{ fontWeight: 600, fontSize: 14 }}>Cloud Presets</span>
             <button className="btn-tactile" style={{ padding: '6px 12px', fontSize: 12 }} onClick={() => setShowCloud(false)}>
@@ -1568,7 +1625,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 <input
                   className="input-recessed-box"
                   style={{ maxWidth: 280 }}
-                  placeholder="Preset name, e.g. Mixed Pickle 250g"
+                  placeholder="Preset name, e.g. Roasted Almond Butter 250g"
                   value={cloudName}
                   onChange={(e) => setCloudName(e.target.value)}
                 />
@@ -2879,7 +2936,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 boxShadow: '0 14px 34px rgba(17,18,21,0.12)',
                 border: '1px solid var(--border-hairline)',
                 flexShrink: 0,
-              }}
+                /* Print exact scale: --single-print-zoom scales this whole
+                   card (px geometry + inner transform) to true 96dpi size. */
+                '--single-print-zoom': singlePrintZoom,
+              } as React.CSSProperties}
             >
               <div
                 style={{
@@ -2897,6 +2957,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           ) : (
             <div
               ref={sheetGridRef}
+              className="sheet-grid"
               style={{
                 width: '100%',
                 maxWidth: 720,
@@ -2911,7 +2972,19 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 gridTemplateColumns: `repeat(${preset.cols}, minmax(0, 1fr))`,
                 gridTemplateRows: `repeat(${preset.rows}, minmax(0, 1fr))`,
                 gap: `${(preset.gapYMm / preset.pageHeightMm) * 100}% ${(preset.gapXMm / preset.pageWidthMm) * 100}%`,
-              }}
+                /* Print exact scale: --sheet-print-zoom scales this whole
+                   sheet (px labels, % padding/gaps) to true 96dpi size,
+                   and --sheet-print-width/height/pad/gap pin the print
+                   layout to the measured screen layout so the zoom ratio
+                   is exact (see the state comments above). */
+                '--sheet-print-zoom': sheetPrintZoom,
+                '--sheet-print-width': `${sheetPrintWidth}px`,
+                '--sheet-print-height': `${sheetPrintHeight}px`,
+                '--sheet-pad-x': `${sheetPrintPad.x}px`,
+                '--sheet-pad-y': `${sheetPrintPad.y}px`,
+                '--sheet-gap-x': `${sheetPrintGap.x}px`,
+                '--sheet-gap-y': `${sheetPrintGap.y}px`,
+              } as React.CSSProperties}
             >
               {Array.from({ length: totalSlots }, (_, idx) => {
                 const isSkipped = skippedSlots.has(idx);
@@ -3015,48 +3088,56 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Sticky export bar — always reachable, even on a phone */}
-      <div id="export-bar" className="export-bar" style={{ bottom: 26 }}>
-        <span className="export-summary">
-          {preset.name} · {formatDim(preset.labelWidthMm, units)}×{formatDim(preset.labelHeightMm, units)} · {pagesCount} page{pagesCount === 1 ? '' : 's'}
-        </span>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button className="btn-vermilion" onClick={handlePrint} title="Print this sheet now — one tap">
-            <Printer size={16} /> Print
-          </button>
-          <button className="btn-tactile" onClick={() => void handleTestRowPdf()} disabled={isExporting} title="Print/export only the first row">
-            Test Row 1
-          </button>
-          <button className="btn-tactile" onClick={() => void handleExportPng()} disabled={isExporting}>
-            <ImageIcon size={15} /> PNG 300 DPI
-          </button>
-          <button className="btn-tactile" onClick={() => void handleExportSvg()} disabled={isExporting}>
-            <FileText size={15} /> SVG
-          </button>
-          <button className="btn-tactile" onClick={() => void handleExportZip()} disabled={isExporting} title="All labels as 300 DPI PNGs in one .zip">
-            ZIP
-          </button>
-          <button className="btn-tactile" onClick={handleTestGridPdf} title="Low-ink alignment test grid PDF">
-            <Grid size={15} /> Test Grid
-          </button>
-          <button className="btn-tactile" onClick={() => setShowShareModal(true)} title="Open this exact sheet on PC or phone — no login">
-            <Share2 size={15} /> Open on PC
-          </button>
-          <button className="btn-tactile" onClick={() => void handleExportPdf()} disabled={isExporting}>
-            <Download size={15} />
-            {isExporting ? 'Rendering…' : `Export 100% PDF (${exactQty || (batchActive ? serializedBatch.length : activeCount)})`}
-          </button>
-        </div>
-      </div>
+      {/* Footer spacer — the fixed footer below would otherwise cover the
+         last sheet row + checklist at the bottom of the scroll. The spacer
+         is at least as tall as the footer (taller on phones, where the
+         footer rows wrap more — see .studio-footer-spacer in
+         components.css), so the last content scrolls fully into view
+         above it. Hidden in print. */}
+      <div className="studio-footer-spacer" aria-hidden="true" />
 
-      {/* Quick-Edit bar — sticky bottom, edits ALL labels on the sheet at once */}
-      <div
-        style={{
-          position: 'sticky', bottom: 0, zIndex: 30, margin: '0 auto', maxWidth: 1400, width: '100%',
-          padding: '10px 24px', background: 'var(--bg-surface-primary)', borderTop: '1px solid var(--border-hairline)',
-          display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center',
-        }}
-      >
+      {/* Merged bottom footer — the old sticky export bar and sticky
+         Quick-Edit bar both pinned to bottom: 0 and overlapped by 69px,
+         hiding the export bar behind the Quick-Edit bar. One fixed dock
+         now holds both rows: row 1 = export actions, row 2 = Quick-Edit.
+         Every button / input / badge and its handler is re-housed
+         unchanged — only the container moved. Rows wrap on narrow widths
+         and never clip; the footer stays reachable at every scroll
+         position. bottom: 26px clears the fixed bottom ruler, left: 24px
+         clears the fixed left ruler. */}
+      <footer id="export-bar" className="studio-footer">
+        <div className="studio-footer-inner">
+          <div className="studio-footer-row studio-footer-row--export">
+            <span className="export-summary">
+              {preset.name} · {formatDim(preset.labelWidthMm, units)}×{formatDim(preset.labelHeightMm, units)} · {pagesCount} page{pagesCount === 1 ? '' : 's'}
+            </span>
+            <button className="btn-vermilion" onClick={handlePrint} title="Print this sheet now — one tap">
+              <Printer size={16} /> Print
+            </button>
+            <button className="btn-tactile" onClick={() => void handleTestRowPdf()} disabled={isExporting} title="Print/export only the first row">
+              Test Row 1
+            </button>
+            <button className="btn-tactile" onClick={() => void handleExportPng()} disabled={isExporting}>
+              <ImageIcon size={15} /> PNG 300 DPI
+            </button>
+            <button className="btn-tactile" onClick={() => void handleExportSvg()} disabled={isExporting}>
+              <FileText size={15} /> SVG
+            </button>
+            <button className="btn-tactile" onClick={() => void handleExportZip()} disabled={isExporting} title="All labels as 300 DPI PNGs in one .zip">
+              ZIP
+            </button>
+            <button className="btn-tactile" onClick={handleTestGridPdf} title="Low-ink alignment test grid PDF">
+              <Grid size={15} /> Test Grid
+            </button>
+            <button className="btn-tactile" onClick={() => setShowShareModal(true)} title="Open this exact sheet on PC or phone — no login">
+              <Share2 size={15} /> Open on PC
+            </button>
+            <button className="btn-tactile" onClick={() => void handleExportPdf()} disabled={isExporting}>
+              <Download size={15} />
+              {isExporting ? 'Rendering…' : `Export 100% PDF (${exactQty || (batchActive ? serializedBatch.length : activeCount)})`}
+            </button>
+          </div>
+          <div className="studio-footer-row studio-footer-row--quickedit">
         <span style={{ fontWeight: 600, fontSize: 13 }}>Quick-Edit ({exactQty || (batchActive ? serializedBatch.length : activeCount)} labels)</span>
         <input
           className="input-recessed-box"
@@ -3105,7 +3186,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         <button className="btn-vermilion" style={{ padding: '8px 16px' }} onClick={() => void handleExportPdf()} disabled={isExporting}>
           <Download size={15} /> Download Print-Ready PDF ({exactQty || (batchActive ? serializedBatch.length : activeCount)} Labels)
         </button>
-      </div>
+          </div>
+        </div>
+      </footer>
 
       {/* Modals */}
       {showBatchModal && (

@@ -375,9 +375,9 @@ interface Pool {
 
 const POOLS: Record<PoolKey, Pool> = {
   food: {
-    brands: ['Homestyle Foods Co.', 'The Pickle Pantry', 'Farmhouse Foods', 'Spice Route Co.', 'Kitchen Garden Co.', 'Daily Pantry Co.'],
-    products: ['Mixed Pickle', 'Lemon Pickle', 'Mixed Vegetable Pickle', 'Garam Masala', 'Red Chilli Powder', 'Turmeric Powder', 'Tomato Pickle', 'Green Chilli Pickle'],
-    variants: ['Homestyle', 'Stone-Ground', 'Cold-Pressed', 'Small Batch', 'No Preservatives', 'Farm Fresh'],
+    brands: ['Sunrise Pantry Co.', 'The Pickle Pantry', 'Farmhouse Foods', 'Spice Route Co.', 'Kitchen Garden Co.', 'Daily Pantry Co.'],
+    products: ['Lemon Pickle', 'Sweet Lime Pickle', 'Mixed Vegetable Pickle', 'Garam Masala', 'Red Chilli Powder', 'Turmeric Powder', 'Tomato Pickle', 'Green Chilli Pickle'],
+    variants: ['Handmade', 'Stone-Ground', 'Cold-Pressed', 'Small Batch', 'No Preservatives', 'Farm Fresh'],
     weights: ['100g', '250g', '500g', '1 kg'],
     mrps: ['99', '149', '199', '249', '299'],
     body: [
@@ -400,7 +400,7 @@ const POOLS: Record<PoolKey, Pool> = {
     footer: ['100% pure · No added sugar', 'Crystallisation is natural', 'Store in a cool, dry place'],
   },
   snack: {
-    brands: ['Crunch & Co.', 'The Snack Shelf', 'Roasted Daily Co.', 'Homestyle Foods Co.'],
+    brands: ['Crunch & Co.', 'The Snack Shelf', 'Roasted Daily Co.', 'The Munch Box Co.'],
     products: ['Roasted Snack Mix', 'Masala Peanuts', 'Roasted Chana Mix', 'Spiced Mixture'],
     variants: ['Roasted, Not Fried', 'Lightly Spiced', 'High Protein', 'No Preservatives'],
     weights: ['100g', '200g', '400g'],
@@ -671,7 +671,7 @@ const POOLS: Record<PoolKey, Pool> = {
     footer: ["Scan with your phone camera.", "No app, no sign-up."],
   },
   'food-baby': {
-    brands: ["Homestyle Foods Co.", "The Pickle Pantry", "Farmhouse Foods", "Spice Route Co.", "Kitchen Garden Co.", "Daily Pantry Co."],
+    brands: ["Green Valley Foods", "The Pickle Pantry", "Farmhouse Foods", "Spice Route Co.", "Kitchen Garden Co.", "Daily Pantry Co."],
     products: [
       { name: "Infant Cereal", weight: "400g", body: "Age 6+ months. Prepare as directed on pack. Use a clean, dry spoon." },
       { name: "Baby Food Pouch", weight: "120g", body: "Age 6+ months. No added sugar. Use within 24 hours of opening." }
@@ -683,7 +683,7 @@ const POOLS: Record<PoolKey, Pool> = {
     footer: ["Age 6+ months", "Prepare as directed on pack"],
   },
   'food-bakery': {
-    brands: ["Homestyle Foods Co.", "The Pickle Pantry", "Farmhouse Foods", "Spice Route Co.", "Kitchen Garden Co.", "Daily Pantry Co."],
+    brands: ["The Bakery Shelf", "The Pickle Pantry", "Farmhouse Foods", "Spice Route Co.", "Kitchen Garden Co.", "Daily Pantry Co."],
     products: [
       { name: "Butter Biscuits", weight: "200g", body: "Ingredients: Wheat flour, sugar, butter, milk solids. Contains wheat (gluten) and milk." },
       { name: "Chocolate Truffle Cake", weight: "500g", body: "Ingredients: Wheat flour, cocoa, sugar, butter, eggs. Contains wheat, milk and egg. Keep refrigerated." },
@@ -698,7 +698,7 @@ const POOLS: Record<PoolKey, Pool> = {
     footer: ["Best within 3 days", "Baked fresh today"],
   },
   'food-dairy': {
-    brands: ["Homestyle Foods Co.", "The Pickle Pantry", "Farmhouse Foods", "Spice Route Co.", "Kitchen Garden Co.", "Daily Pantry Co."],
+    brands: ["Green Valley Dairy Co.", "The Pickle Pantry", "Farmhouse Foods", "Spice Route Co.", "Kitchen Garden Co.", "Daily Pantry Co."],
     products: [
       { name: "Fresh Curd", weight: "400g", body: "Keep refrigerated at 4\u00b0C or below. Use by the date shown." },
       { name: "Processed Cheese Block", weight: "200g", body: "Keep refrigerated at 4\u00b0C or below. Use by the date shown." },
@@ -714,7 +714,7 @@ const POOLS: Record<PoolKey, Pool> = {
     footer: ["Keep refrigerated", "Use by the date shown"],
   },
   'food-drink': {
-    brands: ["Homestyle Foods Co.", "The Pickle Pantry", "Farmhouse Foods", "Spice Route Co.", "Kitchen Garden Co.", "Daily Pantry Co."],
+    brands: ["Sunrise Pantry Co.", "The Pickle Pantry", "Farmhouse Foods", "Spice Route Co.", "Kitchen Garden Co.", "Daily Pantry Co."],
     products: [
       { name: "Assam CTC Tea", weight: "250g", body: "Ingredients: Assam CTC tea. Store in an airtight jar." },
       { name: "Mango Juice Drink", weight: "1 L", body: "Shake well. Refrigerate after opening. Best before the date shown." },
@@ -731,7 +731,7 @@ const POOLS: Record<PoolKey, Pool> = {
     footer: ["Best before the date shown", "Shake well before use"],
   },
   'food-fresh': {
-    brands: ["Homestyle Foods Co.", "The Pickle Pantry", "Farmhouse Foods", "Spice Route Co.", "Kitchen Garden Co.", "Daily Pantry Co."],
+    brands: ["Kitchen Garden Co.", "The Pickle Pantry", "Farmhouse Foods", "Spice Route Co.", "Kitchen Garden Co.", "Daily Pantry Co."],
     products: [
       { name: "Fresh Chicken Curry Cut", weight: "500g", body: "Keep refrigerated at 4\u00b0C or below. Use within 2 days of packing." },
       { name: "Farm Fresh Eggs", weight: "12 pcs", body: "Best Before 21 days from packing. Keep refrigerated." },
@@ -746,7 +746,7 @@ const POOLS: Record<PoolKey, Pool> = {
     footer: ["Keep refrigerated", "Use within 2 days of packing"],
   },
   'food-pantry': {
-    brands: ["Homestyle Foods Co.", "The Pickle Pantry", "Farmhouse Foods", "Spice Route Co.", "Kitchen Garden Co.", "Daily Pantry Co."],
+    brands: ["The Pickle Pantry", "The Pickle Pantry", "Farmhouse Foods", "Spice Route Co.", "Kitchen Garden Co.", "Daily Pantry Co."],
     products: [
       { name: "Green Cardamom", weight: "50g", body: "Store in a cool, dry place away from sunlight." },
       { name: "Pure Cow Ghee", weight: "500ml", body: "Store in a cool, dry place. Use a dry spoon." },
@@ -764,14 +764,14 @@ const POOLS: Record<PoolKey, Pool> = {
       { name: "Red Chilli Powder", weight: "100g", body: "Store in a cool, dry place away from sunlight." },
       { name: "Turmeric Powder", weight: "100g", body: "Store in a cool, dry place away from sunlight." }
     ],
-    variants: ["Homestyle", "Stone-Ground", "Small Batch", "No Preservatives"],
+    variants: ["Handmade", "Stone-Ground", "Small Batch", "No Preservatives"],
     weights: ["50g", "100g", "250g", "500g", "1 kg"],
     mrps: ["49", "99", "149", "199", "299"],
     body: ["Store in a cool, dry place away from sunlight.", "Best Before 6 months from manufacture. Batch no. on pack."],
     footer: ["Store in a cool, dry place.", "Best Before 6 months from manufacture."],
   },
   'food-ready': {
-    brands: ["Homestyle Foods Co.", "The Pickle Pantry", "Farmhouse Foods", "Spice Route Co.", "Kitchen Garden Co.", "Daily Pantry Co."],
+    brands: ["Harvest Table Co.", "The Pickle Pantry", "Farmhouse Foods", "Spice Route Co.", "Kitchen Garden Co.", "Daily Pantry Co."],
     products: [
       { name: "Vegetable Biryani", weight: "450g", body: "Heat before serving. Best before the date shown. Veg." },
       { name: "Paneer Butter Masala", weight: "300g", body: "Heat before serving. Best before the date shown. Veg." },

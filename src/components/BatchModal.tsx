@@ -249,11 +249,11 @@ export const BatchModal: React.FC<BatchModalProps> = ({ template, base, slotsPer
             style={{ resize: 'vertical', fontFamily: 'var(--font-mono)', fontSize: 12 }}
             placeholder={
               pasteMode === 'csv'
-                ? 'title,subtitle,codeValue,mrp\nMixed Pickle,100% Preservative Free,8901234560013,299'
+                ? 'title,subtitle,codeValue,mrp\nLemon Pickle,100% Preservative Free,8901234560013,299'
                 : pasteMode === 'tsv'
                   ? 'Paste tab-separated rows from Excel / Sheets (Title, Subtitle, Notes, Warning, Barcode, QR URL, Copies)'
                   : pasteMode === 'free'
-                    ? 'Paste WhatsApp orders, one per line — e.g. "2x Mixed Pickle Rs 299" or "3 · Cotton Shirt · 899"'
+                    ? 'Paste WhatsApp orders, one per line — e.g. "2x Lemon Pickle Rs 299" or "3 · Cotton Shirt · 899"'
                     : 'One product per line'
             }
             value={pasteText}

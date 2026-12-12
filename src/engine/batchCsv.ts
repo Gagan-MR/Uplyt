@@ -178,6 +178,6 @@ export function applySerialization(rows: LabelData[], enabled: boolean, prefix: 
 }
 
 export const SAMPLE_CSV = `title,subtitle,brandName,codeValue,mrp,netWeight,mfgDate,shelfLifeMonths,fssaiNumber,dietaryMark,codeType
-Homestyle Pickle,100% Preservative Free,HOMESTYLE FOODS CO.,8901234560013,299,250g,2026-12-11,6,21524088001234,veg,ean13
+Lemon Pickle,100% Preservative Free,THE PICKLE PANTRY,8901234560013,299,250g,2026-12-11,6,21524088001234,veg,ean13
 Roasted Almond Butter,No added sugar,PANTRY NO. 5,8901234560020,299,250g,2026-12-11,6,21524088001234,veg,ean13
 Sourdough Country Loaf,Baked fresh today,THE BAKEHOUSE CO.,,180,500g,2026-12-11,1,21524088001234,veg,none`;
