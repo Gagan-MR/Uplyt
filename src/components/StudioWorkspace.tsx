@@ -74,6 +74,7 @@ import {
 } from '../engine/kissCutExport';
 import { exportLabelPng, exportLabelSvg, exportLabelsToZip, renderLabelPngBlob } from '../engine/imageExporter';
 import { randomSampleForTemplate, randomSampleChips } from '../engine/randomSamples';
+import { translateText } from '../engine/translations';
 import { Rulers } from './Rulers';
 import {
   AUTO_NUMBER_PRESETS,
@@ -209,6 +210,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [undoStack, setUndoStack] = useState<LabelData[]>([]);
   const [redoStack, setRedoStack] = useState<LabelData[]>([]);
   const [customized, setCustomized] = useState(false);
+  // True when the last language switch left some text untranslated
+  // (custom text with no table entry — kept exactly as-is, see picker).
+  const [langUntranslated, setLangUntranslated] = useState(false);
   const setData = (next: LabelData) => {
     setUndoStack((prev) => [...prev.slice(-19), data]);
     setRedoStack([]);
@@ -399,6 +403,31 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, preset, viewMode, side, liveCodeImg]);
+  // Single-label inspector: fit the card to the preview panel's width.
+  // The card's width budget was a fixed 576px — on a 390px phone the
+  // panel is ~324px wide, so the 576px card overflowed both sides and
+  // the left edge (brand start, title start, barcode) sat unreachable
+  // behind overflow:auto at scrollLeft 0 (measured: card x -93, w 576).
+  // Measure the panel's content width and cap the budget at it; desktop
+  // panels are wider than 576px, so the desktop render is unchanged.
+  const previewSectionRef = useRef<HTMLElement>(null);
+  const [previewW, setPreviewW] = useState(576);
+  useLayoutEffect(() => {
+    const el = previewSectionRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const measure = () => {
+      const cs = getComputedStyle(el);
+      const w = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      if (w > 0) setPreviewW(w);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  // Width budget for the single-label card: 576px on desktop, the panel's
+  // content width on narrow screens.
+  const singleFitW = Math.min(576, previewW);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [exportNote, setExportNote] = useState<string>('');
 
@@ -1677,13 +1706,22 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                       className="segmented-option"
                       onClick={() => {
                         const lang = l.code as LabelLanguage;
+                        const fromLang = (data.language || 'en') as LabelLanguage | 'en';
+                        if (lang === fromLang) return;
+                        // Translate the label's CURRENT words into the new
+                        // language (English as the pivot) — the product
+                        // stays the same, only the script changes. Brand,
+                        // MRP, dates, FSSAI and codes are untouched.
+                        // Text with no translation (e.g. user-typed custom
+                        // text) is kept exactly as-is, never re-sampled.
                         const next = { ...data, language: lang };
-                        // Switch the samples to the seeded generic text for
-                        // the new language (title/body in that script).
-                        const sampled = randomSampleForTemplate(initialTemplate, (Math.random() * 0xffffffff) >>> 0, lang);
-                        next.title = sampled.title;
-                        next.subtitle = sampled.subtitle;
-                        next.bodyText = sampled.bodyText;
+                        const title = translateText(data.title || '', fromLang, lang);
+                        const subtitle = translateText(data.subtitle || '', fromLang, lang);
+                        const body = translateText(data.bodyText || '', fromLang, lang);
+                        next.title = title.text;
+                        next.subtitle = subtitle.text;
+                        next.bodyText = body.text;
+                        setLangUntranslated(title.untranslated || subtitle.untranslated || body.untranslated);
                         setData(next);
                       }}
                     >
@@ -1694,6 +1732,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 {(data.language || 'en') !== 'en' && (
                   <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 6 }}>
                     {languageDef(data.language).label} — on-screen uses {languageDef(data.language).googleFont} (OFL); the PDF embeds the same font so glyphs render, not boxes.
+                    {langUntranslated && (
+                      <> Some text has no translation yet, so it stays in its original language — edit it to translate it yourself.</>
+                    )}
                   </div>
                 )}
               </div>
@@ -2624,6 +2665,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         </aside>
 
         <section
+          ref={previewSectionRef}
           className="tactile-card print-area"
           style={{
             display: 'flex',
@@ -2677,10 +2719,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                    inside the fixed label box). */
                 width:
                   preset.labelWidthMm *
-                  Math.min(576 / preset.labelWidthMm, 486.4 / preset.labelHeightMm),
+                  Math.min(singleFitW / preset.labelWidthMm, 486.4 / preset.labelHeightMm),
                 height:
                   preset.labelHeightMm *
-                  Math.min(576 / preset.labelWidthMm, 486.4 / preset.labelHeightMm),
+                  Math.min(singleFitW / preset.labelWidthMm, 486.4 / preset.labelHeightMm),
                 borderRadius: 14,
                 overflow: 'hidden',
                 boxShadow: '0 14px 34px rgba(17,18,21,0.12)',
@@ -2696,7 +2738,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   width: preset.labelWidthMm * 4.6,
                   height: preset.labelHeightMm * 4.6,
                   transform: `scale(${
-                    Math.min(576 / preset.labelWidthMm, 486.4 / preset.labelHeightMm) / 4.6
+                    Math.min(singleFitW / preset.labelWidthMm, 486.4 / preset.labelHeightMm) / 4.6
                   })`,
                   transformOrigin: 'top left',
                 }}

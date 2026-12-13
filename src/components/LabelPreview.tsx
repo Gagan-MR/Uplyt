@@ -578,7 +578,12 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   const lightTitle = colourBand; // brand + title sit on the accent band
 
   const titleOnly = (
-    <div className="lp-title" style={{ fontFamily: titleFont, letterSpacing: titleSpacing, color: lightTitle ? '#FFFFFF' : undefined, fontWeight: scriptTypoFont ? 400 : 600, fontSize: titleSize, lineHeight: 1.2, textAlign: centreAll ? 'center' : undefined, ...clampLines(2) }}>
+    // Indic title line-height: Noto Sans Kannada's natural line box is
+    // ~1.36em, taller than the 1.2 used for Latin — at 1.2 the tall vowel
+    // signs (ೇ, ೂ) stick out above the line box and the clamp's
+    // overflow:hidden slices their tops flat (measured: 20px font,
+    // scrollHeight 25 vs clientHeight 24). 1.45 gives the marks room.
+    <div className="lp-title" style={{ fontFamily: titleFont, letterSpacing: titleSpacing, color: lightTitle ? '#FFFFFF' : undefined, fontWeight: scriptTypoFont ? 400 : 600, fontSize: titleSize, lineHeight: isIndic ? 1.45 : 1.2, textAlign: centreAll ? 'center' : undefined, ...clampLines(2) }}>
       {data.title}
     </div>
   );
@@ -605,7 +610,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   const metaStatBody = (
     <>
       {!isBack && !hideMeta && metaLine && (
-        <div className={hc('lp-meta')} style={{ fontSize: metaSize, color: 'var(--ink-secondary)', lineHeight: 1.3, marginTop: '0.8cqh', textAlign: centreAll ? 'center' : undefined, ...hairline, ...clampLines(2) }}>
+        <div className={hc('lp-meta')} style={{ fontSize: metaSize, color: 'var(--ink-secondary)', lineHeight: isIndic ? 1.45 : 1.3, marginTop: '0.8cqh', textAlign: centreAll ? 'center' : undefined, ...hairline, ...clampLines(2) }}>
           {metaLine}
         </div>
       )}
@@ -938,10 +943,28 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
         </>
       )}
 
+      {/* Even vertical spacing: the middle text column is the flex:1
+          grower, so ALL slack used to land in the one gap between the
+          last text line and the footer (measured on the Kannada honey
+          label: brand->title 6.2px, title->meta 2.0px, meta->footer
+          37.7px). .lp-midcol (components.css) is a flex column with
+          space-evenly, which spreads the slack across every gap —
+          brand->title, title->meta, meta->body and body->footer all
+          read the same — which is also what the PDF exporter already
+          does (even gaps, footer pinned at the bottom). The small
+          per-block marginTops stay as minimum gaps, so when there is
+          no slack the layout is exactly as before. The .lp-midcol > *
+          flex-shrink: 0 is load-bearing: without it the -webkit-box
+          title (automatic minimum size 0) SQUASHED to half height with
+          clipped glyphs whenever the column overflowed — first tried
+          bare space-evenly, then grid align-content, both squashed it
+          — and the distribution blinded the body-fit loop. With
+          shrink 0, overflow is clipped at the bottom exactly as
+          before and the fit loop keeps working. */}
       {barcodeBottom ? (
         <>
           {/* Barcode-bottom: text up top, full-width barcode at the bottom. */}
-          <div ref={middleRef} style={{ flex: '1 1 auto', minHeight: 0, marginTop: '1.5cqh', overflow: 'hidden' }}>{colourBand && !isBack ? metaStatBody : titleBlock}</div>
+          <div ref={middleRef} className="lp-midcol" style={{ flex: '1 1 auto', minHeight: 0, marginTop: '1.5cqh', overflow: 'hidden' }}>{colourBand && !isBack ? metaStatBody : titleBlock}</div>
           {renderFooterBlock()}
           {!isBack && (isBarcode || isQr || data.codeValue) && (
             <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'center', marginTop: '1.5cqh' }}>{codeBlock}</div>
@@ -959,7 +982,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
                 the text before it reaches the row), so measuring the row
                 never sees the overflow. The column is the element whose
                 content actually overflows. */}
-            <div ref={middleRef} style={{ flex: '1 1 auto', minWidth: 0, minHeight: 0, overflow: 'hidden' }}>{colourBand && !isBack ? metaStatBody : titleBlock}</div>
+            <div ref={middleRef} className="lp-midcol" style={{ flex: '1 1 auto', minWidth: 0, minHeight: 0, overflow: 'hidden' }}>{colourBand && !isBack ? metaStatBody : titleBlock}</div>
             {!isBack && (isBarcode || isQr || data.codeValue) && (
               <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>{codeBlock}</div>
             )}
@@ -970,7 +993,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
       ) : (
         <>
           {/* Tall/square: text, then a height-capped code row with the footer. */}
-          <div ref={middleRef} style={{ flex: '1 1 auto', minHeight: 0, marginTop: '1.5cqh', overflow: 'hidden' }}>{colourBand && !isBack ? metaStatBody : titleBlock}</div>
+          <div ref={middleRef} className="lp-midcol" style={{ flex: '1 1 auto', minHeight: 0, marginTop: '1.5cqh', overflow: 'hidden' }}>{colourBand && !isBack ? metaStatBody : titleBlock}</div>
           <div
             style={{
               display: 'flex',

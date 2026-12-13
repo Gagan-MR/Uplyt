@@ -833,3 +833,24 @@ textarea:focus-visible,
     break-inside: avoid;
   }
 }
+
+/* Even vertical spacing inside label text columns (LabelPreview
+   .lp-midcol): the middle column is the flex:1 grower, so all slack
+   used to pool in the one gap above the footer. space-evenly spreads
+   it across every gap — brand->title, title->meta, meta->body and
+   body->footer all read the same — which is also what the PDF exporter
+   already does (even gaps, footer pinned at the bottom). The
+   flex-shrink: 0 is load-bearing, not cosmetic: the -webkit-box title
+   has automatic minimum size 0, so without it the title SQUASHED to
+   half height with clipped glyphs whenever the column overflowed, and
+   the distribution blinded the body-fit loop. With shrink 0, overflow
+   is clipped at the bottom exactly as before and the fit loop keeps
+   working; when the content fits, the slack distributes evenly. */
+.lp-midcol {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+}
+.lp-midcol > * {
+  flex-shrink: 0;
+}
