@@ -80,7 +80,11 @@ export async function generateQrDataUrl(payload: string, darkColor = '#111215'):
   try {
     return await QRCode.toDataURL(payload, {
       width: 240,
-      margin: 1,
+      // Quiet zone: the QR spec requires 4 modules of white around the
+      // code. At margin 1 the code sat almost touching neighbouring
+      // marks/text and phones struggled to lock on; 4 modules is the
+      // spec minimum and costs nothing (the image stays 240×240).
+      margin: 4,
       color: {
         dark: darkColor,
         light: '#FFFFFF',

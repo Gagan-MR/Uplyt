@@ -7,13 +7,13 @@ import {
   effectiveCornerRadiusMm,
   formatDisplayDate,
 } from '../engine/sheetPresets';
-import { buildSmartQrPayload } from '../engine/barcodeVector';
+import { buildSmartQrPayload, generateQrDataUrl } from '../engine/barcodeVector';
 import { languageDef, paletteColor, SAFETY_ICON_MIN_HEIGHT_MM } from '../engine/labelExtras';
 import { SafetyIconRow } from './SafetyIcons';
 import { Emblem } from './Emblems';
 
 /**
- * The ONE shared label renderer — pure CSS/divs, no images, no network.
+ * The ONE shared label renderer — pure CSS/divs plus real generated code images.
  * Used by landing cards, the hero preview, and the Studio (sheet +
  * single view, variant='studio'). Field order everywhere:
  * brand + FSSAI mark → title → subtitle / Net / MRP → body → footer + code.
@@ -22,9 +22,10 @@ import { Emblem } from './Emblems';
  * and text for a given template + data, everywhere. Deliberate surface
  * differences only: frame (92% contain in cards/hero, 100% fill in the
  * Studio), body/title clamps (hero 4 / card 2 / Studio single 6 /
- * compact 2), and the code source (CSS stand-in codes in cards/hero,
- * the real generated <img> in the Studio, plain code text when the
- * Studio has no generated image yet — never a fake barcode on paper).
+ * compact 2), and the code source (a CSS stand-in barcode in cards/hero,
+ * the real generated QR <img> everywhere — the Studio passes one in and
+ * cards/hero generate it here, so a QR that looks scannable IS scannable;
+ * plain code text only when no image exists yet, never a fake QR).
  *
  * SIZING (learned from live screenshots — do not reintroduce JS measuring):
  * - The label is sized with PURE CSS, no ResizeObserver: the label is in
@@ -284,67 +285,11 @@ function CssBarcode({ value, ink, numInk, height, width }: { value: string; ink:
   );
 }
 
-/** QR-style 21×21 grid: real finder squares in 3 corners, timing patterns, seeded modules. */
-function CssQr({ payload, ink, size }: { payload: string; ink: string; size: string }) {
-  const modules = useMemo(() => {
-    const rand = mulberry32(hashString(payload || 'https://uplyt.pages.dev'));
-    const N = 21;
-    const grid: boolean[][] = Array.from({ length: N }, () => Array.from({ length: N }, () => rand() < 0.45));
-    const inFinder = (r: number, c: number) =>
-      (r < 8 && c < 8) || (r < 8 && c >= N - 8) || (r >= N - 8 && c < 8);
-    for (let i = 8; i < N - 8; i++) {
-      grid[6][i] = i % 2 === 0;
-      grid[i][6] = i % 2 === 0;
-    }
-    const drawFinder = (r0: number, c0: number) => {
-      for (let r = 0; r < 7; r++) {
-        for (let c = 0; c < 7; c++) {
-          const edge = r === 0 || r === 6 || c === 0 || c === 6;
-          const centre = r >= 2 && r <= 4 && c >= 2 && c <= 4;
-          grid[r0 + r][c0 + c] = edge || centre;
-        }
-      }
-      for (let i = -1; i <= 7; i++) {
-        if (r0 + 7 < N && c0 + i >= 0 && c0 + i < N) grid[r0 + 7][c0 + i] = false;
-        if (c0 + 7 < N && r0 + i >= 0 && r0 + i < N) grid[r0 + i][c0 + 7] = false;
-        if (r0 - 1 >= 0 && c0 + i >= 0 && c0 + i < N) grid[r0 - 1][c0 + i] = false;
-        if (c0 - 1 >= 0 && r0 + i >= 0 && r0 + i < N) grid[r0 + i][c0 - 1] = false;
-      }
-    };
-    drawFinder(0, 0);
-    drawFinder(0, N - 7);
-    drawFinder(N - 7, 0);
-    for (let r = 0; r < N; r++) {
-      for (let c = 0; c < N; c++) {
-        if (inFinder(r, c)) {
-          const inRing = (r0: number, c0: number) => r >= r0 && r < r0 + 7 && c >= c0 && c < c0 + 7;
-          if (!inRing(0, 0) && !inRing(0, N - 7) && !inRing(N - 7, 0)) grid[r][c] = false;
-        }
-      }
-    }
-    return grid;
-  }, [payload]);
-  return (
-    <div
-      role="img"
-      aria-label="QR code preview"
-      style={{
-        width: size,
-        height: size,
-        display: 'grid',
-        gridTemplateColumns: 'repeat(21, 1fr)',
-        gridTemplateRows: 'repeat(21, 1fr)',
-        flexShrink: 0,
-      }}
-    >
-      {modules.flatMap((row, r) =>
-        row.map((on, c) => (
-          <span key={`${r}-${c}`} style={{ background: on ? ink : 'transparent' }} />
-        )),
-      )}
-    </div>
-  );
-}
+/** Cache of generated QR data URLs by payload+ink — the landing page
+ * renders ~100 QR labels; identical payloads generate once per page load.
+ * (The old fake CSS QR grid lived here; it was deleted 2026-12-12 — a
+ * QR that only LOOKS real but never scans is worse than none.) */
+const qrImageCache = new Map<string, string>();
 
 export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, variant = 'card', frameHeight, codeImg, isBack = false, compact = false, contentRef, contentFit }) => {
   const isStudio = variant === 'studio';
@@ -415,6 +360,44 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   // Wide labels get the side-by-side layout (code beside the text);
   // tall/square labels stack the code under the text.
   const wide = aspect >= 1.4;
+  // Real QR on every surface: the Studio passes a generated codeImg, but
+  // cards/hero get none — and a QR that only LOOKS real but never scans
+  // is worse than none (a user scans it and nothing happens). So when no
+  // codeImg is supplied, generate the real QR here with the same
+  // generator the Studio uses; while it generates, the code slot holds
+  // a blank box of the same size so the layout never shifts.
+  const [generatedQr, setGeneratedQr] = useState<string>(() =>
+    isQr && !codeImg ? qrImageCache.get(`${qrPayload}|${ink}`) ?? '' : '',
+  );
+  useEffect(() => {
+    if (!isQr || codeImg || !qrPayload) return;
+    const key = `${qrPayload}|${ink}`;
+    const hit = qrImageCache.get(key);
+    if (hit) {
+      if (hit !== generatedQr) setGeneratedQr(hit);
+      return;
+    }
+    let active = true;
+    generateQrDataUrl(qrPayload, ink).then((url) => {
+      if (!active || !url) return;
+      qrImageCache.set(key, url);
+      setGeneratedQr(url);
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isQr, codeImg, qrPayload, ink]);
+  // Effective code image: the Studio's live one wins; otherwise the
+  // locally generated real QR. A QR label never shows a fake grid.
+  const codeImgEff = codeImg || generatedQr;
+  // QR size on cards/hero (the Studio uses fixed px instead — see the
+  // code block below).
+  const qrStandaloneSize = wide
+    ? variant === 'hero'
+      ? 'min(26cqw, 38cqh)'
+      : 'min(24cqw, 30cqh)'
+    : 'min(24cqw, 30cqh)';
   // Body shows when the label is tall enough to hold it, or in the hero
   // where the frame is roomier and the side-by-side layout leaves room.
   // Studio shows it too (single view always; compact slots only when the
@@ -662,14 +645,16 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
     </>
   );
 
-  // The code block. Studio passes the real generated barcode/QR as an
-  // <img> (codeImg); without it the Studio shows the code value as plain
-  // text — never a fake CSS barcode, which would print unscannable.
-  // Cards / hero (no codeImg) keep the CSS stand-in codes, which are
-  // demonstrative only. The back side has no code at all.
+  // The code block. The Studio passes the real generated barcode/QR as an
+  // <img> (codeImg); cards/hero generate the real QR here instead
+  // (codeImgEff) — a QR that looks scannable must BE scannable. Without
+  // any image yet, the Studio shows the code value as plain text and
+  // cards/hero hold a blank box of the same size until the real QR
+  // arrives a tick later. Barcodes on cards/hero are still a CSS
+  // stand-in (demonstrative only). The back side has no code at all.
   const codeBlock = isBack ? null : (
     <>
-      {codeImg ? (
+      {codeImgEff ? (
         <span
           style={{
             display: 'inline-flex',
@@ -690,13 +675,15 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
             }}
           >
             <img
-              src={codeImg}
+              src={codeImgEff}
               alt="Generated Barcode or QR"
               style={
                 barcodeBottom
                   ? { width: '100%', maxHeight: compact ? 28 : 44, objectFit: 'contain', flexShrink: 0 }
                   : isQr
-                    ? { height: compact ? 34 : 48, maxWidth: compact ? 34 : 48, objectFit: 'contain', flexShrink: 0 }
+                    ? isStudio
+                      ? { height: compact ? 34 : 48, maxWidth: compact ? 34 : 48, objectFit: 'contain', flexShrink: 0 }
+                      : { width: qrStandaloneSize, height: qrStandaloneSize, objectFit: 'contain', flexShrink: 0 }
                     : { height: compact ? 26 : 34, maxWidth: compact ? 96 : 130, objectFit: 'contain', flexShrink: 0 }
               }
             />
@@ -752,11 +739,11 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
                   lineHeight: 0,
                 }}
               >
-                {/* Cover QR-forward cap 60px (was 72): the UPI card's stack
-                    (brand + title/meta/body + 2-line footer + framed QR + CTA)
-                    ran ~16px past the label bottom, slicing the CTA. 60px keeps
-                    the QR large and scannable while the stack fits. */}
-                <CssQr payload={qrPayload} ink={ink} size={wide ? (variant === 'hero' ? 'min(26cqw, 38cqh)' : 'min(24cqw, 30cqh)') : 'min(24cqw, 30cqh)'} />
+                {/* Real QR not generated yet (it arrives a tick after
+                    mount — see the effect above); hold a blank box of
+                    the same size so the layout never shifts. Never a
+                    fake grid here — a QR that looks scannable must scan. */}
+                <span aria-hidden="true" style={{ width: qrStandaloneSize, height: qrStandaloneSize, background: '#FFFFFF', flexShrink: 0 }} />
               </span>
               {(data.qrCaption || (data.qrAction === 'upi' && 'Scan to pay via UPI') || (data.qrAction === 'whatsapp' && 'WhatsApp to reorder') || (data.qrAction === 'instagram' && 'Follow on Instagram')) && (
                 <span className="lp-qrcap" style={{ fontFamily: 'var(--font-mono)', fontSize: 'clamp(6px, 2.4cqw, 9px)', fontWeight: 600, letterSpacing: '0.03em', color: accent, textAlign: 'center', lineHeight: 1.2, maxWidth: '24cqw', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -1092,7 +1079,13 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
           className="label-margin-boundary"
           style={{
             position: 'absolute',
-            inset: '4%',
+            // EQUAL gap on all four sides: a % inset resolves the vertical
+            // sides against the label HEIGHT and the horizontal sides
+            // against its WIDTH, so on a wide label the left/right gaps
+            // were ~2.3x the top/bottom ones (measured 29-31px vs 13px).
+            // A single min() length is the same distance on every side:
+            // 4% of the label's shorter side.
+            inset: 'min(4cqw, 4cqh)',
             border: `1px dashed ${accent}`,
             opacity: 0.45,
             pointerEvents: 'none',
