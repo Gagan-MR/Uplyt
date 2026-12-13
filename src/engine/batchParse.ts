@@ -15,6 +15,12 @@ export interface BatchTableRow {
   barcode: string;
   qrUrl: string;
   copies: number;
+  /**
+   * Full parsed row (CSV import only). The table edits only the visible
+   * columns; the rest (mrp, net weight, FSSAI, dates, code type, …)
+   * rides along here so Apply keeps it instead of dropping it.
+   */
+  data?: LabelData;
 }
 
 export function emptyBatchRow(): BatchTableRow {

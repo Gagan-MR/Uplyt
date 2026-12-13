@@ -22,11 +22,13 @@ import {
   LogIn,
   LogOut,
   MessageCircle,
+  Plus,
   Printer,
   RotateCcw,
   RotateCw,
   Save,
   ScanLine,
+  Scissors,
   Share2,
   Shuffle,
   Sliders,
@@ -46,17 +48,17 @@ import {
   StarterTemplate,
   computeBestBefore,
   effectiveCodeValue,
+  effectiveCornerRadiusMm,
   formatDisplayDate,
 } from '../engine/sheetPresets';
 import {
-  SAMPLE_CSV,
   applySerialization,
-  parseCsvBatch,
 } from '../engine/batchCsv';
 import {
   buildSmartQrPayload,
   generateBarcodeDataUrl,
   generateQrDataUrl,
+  isSampleQrPayload,
 } from '../engine/barcodeVector';
 import {
   CalibrationOffset,
@@ -65,6 +67,11 @@ import {
   exportSheetToPdf,
   exportTestRowPdf,
 } from '../engine/pdfExporter';
+import {
+  exportKissCutDxf,
+  exportKissCutSvg,
+  labelOutlinePath,
+} from '../engine/kissCutExport';
 import { exportLabelPng, exportLabelSvg, exportLabelsToZip, renderLabelPngBlob } from '../engine/imageExporter';
 import { randomSampleForTemplate, randomSampleChips } from '../engine/randomSamples';
 import { Rulers } from './Rulers';
@@ -335,8 +342,18 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preset, viewMode]);
   const [duplexEnabled, setDuplexEnabled] = useState<boolean>(false);
-  const [skippedSlots, setSkippedSlots] = useState<Set<number>>(new Set());
+  // Per-slot sheet state, keyed `${page}:${slot}` — a slot's design, skip
+  // and removal live on its own sheet page, so added sheets and batch
+  // pages never share (or clobber) each other's slots.
+  const [skippedSlots, setSkippedSlots] = useState<Set<string>>(new Set());
+  const [removedSlots, setRemovedSlots] = useState<Set<string>>(new Set());
+  const [addedSlots, setAddedSlots] = useState<Set<string>>(new Set());
+  const [extraSheets, setExtraSheets] = useState(0);
+  const [currentPage, setCurrentPage] = useState(0);
   const [showCutGuides, setShowCutGuides] = useState<boolean>(true);
+  /** Kiss Cut: red cut outlines over every active label on the sheet
+   * (plotter preview) + SVG/DXF export in the footer. Default OFF. */
+  const [showKissCut, setShowKissCut] = useState<boolean>(false);
   const [showCalibration, setShowCalibration] = useState<boolean>(false);
   const [calibration, setCalibration] = useState<CalibrationOffset>(() => {
     try {
@@ -386,7 +403,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [exportNote, setExportNote] = useState<string>('');
 
   // --- Batch CSV ---
-  const [batchText, setBatchText] = useState<string>('');
   const [batchRows, setBatchRows] = useState<LabelData[]>([]);
   const [serialEnabled, setSerialEnabled] = useState<boolean>(true);
   const [serialPrefix, setSerialPrefix] = useState<string>('#');
@@ -397,6 +413,87 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     [batchRows, serialEnabled, serialPrefix, serialStart]
   );
   const batchActive = serializedBatch.length > 0;
+
+  /* ---- Sheet pages + per-slot add/remove ---------------------------------
+     The Studio shows one sheet page at a time. Page 1 is the base sheet;
+     batch rows flow across the batch pages; sheets the user adds start
+     filled with the current design (same as page 1's default). */
+  const totalSlots = preset.rows * preset.cols;
+  const batchPages = batchActive ? Math.ceil(serializedBatch.length / totalSlots) : 0;
+  const totalPages = (batchActive ? batchPages : 1) + extraSheets;
+  const page = Math.min(currentPage, totalPages - 1);
+  const slotKey = (p: number, i: number) => `${p}:${i}`;
+  const underlyingForSlot = (p: number, idx: number): LabelData | null => {
+    if (batchActive) {
+      if (p < batchPages) return serializedBatch[p * totalSlots + idx] ?? null;
+      return data; // manually added sheet: filled with the current design
+    }
+    return data;
+  };
+  const itemForSlot = (p: number, idx: number): LabelData | null => {
+    const k = slotKey(p, idx);
+    if (removedSlots.has(k)) return null;
+    if (addedSlots.has(k)) return data;
+    return underlyingForSlot(p, idx);
+  };
+  const printableOnPage = (p: number) => {
+    let n = 0;
+    for (let i = 0; i < totalSlots; i++) {
+      if (skippedSlots.has(slotKey(p, i))) continue;
+      if (itemForSlot(p, i) !== null) n++;
+    }
+    return n;
+  };
+  const activeCount = printableOnPage(page);
+  const printableCount = Array.from({ length: totalPages }, (_, p) => printableOnPage(p)).reduce((a, b) => a + b, 0);
+  const labelCount = exactQty || printableCount;
+  const pagesCount = totalPages * (duplexEnabled ? 2 : 1);
+  // Kiss-cut exports cover page 1 only — pass page 1's skipped + removed slots as numbers.
+  const pageZeroSkipped = () =>
+    new Set([...skippedSlots, ...removedSlots].filter((k) => k.startsWith('0:')).map((k) => Number(k.split(':')[1])));
+  const handleAddSlot = (idx: number) => {
+    const k = slotKey(page, idx);
+    setRemovedSlots((prev) => {
+      const next = new Set(prev);
+      next.delete(k);
+      return next;
+    });
+    // Only mark the slot as added when it has no underlying design
+    // (batch ran out on the last batch page) — otherwise clearing the
+    // removal restores the design that was there.
+    if (underlyingForSlot(page, idx) === null) {
+      setAddedSlots((prev) => new Set(prev).add(k));
+    }
+  };
+  const handleRemoveSlot = (idx: number) => {
+    const k = slotKey(page, idx);
+    setRemovedSlots((prev) => new Set(prev).add(k));
+    setSkippedSlots((prev) => {
+      const next = new Set(prev);
+      next.delete(k);
+      return next;
+    });
+    setAddedSlots((prev) => {
+      const next = new Set(prev);
+      next.delete(k);
+      return next;
+    });
+  };
+  const addSheet = () => {
+    const next = totalPages;
+    setExtraSheets((n) => n + 1);
+    setCurrentPage(next);
+  };
+  const removeLastSheet = () => {
+    if (extraSheets === 0) return;
+    const last = totalPages - 1;
+    const dropPage = (s: Set<string>) => new Set([...s].filter((k) => !k.startsWith(`${last}:`)));
+    setRemovedSlots((prev) => dropPage(prev));
+    setAddedSlots((prev) => dropPage(prev));
+    setSkippedSlots((prev) => dropPage(prev));
+    setExtraSheets((n) => n - 1);
+    setCurrentPage((p) => Math.min(p, totalPages - 2));
+  };
 
   // --- Custom Grid Builder ---
   const [customForm, setCustomForm] = useState<CustomGridForm>({
@@ -500,10 +597,11 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   ]);
 
   const toggleSlotSkip = (idx: number) => {
+    const k = slotKey(page, idx);
     setSkippedSlots((prev) => {
       const next = new Set(prev);
-      if (next.has(idx)) next.delete(idx);
-      else next.add(idx);
+      if (next.has(k)) next.delete(k);
+      else next.add(k);
       return next;
     });
   };
@@ -518,6 +616,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         bleedMm: data.bleedMm ?? (duplexEnabled ? 2 : 0),
         cropMarks: data.cropMarks ?? showCutGuides,
         exactQty: exactQty || undefined,
+        removedSlots,
+        addedSlots,
+        pageCount: totalPages,
       });
     } catch {
       setExportNote('PDF export failed in this browser — please try again.');
@@ -545,6 +646,44 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       await exportLabelSvg(preset, data);
     } catch {
       setExportNote('SVG export failed in this browser — please try again.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  /** Kiss-cut exports: cut outlines for a plotter at true mm scale.
+   * Same sheet, same slots, same calibration as the PDF — the blade
+   * cuts where the ink is. SVG for Cricut/Silhouette, DXF for
+   * Brother/LightBurn/any CAD-style cutter. */
+  const kissCutOptions = {
+    skippedSlots,
+    calibration,
+    exactQty: exactQty || undefined,
+    batch: batchActive ? serializedBatch : undefined,
+    bleedMm: data.bleedMm ?? (duplexEnabled ? 2 : 0),
+  };
+
+  const handleExportKissSvg = () => {
+    setIsExporting(true);
+    setExportNote('');
+    try {
+      const n = exportKissCutSvg(preset, data, { ...kissCutOptions, skippedSlots: pageZeroSkipped() });
+      setExportNote(`Kiss-cut SVG exported — ${n} outline(s) at true mm scale, registration marks included. Cut only the red outlines; the green marks are for plotter alignment.`);
+    } catch {
+      setExportNote('Kiss-cut SVG export failed in this browser — please try again.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleExportKissDxf = () => {
+    setIsExporting(true);
+    setExportNote('');
+    try {
+      const n = exportKissCutDxf(preset, data, { ...kissCutOptions, skippedSlots: pageZeroSkipped() });
+      setExportNote(`Kiss-cut DXF exported — ${n} outline(s) at true mm scale (mm units), registration marks included. Cut only the CUT layer; the REG layer is for plotter alignment.`);
+    } catch {
+      setExportNote('Kiss-cut DXF export failed in this browser — please try again.');
     } finally {
       setIsExporting(false);
     }
@@ -654,8 +793,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       }
       if (item.codeType.startsWith('qr-')) {
         const payload = buildSmartQrPayload(item);
-        const ok = validateQrPayload(payload);
-        return { label, ok, detail: ok ? `QR payload parses — ${payload.slice(0, 48)}${payload.length > 48 ? '…' : ''}` : 'QR payload is empty or invalid' };
+        const sample = isSampleQrPayload(payload);
+        const ok = validateQrPayload(payload) && !sample;
+        return { label, ok, detail: sample ? `QR is a SAMPLE — scans to demo data (${payload.slice(0, 48)}${payload.length > 48 ? '…' : ''}) — replace with your own link/number` : ok ? `QR payload parses — ${payload.slice(0, 48)}${payload.length > 48 ? '…' : ''}` : 'QR payload is empty or invalid' };
       }
       return { label, ok: true, detail: 'No code on this label' };
     });
@@ -729,24 +869,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   /** Start at slot on Page 1: skip the already-used stickers. */
   const applyStartSlot = (n: number) => {
     setStartSlot(n);
-    setSkippedSlots(new Set(Array.from({ length: n }, (_, i) => i)));
-  };
-
-  const handleParseBatch = () => {
-    const rows = parseCsvBatch(batchText, data);
-    setBatchRows(rows);
-    setExportNote(rows.length > 0 ? '' : 'No rows parsed — check the header row (title, subtitle, brandName, codeValue, mrp …).');
-  };
-
-  const handleBatchFile = (file: File | undefined) => {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const text = String(reader.result || '');
-      setBatchText(text);
-      setBatchRows(parseCsvBatch(text, data));
-    };
-    reader.readAsText(file);
+    setSkippedSlots(new Set(Array.from({ length: n }, (_, i) => `0:${i}`)));
   };
 
   const applyCustomGrid = () => {
@@ -812,8 +935,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     }
   };
 
-  const totalSlots = preset.rows * preset.cols;
-  const activeCount = totalSlots - skippedSlots.size;
   /* "Margins Safe" computed for real from the slot geometry: the grid
      must fit inside the page with non-negative margins on every side.
      (It used to be a hard-coded green badge.) */
@@ -830,17 +951,11 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       .map((cat) => ({ cat, items: allPresets.filter((s) => s.category === cat) }))
       .filter((g) => g.items.length > 0);
   }, [allPresets]);
-  const pagesCount = Math.max(
-    1,
-    Math.ceil((batchActive ? serializedBatch.length : totalSlots) / Math.max(1, activeCount))
-  ) * (duplexEnabled ? 2 : 1);
   const calibrationDone = calibration.xMm !== 0 || calibration.yMm !== 0;
   const handlePrint = () => printWhenReady();
   const bestBefore = computeBestBefore(data.mfgDate, data.shelfLifeMonths);
   const mfgFormatted = formatDisplayDate(data.mfgDate);
 
-  const itemForSlot = (idx: number): LabelData | null =>
-    batchActive ? serializedBatch[idx] ?? null : data;
 
   // The real generated barcode/QR image for a slot — only when the slot's
   // code is the current label's code (liveCodeImg is generated for the
@@ -877,13 +992,13 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       />
       <header
         style={{
-          padding: '6px 20px',
+          padding: '5px 16px',
           borderBottom: '1px solid var(--border-hairline)',
           background: 'rgba(255,255,255,0.75)',
           backdropFilter: 'blur(12px)',
           display: 'flex',
           flexWrap: 'wrap',
-          gap: 10,
+          gap: 8,
           alignItems: 'center',
           justifyContent: 'space-between',
         }}
@@ -912,14 +1027,14 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             onClick={() => setViewMode('single')}
             title="Single Label Zoom View"
           >
-            <Eye size={14} /> 1×
+            <Eye size={14} /> Single
           </button>
           <button
             className={`dock-pill-btn ${viewMode === 'sheet' ? 'selected' : ''}`}
             onClick={() => setViewMode('sheet')}
             title="Full Sheet Imposition View"
           >
-            <Grid size={14} /> {totalSlots}
+            <Grid size={14} /> Sheet
           </button>
           <button
             className={`dock-pill-btn ${side === 'front' ? 'selected' : ''}`}
@@ -936,16 +1051,46 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             Back
           </button>
           <button
-            className="lime-hardware-switch"
-            data-state={showCutGuides ? 'on' : 'off'}
+            className={`dock-pill-btn ${showCutGuides ? 'selected' : ''}`}
             onClick={() => setShowCutGuides((v) => !v)}
             title="Toggle Cut Guidelines"
+            aria-pressed={showCutGuides}
           >
-            <span className="lime-switch-thumb" />
+            <Crop size={14} /> Guides
           </button>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+      </header>
+
+      {/* The Studio's ONE navigation layer — Sheet → Content → Style →
+          Print. The old second layer (Content / Style / Sheet & Grid tabs
+          in the inspector) is gone: these four steps set the same
+          inspector panel, so there is no second set of tabs to disagree
+          with. Print scrolls to the export footer. */}
+      <nav className="progress-strip" aria-label="Studio steps">
+        {(
+          [
+            ['1', 'Sheet', 'sheet'],
+            ['2', 'Content', 'content'],
+            ['3', 'Style', 'style'],
+            ['4', 'Print', null],
+          ] as const
+        ).map(([num, label, tab]) => (
+          <button
+            key={num}
+            type="button"
+            className="progress-step"
+            aria-current={tab !== null && activeTab === tab ? 'step' : undefined}
+            onClick={() => {
+              if (tab) setActiveTab(tab);
+              else document.getElementById('export-bar')?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+            }}
+          >
+            <span className="step-num">{num}</span>
+            {label}
+          </button>
+        ))}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginLeft: 'auto' }}>
           <button
             className="btn-tactile"
             style={{ padding: '6px 12px' }}
@@ -1061,36 +1206,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             {isExporting ? 'Rendering…' : 'Export 100% PDF'}
           </button>
         </div>
-      </header>
-
-      {/* The Studio's ONE navigation layer — Sheet → Content → Style →
-          Print. The old second layer (Content / Style / Sheet & Grid tabs
-          in the inspector) is gone: these four steps set the same
-          inspector panel, so there is no second set of tabs to disagree
-          with. Print scrolls to the export footer. */}
-      <nav className="progress-strip" aria-label="Studio steps">
-        {(
-          [
-            ['1', 'Sheet', 'sheet'],
-            ['2', 'Content', 'content'],
-            ['3', 'Style', 'style'],
-            ['4', 'Print', null],
-          ] as const
-        ).map(([num, label, tab]) => (
-          <button
-            key={num}
-            type="button"
-            className="progress-step"
-            aria-current={tab !== null && activeTab === tab ? 'step' : undefined}
-            onClick={() => {
-              if (tab) setActiveTab(tab);
-              else document.getElementById('export-bar')?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-            }}
-          >
-            <span className="step-num">{num}</span>
-            {label}
-          </button>
-        ))}
       </nav>
 
       {firebaseNote && (
@@ -1113,16 +1228,16 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         style={{
           background: 'var(--bg-surface-primary)',
           borderBottom: '1px solid var(--border-hairline)',
-          padding: '6px 20px',
+          padding: '5px 16px',
           display: 'flex',
           flexWrap: 'wrap',
           gap: 8,
           alignItems: 'center',
-          justifyContent: 'space-between',
+          justifyContent: 'flex-start',
         }}
       >
         <div style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--ink-secondary)' }}>
-          {preset.pageWidthMm}×{preset.pageHeightMm} mm · {preset.cols}×{preset.rows}, {totalSlots}/pg · {formatDim(preset.labelWidthMm, units)} × {formatDim(preset.labelHeightMm, units)}
+          {preset.cols}×{preset.rows} · {totalSlots}/pg · {formatDim(preset.labelWidthMm, units)} × {formatDim(preset.labelHeightMm, units)}
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={handleMixFlavors} title="Re-randomise samples across all labels on the sheet">
@@ -1150,6 +1265,14 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           </button>
           <button
             className="btn-tactile"
+            style={{ padding: '5px 10px', fontSize: 12, background: showKissCut ? 'var(--bg-surface-recessed)' : undefined }}
+            onClick={() => setShowKissCut((v) => !v)}
+            title="Show the plotter cut outlines on the sheet — export them as SVG or DXF from the footer"
+          >
+            <Scissors size={13} /> Kiss Cut {showKissCut ? 'On' : 'Off'}
+          </button>
+          <button
+            className="btn-tactile"
             style={{ padding: '5px 10px', fontSize: 12 }}
             onClick={() => (skippedSlots.size > 0 ? setSkippedSlots(new Set()) : applyStartSlot(1))}
             title="Skip already-used stickers on page 1"
@@ -1163,65 +1286,49 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             <MessageCircle size={13} /> WhatsApp Proof
           </button>
         </div>
-      </div>
-
-      {/* Guided checklist bar — 3 steps with check states. */}
-      <div
-        className="studio-checklist"
-        style={{
-          background: 'var(--bg-surface-primary)',
-          borderBottom: '1px solid var(--border-hairline)',
-          padding: '6px 20px',
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: 10,
-          alignItems: 'center',
-        }}
-      >
-        {[
-          { done: true, label: '1. Sheet Ready', hint: preset.name },
-          { done: customized, label: '2. Text Customized', hint: customized ? 'Edited' : 'Edit any field or Shuffle' },
-        ].map((s) => (
-          <span key={s.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: s.done ? '#15803D' : 'var(--ink-secondary)' }}>
-            <span style={{ width: 20, height: 20, borderRadius: '50%', background: s.done ? '#15803D' : 'var(--bg-surface-recessed)', color: s.done ? '#FFFFFF' : 'var(--ink-secondary)', display: 'inline-grid', placeItems: 'center', fontSize: 11 }}>
-              {s.done ? '✓' : '·'}
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginLeft: 'auto' }}>
+          {[
+            { done: true, label: '1. Sheet Ready' },
+            { done: customized, label: '2. Text Customized' },
+          ].map((s) => (
+            <span key={s.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: s.done ? '#15803D' : 'var(--ink-secondary)' }}>
+              <span style={{ width: 18, height: 18, borderRadius: '50%', background: s.done ? '#15803D' : 'var(--bg-surface-recessed)', color: s.done ? '#FFFFFF' : 'var(--ink-secondary)', display: 'inline-grid', placeItems: 'center', fontSize: 10 }}>
+                {s.done ? '✓' : '·'}
+              </span>
+              {s.label}
             </span>
-            {s.label} <span style={{ fontWeight: 400, color: 'var(--ink-secondary)' }}>{s.hint}</span>
-          </span>
-        ))}
-        <button className="btn-vermilion" style={{ padding: '6px 14px' }} onClick={() => void handleExportPdf()} disabled={isExporting}>
-          <Download size={15} /> 3. Download PDF ({exactQty || (batchActive ? serializedBatch.length : activeCount)})
-        </button>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
-          Need exact qty?
-          <input
-            type="number"
-            min={1}
-            max={9999}
-            value={exactQtyInput}
-            placeholder={String(exactQty || totalSlots)}
-            onChange={(e) => setExactQtyInput(e.target.value)}
-            style={{ width: 64, padding: '6px 8px', borderRadius: 8, border: '1px solid #ccc', fontFamily: 'var(--font-mono)', fontSize: 12 }}
-          />
-          <button
-            className="btn-tactile"
-            style={{ padding: '5px 10px', fontSize: 12 }}
-            onClick={() => {
-              const n = parseInt(exactQtyInput, 10);
-              if (n > 0) {
-                setExactQty(n);
-                setExportNote(`Exact quantity set: ${n} label(s). The sheet + PDF contain exactly ${n} — last page partial, no duplicates.`);
-              }
-            }}
-          >
-            Set
-          </button>
-          {exactQty && (
-            <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => { setExactQty(null); setExactQtyInput(''); }}>
-              Clear
+          ))}
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+            Need exact qty?
+            <input
+              type="number"
+              min={1}
+              max={9999}
+              value={exactQtyInput}
+              placeholder={String(exactQty || totalSlots)}
+              onChange={(e) => setExactQtyInput(e.target.value)}
+              style={{ width: 64, padding: '6px 8px', borderRadius: 8, border: '1px solid #ccc', fontFamily: 'var(--font-mono)', fontSize: 12 }}
+            />
+            <button
+              className="btn-tactile"
+              style={{ padding: '5px 10px', fontSize: 12 }}
+              onClick={() => {
+                const n = parseInt(exactQtyInput, 10);
+                if (n > 0) {
+                  setExactQty(n);
+                  setExportNote(`Exact quantity set: ${n} label(s). The sheet + PDF contain exactly ${n} — last page partial, no duplicates.`);
+                }
+              }}
+            >
+              Set
             </button>
-          )}
-        </span>
+            {exactQty && (
+              <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => { setExactQty(null); setExactQtyInput(''); }}>
+                Clear
+              </button>
+            )}
+          </span>
+        </div>
       </div>
 
       {/* Scan-Test report */}
@@ -1432,7 +1539,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   <input type="number" min={0} max={60} className="input-recessed-box" value={data.shelfLifeMonths} onChange={(e) => setData({ ...data, shelfLifeMonths: parseInt(e.target.value, 10) || 0 })} />
                 </div>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 8 }}>
                 <div>
                   <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>14-Digit FSSAI Lic.</label>
                   <input className="input-recessed-box" placeholder="21524088001234" value={data.fssaiNumber} onChange={(e) => setData({ ...data, fssaiNumber: e.target.value })} />
@@ -1441,7 +1548,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }} id="dietary-label">
                     FSSAI Dietary Mark
                   </span>
-                  <div className="segmented-group" role="radiogroup" aria-labelledby="dietary-label" style={{ marginTop: 6 }}>
+                  <div className="segmented-group" role="radiogroup" aria-labelledby="dietary-label" style={{ marginTop: 6, flexWrap: 'nowrap' }}>
                     {(
                       [
                         ['none', 'None'],
@@ -1734,7 +1841,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                         }}
                       >
                         <span style={{ color: 'var(--accent-orange-solid)' }}>
-                          <Emblem id={em.id} size={30} />
+                          <Emblem id={em.id} size={30} strokeWidth={1.5} />
                         </span>
                         <span style={{ fontSize: 11, fontWeight: 600 }}>{em.name}</span>
                       </button>
@@ -1745,6 +1852,11 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               {/* Structured QR editor */}
               <div style={{ background: 'var(--bg-surface-recessed)', borderRadius: 14, padding: 12 }}>
                 <span style={{ fontSize: 13, fontWeight: 600 }}>Scannable QR Code</span>
+                {data.codeType.startsWith('qr-') && isSampleQrPayload(buildSmartQrPayload(data)) && (
+                  <div style={{ marginTop: 8, background: '#FEF3C7', border: '1px solid #F59E0B', color: '#92400E', borderRadius: 8, padding: '8px 10px', fontSize: 12, lineHeight: 1.4 }}>
+                    Sample QR — this still points to demo data, so a scan won&apos;t reach your shop. Enter your own link / WhatsApp number below.
+                  </div>
+                )}
                 <div className="segmented-group" style={{ marginTop: 8, flexWrap: 'wrap' }}>
                   {([
                     ['link', 'Link'],
@@ -2005,6 +2117,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                       ['editorial', 'Editorial (Serif)'],
                       ['modern', 'Modern (Inter)'],
                       ['mono', 'Mono'],
+                      ['dawning', 'Dawning'],
+                      ['great-vibes', 'Great Vibes'],
+                      ['send-flowers', 'Send Flowers'],
                     ] as const).map(([v, label]) => (
                       <button
                         key={v}
@@ -2500,7 +2615,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
 
           {batchActive && (
             <div style={{ background: 'var(--bg-surface-recessed)', borderRadius: 14, padding: 12, fontSize: 12, color: 'var(--ink-secondary)' }}>
-              Batch active: {serializedBatch.length} row(s) — fills sequential slots across multi-page PDFs. CSV rows win over auto-number; skipped slots apply to page 1 only.
+              Batch active: {serializedBatch.length} row(s) — fills sequential slots across multi-page PDFs. CSV rows win over auto-number; skipped slots stay skipped on every page, removed slots print as empty.
               <button className="btn-tactile" style={{ padding: '6px 12px', fontSize: 12, marginLeft: 8 }} onClick={() => setBatchRows([])}>
                 <X size={13} /> Clear batch
               </button>
@@ -2525,12 +2640,30 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             top: 12,
           }}
         >
-          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)', marginBottom: 14 }}>
-            {viewMode === 'sheet'
-              ? side === 'back'
-                ? 'BACK SIDE — MIRRORED FOR FLIP ON LONG EDGE · CLICK ANY SLOT TO SKIP IT'
-                : 'CLICK ANY SLOT BELOW TO SKIP ALREADY-PEELED STICKERS ON PARTIAL SHEETS'
-              : `SINGLE LABEL INSPECTOR · ${preset.labelWidthMm} × ${preset.labelHeightMm} MM${side === 'back' ? ' · BACK SIDE' : ''}`}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)', marginBottom: 14 }}>
+            <span>
+              {viewMode === 'sheet'
+                ? side === 'back'
+                  ? 'BACK SIDE — MIRRORED FOR FLIP ON LONG EDGE'
+                  : 'CLICK A SLOT TO SKIP IT · × REMOVES · + FILLS AN EMPTY SLOT'
+                : `SINGLE LABEL INSPECTOR · ${preset.labelWidthMm} × ${preset.labelHeightMm} MM${side === 'back' ? ' · BACK SIDE' : ''}`}
+            </span>
+            {viewMode === 'single' && (
+              <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12, fontFamily: 'var(--font-sans)', flexShrink: 0 }} onClick={() => setViewMode('sheet')} title="Back to the full sheet of labels">
+                <Grid size={13} /> Show full sheet
+              </button>
+            )}
+            {viewMode === 'sheet' && (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0, fontFamily: 'var(--font-sans)' }}>
+                <button className="btn-tactile" style={{ padding: '4px 8px', fontSize: 12 }} onClick={() => setCurrentPage((p) => Math.max(0, page - 1))} disabled={page === 0} aria-label="Previous sheet">‹</button>
+                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, whiteSpace: 'nowrap' }}>Page {page + 1} of {totalPages}</span>
+                <button className="btn-tactile" style={{ padding: '4px 8px', fontSize: 12 }} onClick={() => setCurrentPage((p) => Math.min(totalPages - 1, page + 1))} disabled={page === totalPages - 1} aria-label="Next sheet">›</button>
+                <button className="btn-tactile" style={{ padding: '4px 8px', fontSize: 12 }} onClick={addSheet} title="Add another sheet of labels">+ Add sheet</button>
+                {extraSheets > 0 && (
+                  <button className="btn-tactile" style={{ padding: '4px 8px', fontSize: 12 }} onClick={removeLastSheet} title="Remove the last sheet">Remove sheet</button>
+                )}
+              </span>
+            )}
           </div>
           {viewMode === 'single' ? (
             <div
@@ -2604,13 +2737,17 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               } as React.CSSProperties}
             >
               {Array.from({ length: totalSlots }, (_, idx) => {
-                const isSkipped = skippedSlots.has(idx);
-                const item = itemForSlot(idx);
+                const isSkipped = skippedSlots.has(slotKey(page, idx));
+                const item = itemForSlot(page, idx);
+                const isEmpty = !item;
                 return (
                   <div
                     key={idx}
-                    onClick={() => toggleSlotSkip(idx)}
-                    title={isSkipped ? 'Click to restore slot' : 'Click to skip used slot'}
+                    onClick={() => {
+                      if (isEmpty) handleAddSlot(idx);
+                      else toggleSlotSkip(idx);
+                    }}
+                    title={isEmpty ? 'Click to add a design to this empty slot' : isSkipped ? 'Click to restore slot' : 'Click to skip used slot — hover the × to remove the design'}
                     style={{
                       border: showCutGuides ? '1px dashed rgba(17, 18, 21, 0.22)' : '1px solid transparent',
                       // No radius on the slot itself: the label carries
@@ -2643,8 +2780,76 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                         {<LabelPreview data={item} preset={preset} variant="studio" isBack={side === 'back'} compact={preset.labelHeightMm < 40} codeImg={codeImgFor(item)} />}
                       </div>
                     ) : (
-                      <div style={{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--ink-muted)' }}>
-                        —
+                      <button
+                        type="button"
+                        className="slot-add"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleAddSlot(idx);
+                        }}
+                        title="Add a design to this empty slot"
+                        aria-label={`Add a design to slot ${idx + 1} on page ${page + 1}`}
+                      >
+                        <Plus size={18} />
+                      </button>
+                    )}
+                    {item && (
+                      <button
+                        type="button"
+                        className="slot-remove"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleRemoveSlot(idx);
+                        }}
+                        title="Remove the design from this slot"
+                        aria-label={`Remove design from slot ${idx + 1} on page ${page + 1}`}
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
+                    {/* Kiss-cut overlay: the plotter cut outline, drawn
+                        over the rendered label with the SAME box the
+                        label wrapper uses (same width/height/scale), so
+                        it hugs the label exactly on screen. Stroke-only,
+                        no fill, pointer-events none — it never blocks
+                        clicking a slot to skip it. */}
+                    {showKissCut && item && !isSkipped && (
+                      <div
+                        aria-hidden="true"
+                        style={{
+                          position: 'absolute',
+                          inset: 0,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          pointerEvents: 'none',
+                          zIndex: 3,
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: preset.labelWidthMm * 4.6,
+                            height: preset.labelHeightMm * 4.6,
+                            transform: `scale(${sheetScale})`,
+                            transformOrigin: 'center center',
+                            flexShrink: 0,
+                          }}
+                        >
+                          <svg
+                            width="100%"
+                            height="100%"
+                            viewBox={`0 0 ${preset.labelWidthMm} ${preset.labelHeightMm}`}
+                            preserveAspectRatio="none"
+                          >
+                            <path
+                              d={labelOutlinePath(0, 0, preset.labelWidthMm, preset.labelHeightMm, effectiveCornerRadiusMm(item, preset))}
+                              fill="none"
+                              stroke="#C22E00"
+                              strokeWidth={1.5}
+                              vectorEffect="non-scaling-stroke"
+                            />
+                          </svg>
+                        </div>
                       </div>
                     )}
                     {isSkipped && (
@@ -2652,6 +2857,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                         style={{
                           position: 'absolute',
                           inset: 0,
+                          pointerEvents: 'none',
                           display: 'grid',
                           placeItems: 'center',
                           fontFamily: 'var(--font-mono)',
@@ -2691,6 +2897,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               { ok: true, text: 'PDF exports at 100% scale — print “Actual Size”, never “Fit to page”.' },
               { ok: calibrationDone, text: calibrationDone ? `Calibration set: X ${calibration.xMm} mm, Y ${calibration.yMm} mm.` : 'Calibration not set — offsets are 0, 0 mm. Run the 20 mm ruler test if prints drift.' },
               { ok: showCutGuides, text: showCutGuides ? 'Cut guides on — dashed lines show where to cut.' : 'Cut guides off — turn them on to see cut lines.' },
+              { ok: showKissCut, text: showKissCut ? 'Kiss Cut on — red outlines show the plotter cut path; export SVG/DXF from the footer.' : 'Kiss Cut off — turn it on in the toolbar to preview the plotter cut path.' },
               { ok: skippedSlots.size === 0, text: skippedSlots.size === 0 ? 'No skipped slots — full sheet will print.' : `${skippedSlots.size} slot${skippedSlots.size === 1 ? '' : 's'} skipped for your partial sheet.` },
               { ok: batchActive, text: batchActive ? `Batch: ${serializedBatch.length} rows across ${pagesCount} page${pagesCount === 1 ? '' : 's'}.` : 'Single label — add a batch in the Batch tab for multi-page runs.' },
             ].map((item, i) => (
@@ -2726,23 +2933,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
          position. bottom: 26px clears the fixed bottom ruler, left: 24px
          clears the fixed left ruler. */}
       <footer id="export-bar" className={`studio-footer${footerCollapsed ? ' studio-footer--collapsed' : ''}`} ref={footerRef}>
-        {/* Floating hide/show button: a large white square with a big
-            black chevron, floating at the right edge just above the
-            footer — the user's reference. Built from the theme card
-            components: white surface, hairline border, 22px card
-            radius, soft shadow + inset highlight. Drives the same
-            footerCollapsed state as the strip toggle below (one state,
-            two controls). Chevron follows the reference: ^ while the
-            bar is expanded, v once collapsed. */}
-        <button
-          className="studio-footer-fab"
-          onClick={() => setFooterCollapsed((v) => !v)}
-          aria-expanded={!footerCollapsed}
-          aria-label={footerCollapsed ? 'Show bottom bar' : 'Hide bottom bar'}
-          title={footerCollapsed ? 'Show bottom bar' : 'Hide bottom bar'}
-        >
-          {footerCollapsed ? <ChevronDown size={48} strokeWidth={2.5} /> : <ChevronUp size={48} strokeWidth={2.5} />}
-        </button>
         <div className="studio-footer-inner">
           {/* Collapsible rows — grid-template-rows 1fr → 0fr animates the
               hide/show; the slim strip below stays visible either way. */}
@@ -2752,8 +2942,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             <span className="export-summary">
               {preset.name} · {formatDim(preset.labelWidthMm, units)}×{formatDim(preset.labelHeightMm, units)} · {pagesCount} page{pagesCount === 1 ? '' : 's'}
             </span>
-            <button className="btn-vermilion" onClick={handlePrint} title="Print this sheet now — one tap">
-              <Printer size={16} /> Print
+            <button className="btn-vermilion footer-first" onClick={handlePrint} title="Print this sheet now — one tap">
+              <Printer size={15} /> Print
             </button>
             <button className="btn-tactile" onClick={() => void handleTestRowPdf()} disabled={isExporting} title="Print/export only the first row">
               Test Row 1
@@ -2764,6 +2954,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             <button className="btn-tactile" onClick={() => void handleExportSvg()} disabled={isExporting}>
               <FileText size={15} /> SVG
             </button>
+            <button className="btn-tactile footer-first" onClick={handleExportKissSvg} disabled={isExporting} title="Kiss-cut outlines for your plotter — SVG, true mm scale">
+              <Scissors size={15} /> Kiss SVG
+            </button>
+            <button className="btn-tactile footer-first" onClick={handleExportKissDxf} disabled={isExporting} title="Kiss-cut outlines for your plotter — DXF, true mm scale">
+              <Scissors size={15} /> Kiss DXF
+            </button>
             <button className="btn-tactile" onClick={() => void handleExportZip()} disabled={isExporting} title="All labels as 300 DPI PNGs in one .zip">
               ZIP
             </button>
@@ -2773,13 +2969,13 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             <button className="btn-tactile" onClick={() => setShowShareModal(true)} title="Open this exact sheet on PC or phone — no login">
               <Share2 size={15} /> Open on PC
             </button>
-            <button className="btn-tactile" onClick={() => void handleExportPdf()} disabled={isExporting}>
+            <button className="btn-tactile footer-first" onClick={() => void handleExportPdf()} disabled={isExporting}>
               <Download size={15} />
-              {isExporting ? 'Rendering…' : `Export 100% PDF (${exactQty || (batchActive ? serializedBatch.length : activeCount)})`}
+              {isExporting ? 'Rendering…' : `Export 100% PDF (${labelCount})`}
             </button>
           </div>
           <div className="studio-footer-row studio-footer-row--quickedit">
-        <span style={{ fontWeight: 600, fontSize: 13 }}>Quick-Edit ({exactQty || (batchActive ? serializedBatch.length : activeCount)} labels)</span>
+        <span style={{ fontWeight: 600, fontSize: 13 }}>Quick-Edit (${labelCount} labels)</span>
         <input
           className="input-recessed-box"
           style={{ maxWidth: 150, padding: '7px 10px', fontSize: 12 }}
@@ -2817,8 +3013,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'nowrap', marginLeft: 'auto' }}>
           <span style={{ fontSize: 11, fontWeight: 700, background: '#15803D', color: '#FFFFFF', borderRadius: 999, padding: '3px 9px' }}>✓ 100% Scale ({preset.pageWidthMm > 200 ? 'A4' : 'Letter'})</span>
           <span style={{ fontSize: 11, fontWeight: 700, background: marginsSafe ? '#15803D' : '#B45309', color: '#FFFFFF', borderRadius: 999, padding: '3px 9px' }}>{marginsSafe ? '✓ Margins Safe' : '! Grid exceeds page'}</span>
-          <span style={{ fontSize: 11, fontWeight: 700, background: data.codeType.startsWith('qr-') && buildSmartQrPayload(data) ? '#15803D' : '#B45309', color: '#FFFFFF', borderRadius: 999, padding: '3px 9px' }}>
-            {data.codeType.startsWith('qr-') && buildSmartQrPayload(data) ? '✓ Scannable QR' : '! QR empty'}
+          <span style={{ fontSize: 11, fontWeight: 700, background: data.codeType.startsWith('qr-') && buildSmartQrPayload(data) ? (isSampleQrPayload(buildSmartQrPayload(data)) ? '#B45309' : '#15803D') : '#B45309', color: '#FFFFFF', borderRadius: 999, padding: '3px 9px' }}>
+            {data.codeType.startsWith('qr-') && buildSmartQrPayload(data) ? (isSampleQrPayload(buildSmartQrPayload(data)) ? '! Sample QR — replace link' : '✓ Scannable QR') : '! QR empty'}
           </span>
         </span>
           </div>
@@ -2844,11 +3040,11 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             {footerCollapsed && (
               <>
                 <button className="btn-vermilion" onClick={handlePrint} title="Print this sheet now — one tap">
-                  <Printer size={16} /> Print
+                  <Printer size={15} /> Print
                 </button>
                 <button className="btn-tactile" onClick={() => void handleExportPdf()} disabled={isExporting}>
                   <Download size={15} />
-                  {isExporting ? 'Rendering…' : `Export 100% PDF (${exactQty || (batchActive ? serializedBatch.length : activeCount)})`}
+                  {isExporting ? 'Rendering…' : `Export 100% PDF (${labelCount})`}
                 </button>
               </>
             )}
@@ -2877,7 +3073,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           preset={preset}
           offset={calibration}
           units={units}
-          labelCount={exactQty || (batchActive ? serializedBatch.length : activeCount)}
+          labelCount={labelCount}
           activeProfileName={activeProfile || undefined}
           onNudge={handleNudge}
           onExportPdf={() => { setShowCalibrationModal(false); void handleExportPdf(); }}

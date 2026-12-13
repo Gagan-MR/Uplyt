@@ -42,11 +42,49 @@ export function buildSmartQrPayload(data: LabelData): string {
   return data.codeValue.trim() || 'https://uplyt.pages.dev';
 }
 
+/**
+ * True when a QR payload is still Uplyt sample/demo data, not the user's own
+ * link or number — i.e. scanning it does NOT reach the user's shop:
+ *  - sample.shop (a domain-parking page, not a shop),
+ *  - .example domains (reserved, never resolve),
+ *  - merchant@upi / sampleNN@okhdfcbank (demo UPI VPAs),
+ *  - wa.me numbers that are all zeros or the classic demo sequences
+ *    (919876543210 / 9876543210),
+ *  - the uplyt.pages.dev fallback used when no user value was entered.
+ * The QR itself renders and decodes fine — the destination is what's fake —
+ * so callers must not report such a code as "scannable" without this check.
+ */
+export function isSampleQrPayload(payload: string): boolean {
+  const p = (payload || '').trim();
+  if (!p) return false;
+  let decoded = p;
+  try {
+    decoded = decodeURIComponent(p);
+  } catch {
+    decoded = p;
+  }
+  if (/sample\.shop/i.test(p)) return true;
+  if (/\.example(\/|$|\?)/i.test(p)) return true;
+  if (/merchant@upi/i.test(decoded)) return true;
+  if (/sample\d*@/i.test(decoded)) return true;
+  if (/uplyt\.pages\.dev/i.test(p)) return true;
+  const wa = p.match(/wa\.me\/(\d+)/i);
+  if (wa) {
+    const num = wa[1].replace(/^91/, '');
+    if (/^0+$/.test(num) || wa[1] === '919876543210' || wa[1] === '9876543210') return true;
+  }
+  return false;
+}
+
 export async function generateQrDataUrl(payload: string, darkColor = '#111215'): Promise<string> {
   try {
     return await QRCode.toDataURL(payload, {
       width: 240,
-      margin: 1,
+      // Quiet zone: the QR spec requires 4 modules of white around the
+      // code. At margin 1 the code sat almost touching neighbouring
+      // marks/text and phones struggled to lock on; 4 modules is the
+      // spec minimum and costs nothing (the image stays 240×240).
+      margin: 4,
       color: {
         dark: darkColor,
         light: '#FFFFFF',

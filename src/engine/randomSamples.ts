@@ -1053,7 +1053,7 @@ export function randomSampleForTemplate(
     data.codeValue = `91${pickInt(rand, 7000000000, 9999999999)}`;
     data.whatsappMessage = `Hi! I would like to order ${product}.`;
   } else if (base.codeType === 'qr-url') {
-    data.codeValue = `https://sample.shop/${product.toLowerCase().replace(/[^a-z]+/g, '-')}`;
+    data.codeValue = `https://uplyt.pages.dev/${product.toLowerCase().replace(/[^a-z]+/g, '-')}`;
   } else if (base.codeType === 'qr-wifi') {
     data.wifiSsid = pick(rand, ['Sample_Guest', 'Shop_WiFi', 'Guest_WiFi']);
     data.wifiPassword = 'sample1234';

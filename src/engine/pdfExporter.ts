@@ -14,6 +14,11 @@ import {
   generateQrDataUrl,
 } from './barcodeVector';
 import {
+  labelCropTicks,
+  registrationMarks,
+  slotXYForPreset,
+} from './kissCutExport';
+import {
   SAFETY_ICONS,
   SAFETY_ICON_MIN_HEIGHT_MM,
   languageDef,
@@ -39,6 +44,12 @@ export interface PdfExportOptions {
   exactQty?: number;
   /** Print/export only the first row of labels (test-row print). */
   rowOnly?: boolean;
+  /** Removed slots, keyed `${page}:${slot}` — no design prints there on any page. */
+  removedSlots?: Set<string>;
+  /** Slots filled with the current design, keyed `${page}:${slot}` (batch pages that ran out of rows). */
+  addedSlots?: Set<string>;
+  /** Total sheet pages in the Studio (base sheet + batch pages + added sheets) — the PDF prints at least this many pages. */
+  pageCount?: number;
 }
 
 interface CodeImage {
@@ -94,6 +105,34 @@ export async function ensureIndicFont(doc: jsPDF, language: LabelLanguage | unde
       doc.addFont(boldFile, def.pdfFontName, 'bold');
     }
     return def.pdfFontName;
+  } catch {
+    return '';
+  }
+}
+
+// ------------------------------------------------------- script display fonts
+// The three Google script fonts (OFL) for the Dawning / Great Vibes / Send
+// Flowers typography options — all three are 400-only, so there is no bold
+// file. Stored as base64 .ttf.b64 in public/fonts/ (same UTF-8-only reason
+// as the Noto fonts) and embedded lazily, only when the label's typography
+// picks one. Returns the jsPDF font name ('' on failure — the caller falls
+// back to the built-in title font, never a broken PDF).
+const SCRIPT_FONT_DEFS = {
+  dawning: { file: 'DawningofaNewDay-Regular.ttf', name: 'DawningofaNewDay' },
+  'great-vibes': { file: 'GreatVibes-Regular.ttf', name: 'GreatVibes' },
+  'send-flowers': { file: 'SendFlowers-Regular.ttf', name: 'SendFlowers' },
+} as const;
+
+/** Register the script font for a typography option on this doc. */
+export async function ensureScriptFont(doc: jsPDF, typography: LabelData['typography']): Promise<string> {
+  if (!typography || !(typography in SCRIPT_FONT_DEFS)) return '';
+  const def = SCRIPT_FONT_DEFS[typography as keyof typeof SCRIPT_FONT_DEFS];
+  const b64 = await fetchFontBase64(def.file);
+  if (!b64) return '';
+  try {
+    doc.addFileToVFS(def.file, b64);
+    doc.addFont(def.file, def.name, 'normal');
+    return def.name;
   } catch {
     return '';
   }
@@ -315,19 +354,13 @@ async function logoImageForItem(item: LabelData): Promise<CodeImage> {
 }
 
 function drawCropMarks(doc: jsPDF, x: number, y: number, w: number, h: number, bleed: number): void {
-  const t = 2;
-  const b = Math.max(bleed, 0.5);
+  // Geometry lives in kissCutExport.labelCropTicks() — the single source
+  // for the PDF, the kiss-cut SVG and the DXF, so the printed ticks and
+  // the cut file's ticks are the same lines.
   doc.setDrawColor(120, 120, 120);
   doc.setLineWidth(0.15);
   // Four corner ticks, just outside the label rect.
-  doc.line(x - b - t, y - b, x - b, y - b);
-  doc.line(x - b, y - b - t, x - b, y - b);
-  doc.line(x + w + b, y - b, x + w + b + t, y - b);
-  doc.line(x + w + b, y - b - t, x + w + b, y - b);
-  doc.line(x - b - t, y + h + b, x - b, y + h + b);
-  doc.line(x - b, y + h + b, x - b, y + h + b + t);
-  doc.line(x + w + b, y + h + b, x + w + b + t, y + h + b);
-  doc.line(x + w + b, y + h + b, x + w + b, y + h + b + t);
+  for (const [x1, y1, x2, y2] of labelCropTicks(x, y, w, h, bleed)) doc.line(x1, y1, x2, y2);
 }
 
 /** Line height in mm for a jsPDF point size (jsPDF advances wrapped lines
@@ -362,11 +395,12 @@ function drawLabel(
   bleedMm: number,
   cropMarks: boolean,
   logo?: CodeImage,
-  indicFont?: string
+  indicFont?: string,
+  scriptFont?: string
 ): void {
   const w = preset.labelWidthMm;
   const h = preset.labelHeightMm;
-  const pad = Math.min(3, w * 0.05);
+  const pad = Math.min(4, w * 0.08); // 8% inset, 4mm cap — tracks the screen 10% padding (was 5%/3mm, print read tighter than screen)
   // Effective ink / accent: Ink-Saver forces pure black; a palette
   // override wins over the category accent.
   const inkSaver = item.inkSaver || item.monochromeThermal;
@@ -376,17 +410,23 @@ function drawLabel(
   // --- Pinterest layout style (V1.1) — jsPDF built-in fonts only:
   // 'times' for serif/script, 'courier' for ruled-grid meta, 'helvetica' else.
   // Typography: Editorial → Times, Mono → Courier, Modern → Helvetica.
-  // An embedded Indic font (non-English language) wins for title/body.
+  // A script typography (Dawning / Great Vibes / Send Flowers) wins over the
+  // layout default so print matches the screen; an embedded Indic font
+  // (non-English language) wins for title/body. Script fonts are 400-only,
+  // so their style is always 'normal' — never bold/italic (jsPDF has no
+  // such variant registered for them).
   const layout = item.layoutStyle || 'standard';
   const titleFont = indicFont
     ? indicFont
-    : item.typography === 'editorial' || layout === 'script-rules' || layout === 'qr-script' || layout === 'centred-serif'
-      ? 'times'
-      : item.typography === 'mono'
-        ? 'courier'
-        : 'helvetica';
+    : scriptFont
+      ? scriptFont
+      : item.typography === 'editorial' || layout === 'script-rules' || layout === 'qr-script' || layout === 'centred-serif'
+        ? 'times'
+        : item.typography === 'mono'
+          ? 'courier'
+          : 'helvetica';
   const bodyFont = indicFont ? indicFont : item.typography === 'mono' ? 'courier' : item.typography === 'editorial' ? 'times' : 'helvetica';
-  const titleStyle = layout === 'script-rules' || layout === 'qr-script' ? 'italic' : 'bold';
+  const titleStyle = scriptFont ? 'normal' : layout === 'script-rules' || layout === 'qr-script' ? 'italic' : 'bold';
   const centreAll = item.alignment === 'center' || (layout === 'centred-serif' && item.alignment !== 'left');
   const ruled = layout === 'ruled-grid' || layout === 'script-rules';
   const showStat = (layout === 'ruled-grid' || layout === 'stamp') && Boolean(item.statValue) && h >= 32;
@@ -916,7 +956,7 @@ function drawBackLabel(
 ): void {
   const w = preset.labelWidthMm;
   const h = preset.labelHeightMm;
-  const pad = Math.min(3, w * 0.05);
+  const pad = Math.min(4, w * 0.08); // 8% inset, 4mm cap — tracks the screen 10% padding (was 5%/3mm, print read tighter than screen)
   const inkHex = item.monochromeThermal ? '#000000' : item.textColor || '#111215';
   if (showCutGuides) {
     doc.setDrawColor(210, 210, 210);
@@ -1019,7 +1059,7 @@ function drawBackLabel(
 export async function exportSheetToPdf(
   preset: SheetPreset,
   data: LabelData,
-  skippedSlots: Set<number>,
+  skippedSlots: Set<string>,
   calibration: CalibrationOffset,
   showCutGuides = false,
   options: PdfExportOptions = {}
@@ -1038,48 +1078,77 @@ export async function exportSheetToPdf(
   const rowOnly = Boolean(options.rowOnly);
   // Exact qty: total labels capped at exactQty (last page partial).
   const totalLabels = rowOnly ? preset.cols : batch ? batch.length : exactQty || slotsPerPage;
-  const totalPages = Math.max(1, Math.ceil(totalLabels / slotsPerPage));
+  const batchPages = batch ? Math.ceil(batch.length / slotsPerPage) : 0;
+  const basePages = rowOnly ? 1 : Math.max(1, Math.ceil(totalLabels / slotsPerPage));
+  // Exact qty is a hard cap on labels: it governs the page count, so an
+  // added sheet never prints blank pages under a qty cap.
+  const totalPages = rowOnly ? 1 : exactQty && !batch ? Math.ceil(exactQty / slotsPerPage) : Math.max(basePages, options.pageCount ?? 1);
+  // Stop drawing once the requested label count is reached (exact qty /
+  // test row). A batch's own length needs no cap — resolveItem below
+  // returns null past the last row.
+  const cap = rowOnly ? preset.cols : !batch ? exactQty : null;
+  // Per-slot resolution — the SAME rule as the Studio's itemForSlot, so
+  // what prints matches the screen: batch rows on batch pages, the
+  // current design on manually added sheets, nothing on removed slots.
+  const resolveItem = (page: number, slot: number): LabelData | null => {
+    const key = `${page}:${slot}`;
+    if (options.removedSlots?.has(key)) return null;
+    if (options.addedSlots?.has(key)) return data;
+    if (batch) {
+      const g = page * slotsPerPage + slot;
+      if (g < batch.length) return batch[g];
+      if (page < batchPages) return null;
+      return data; // manually added sheet: filled with the current design
+    }
+    return data;
+  };
   const bleedMm = options.bleedMm ?? data.bleedMm ?? (options.duplex ? 2 : 0);
   const cropMarks = options.cropMarks ?? data.cropMarks ?? showCutGuides;
   const cache = new Map<string, CodeImage>();
   // Indic font: lazy-load once per export (only the label's language).
   const indicFont = await ensureIndicFont(doc, data.language);
+  // Script display font: lazy-load once per export (only when the label's
+  // typography picks one). '' when unset or unloadable — drawLabel falls
+  // back to the built-in title font.
+  const scriptFont = await ensureScriptFont(doc, data.typography);
   const logo = await logoImageForItem(data);
 
-  const slotXY = (slot: number, mirrorCol: boolean) => {
-    const row = Math.floor(slot / preset.cols);
-    const col = mirrorCol ? preset.cols - 1 - (slot % preset.cols) : slot % preset.cols;
-    return {
-      x: preset.marginLeftMm + col * (preset.labelWidthMm + preset.gapXMm) + calibration.xMm,
-      y: preset.marginTopMm + row * (preset.labelHeightMm + preset.gapYMm) + calibration.yMm,
-    };
-  };
+  // THE slot formula, shared with the kiss-cut SVG/DXF (kissCutExport).
+  // One formula, one truth — the blade must cut where the ink is.
+  const slotXY = (slot: number, mirrorCol: boolean) => slotXYForPreset(preset, slot, calibration, mirrorCol);
 
   for (let page = 0; page < totalPages; page++) {
     if (page > 0) doc.addPage();
-    const pageItems: LabelData[] = batch
-      ? batch.slice(page * slotsPerPage, (page + 1) * slotsPerPage)
-      : Array.from({ length: slotsPerPage }, () => data);
     // Front page
     for (let slot = 0; slot < slotsPerPage; slot++) {
-      if (page === 0 && skippedSlots.has(slot)) continue;
+      if (skippedSlots.has(`${page}:${slot}`)) continue;
       // Exact qty / test row: stop after the requested labels.
-      if (page * slotsPerPage + slot >= totalLabels) continue;
-      const item = pageItems[slot];
+      if (cap && page * slotsPerPage + slot >= cap) continue;
+      const item = resolveItem(page, slot);
       if (!item) continue;
       const { x, y } = slotXY(slot, false);
       const code = await codeImageForItem(item, cache);
       const itemLogo = item === data ? logo : await logoImageForItem(item);
       const itemFont = item.language && item.language !== data.language ? await ensureIndicFont(doc, item.language) : indicFont;
-      drawLabel(doc, preset, item, x, y, code, showCutGuides, bleedMm, cropMarks, itemLogo, itemFont);
+      const itemScriptFont = item.typography && item.typography !== data.typography ? await ensureScriptFont(doc, item.typography) : scriptFont;
+      drawLabel(doc, preset, item, x, y, code, showCutGuides, bleedMm, cropMarks, itemLogo, itemFont, itemScriptFont);
+    }
+    // Plotter registration marks (3 corner circles) — the SAME positions
+    // as the kiss-cut SVG/DXF (kissCutExport.registrationMarks), so the
+    // printed sheet aligns to the cut file. Only when crop marks are on,
+    // front pages only (a duplex back is a separate printed side).
+    if (cropMarks) {
+      doc.setDrawColor(120, 120, 120);
+      doc.setLineWidth(0.3);
+      for (const m of registrationMarks(preset)) doc.circle(m.cx, m.cy, m.r, 'D');
     }
     // Paired, horizontally-mirrored back page (Flip on Long Edge)
     if (options.duplex) {
       doc.addPage();
       for (let slot = 0; slot < slotsPerPage; slot++) {
-        if (page === 0 && skippedSlots.has(slot)) continue;
-        if (page * slotsPerPage + slot >= totalLabels) continue;
-        const item = pageItems[slot];
+        if (skippedSlots.has(`${page}:${slot}`)) continue;
+        if (cap && page * slotsPerPage + slot >= cap) continue;
+        const item = resolveItem(page, slot);
         if (!item) continue;
         const { x, y } = slotXY(slot, true);
         const itemFont = item.language && item.language !== data.language ? await ensureIndicFont(doc, item.language) : indicFont;
@@ -1095,7 +1164,7 @@ export async function exportSheetToPdf(
 export async function exportTestRowPdf(
   preset: SheetPreset,
   data: LabelData,
-  skippedSlots: Set<number>,
+  skippedSlots: Set<string>,
   calibration: CalibrationOffset,
   showCutGuides = false,
   batch?: LabelData[]
@@ -1161,7 +1230,7 @@ export function exportAlignmentTestPdf(preset: SheetPreset): void {
 export async function exportDuplexPdf(
   preset: SheetPreset,
   data: LabelData,
-  skippedSlots: Set<number>,
+  skippedSlots: Set<string>,
   calibration: CalibrationOffset,
   showCutGuides = false,
   batch?: LabelData[]
