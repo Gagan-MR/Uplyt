@@ -653,6 +653,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         duplex: duplexEnabled,
         bleedMm: data.bleedMm ?? (duplexEnabled ? 2 : 0),
         cropMarks: data.cropMarks ?? showCutGuides,
+        registrationMarks: showKissCut,
         exactQty: exactQty || undefined,
         removedSlots,
         addedSlots,

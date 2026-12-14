@@ -39,6 +39,9 @@ export interface PdfExportOptions {
   /** Bleed around each label in mm (default 0). Crop marks are drawn when > 0 or cropMarks is set. */
   bleedMm?: number;
   cropMarks?: boolean;
+  /** Draw the 3 plotter registration circles (kiss-cut alignment). Only
+   * when kiss cut is on — crop marks alone must not add them. */
+  registrationMarks?: boolean;
   /** Exact label count: the sheet + PDF contain exactly this many labels
    * (last page partial, remaining slots empty — never duplicates). */
   exactQty?: number;
@@ -1258,9 +1261,10 @@ export async function exportSheetToPdf(
     }
     // Plotter registration marks (3 corner circles) — the SAME positions
     // as the kiss-cut SVG/DXF (kissCutExport.registrationMarks), so the
-    // printed sheet aligns to the cut file. Only when crop marks are on,
+    // printed sheet aligns to the cut file. Only when kiss cut is on
+    // (options.registrationMarks) — crop marks alone must not add them,
     // front pages only (a duplex back is a separate printed side).
-    if (cropMarks) {
+    if (options.registrationMarks) {
       doc.setDrawColor(120, 120, 120);
       doc.setLineWidth(0.3);
       for (const m of registrationMarks(preset)) doc.circle(m.cx, m.cy, m.r, 'D');
