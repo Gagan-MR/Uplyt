@@ -836,21 +836,38 @@ textarea:focus-visible,
 
 /* Even vertical spacing inside label text columns (LabelPreview
    .lp-midcol): the middle column is the flex:1 grower, so all slack
-   used to pool in the one gap above the footer. space-evenly spreads
-   it across every gap — brand->title, title->meta, meta->body and
-   body->footer all read the same — which is also what the PDF exporter
-   already does (even gaps, footer pinned at the bottom). The
-   flex-shrink: 0 is load-bearing, not cosmetic: the -webkit-box title
-   has automatic minimum size 0, so without it the title SQUASHED to
-   half height with clipped glyphs whenever the column overflowed, and
-   the distribution blinded the body-fit loop. With shrink 0, overflow
-   is clipped at the bottom exactly as before and the fit loop keeps
-   working; when the content fits, the slack distributes evenly. */
+   used to pool in the one gap above the footer. The blocks are
+   interleaved with .lp-gap spacers (one before the first, between
+   each pair, one after the last) — the space-evenly model, except
+   each spacer caps at 6cqh. Bare space-evenly has no cap, so on tall
+   labels (4x6 / grain-sack) it stretched the gaps to ~80-170px and
+   the label read as scattered blocks with huge voids; leftover slack
+   now pools once at the bottom of the midcol, above the footer —
+   the same model the PDF exporter uses. The honey label's approved
+   ~15px gaps are ~6cqh, so it is unchanged. The
+   flex-shrink: 0 on non-gap children is load-bearing, not cosmetic:
+   the -webkit-box title has automatic minimum size 0, so without it
+   the title SQUASHED to half height with clipped glyphs whenever
+   the column overflowed, and the distribution blinded the body-fit
+   loop. With shrink 0, overflow is clipped at the bottom exactly as
+   before and the fit loop keeps working; spacers shrink to 0
+   (min-height 0) before any block overflows. */
 .lp-midcol {
   display: flex;
   flex-direction: column;
-  justify-content: space-evenly;
+  justify-content: flex-start;
 }
-.lp-midcol > * {
+.lp-midcol > *:not(.lp-gap) {
   flex-shrink: 0;
+}
+.lp-gap {
+  flex: 1 1 0;
+  min-height: 0;
+  /* Plain cap first (cqh unsupported -> the calc below is dropped and
+     this applies); the calc scales the cap with the tall-label fill
+     (--lp-fill on .lp-label) so the gaps stay proportional as the
+     type grows. Without the scaling, big type + 6cqh gaps would leave
+     the pooled void behind. */
+  max-height: 6cqh;
+  max-height: calc(6cqh * var(--lp-fill, 1));
 }

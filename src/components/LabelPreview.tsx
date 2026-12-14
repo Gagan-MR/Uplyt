@@ -151,6 +151,22 @@ const clampLines = (n: number): React.CSSProperties => ({
   overflowWrap: 'anywhere',
 });
 
+// Flatten a fragment tree into its leaf blocks, dropping the null /
+// false slots the conditionals leave behind. React.Children.toArray
+// does NOT do this — it treats a fragment as a single child — so the
+// midcol spacers below must use this helper instead.
+const flattenBlocks = (node: React.ReactNode): React.ReactNode[] => {
+  const out: React.ReactNode[] = [];
+  React.Children.forEach(node, (child) => {
+    if (React.isValidElement(child) && child.type === React.Fragment) {
+      out.push(...flattenBlocks((child.props as { children?: React.ReactNode }).children));
+    } else if (child !== null && child !== undefined && typeof child !== 'boolean') {
+      out.push(child);
+    }
+  });
+  return out;
+};
+
 /**
  * px FALLBACKS for every cqw/cqh-based padding and font-size in the label.
  * Rendered as a <style> tag by the hero instance only (it always exists
@@ -313,11 +329,35 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   const langDef = languageDef(data.language);
   const langFont = langDef.fontVar;
   const isIndic = (data.language || 'en') !== 'en';
+  // Tall-label fill: type is cqw-based — width only — so a tall label
+  // (99x139 PPE) renders the same small type as a short one (99x42
+  // honey) and 50-70% of the label sits empty. Both gap models were
+  // rejected by the user: uncapped space-evenly scattered the blocks,
+  // and capped gaps pooled one giant void above the footer. The only
+  // fix that fills a tall label is bigger content: fillScale grows
+  // type + code + gap cap (measured, never guessed) until the content
+  // fills the label. It only grows when the fit loop hasn't shrunk or
+  // hidden anything and there is no overflow right now; on overflow it
+  // backs off fast and records a ceiling it will not grow past again
+  // for this content (reset on content change / big resize), so it can
+  // never hunt around a title-wrap threshold.
+  const FILL_MAX = 2.5;
+  const [fillScale, setFillScale] = useState(1);
+  const fillScaleRef = useRef(1);
+  const fillCeilRef = useRef(FILL_MAX);
+  const fillAvailRef = useRef(0);
   // Text scale 80–130%: scale every clamp() numeric value so type grows
   // or shrinks uniformly (the PDF fit loop applies the same factor).
   const textScale = Math.min(1.3, Math.max(0.8, data.textScale || 1));
   const sc = (clamp: string): string =>
     textScale === 1 ? clamp : clamp.replace(/[\d.]+/g, (n) => String(Math.round(parseFloat(n) * textScale * 100) / 100));
+  // Fill multiplier for tall labels (see the state above): wraps a size
+  // string in calc(* fillScale). fillScale === 1 is a no-op string, so
+  // short labels render byte-identically to before.
+  const fill = (size: string): string =>
+    fillScale === 1 ? size : `calc(${size} * ${fillScale})`;
+  // Numeric fill for plain px sizes (code images, emblems).
+  const fillN = (n: number): number => (fillScale === 1 ? n : Math.round(n * fillScale * 10) / 10);
   // px FALLBACKS for the cqw declarations below live in LP_FALLBACK_CSS
   // (rendered as a <style> tag by the hero instance, document-wide):
   // React CANNOT emit two declarations of one property from an inline
@@ -393,11 +433,13 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   const codeImgEff = codeImg || generatedQr;
   // QR size on cards/hero (the Studio uses fixed px instead — see the
   // code block below).
-  const qrStandaloneSize = wide
-    ? variant === 'hero'
-      ? 'min(26cqw, 38cqh)'
-      : 'min(24cqw, 30cqh)'
-    : 'min(24cqw, 30cqh)';
+  const qrStandaloneSize = fill(
+    wide
+      ? variant === 'hero'
+        ? 'min(26cqw, 38cqh)'
+        : 'min(24cqw, 30cqh)'
+      : 'min(24cqw, 30cqh)',
+  );
   // Body shows when the label is tall enough to hold it, or in the hero
   // where the frame is roomier and the side-by-side layout leaves room.
   // Studio shows it too (single view always; compact slots only when the
@@ -446,6 +488,10 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
       setBodyClampOverride(null);
       setHideStat(false);
       setHideMeta(false);
+      setFillScale(1);
+      fillScaleRef.current = 1;
+      fillCeilRef.current = FILL_MAX;
+      fillAvailRef.current = 0;
     }
   }, [dataKey]);
   useLayoutEffect(() => {
@@ -462,7 +508,64 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
         else if (!hideMeta) setHideMeta(true);
       }
     };
+    // Tall-label fill (see the state above): when the column fits with
+    // room to spare, grow the type until the content fills it. Only
+    // grows when the fit loop hasn't shrunk or hidden anything and
+    // there is no overflow right now (live measurement, not state, so
+    // it can't race a fit step in the same pass). On overflow it backs
+    // off fast and records a ceiling it won't grow past again for this
+    // content — the title-wrap threshold is discrete, so without the
+    // ceiling the scale would hunt around it forever. The ceiling
+    // resets on content change and when the column height changes a
+    // lot (resize), so a bigger window can grow again.
+    const fillCheck = () => {
+      if (cancelled) return;
+      const cur = fillScaleRef.current;
+      if (el.scrollHeight > el.clientHeight + 1) {
+        if (cur > 1) {
+          const next = Math.max(1, Math.round((cur - 0.2) * 10) / 10);
+          fillCeilRef.current = Math.min(fillCeilRef.current, next);
+          fillScaleRef.current = next;
+          setFillScale(next);
+        }
+        return;
+      }
+      if (bodyScale !== 1 || bodyClampOverride !== null || hideStat || hideMeta) return;
+      const availH = el.clientHeight;
+      if (Math.abs(availH - fillAvailRef.current) > Math.max(20, fillAvailRef.current * 0.05)) {
+        fillCeilRef.current = FILL_MAX;
+        fillAvailRef.current = availH;
+      }
+      const blocks = Array.from(el.querySelectorAll(':scope > *:not(.lp-gap)')) as HTMLElement[];
+      const spacers = el.querySelectorAll(':scope > .lp-gap');
+      if (blocks.length === 0 || spacers.length === 0 || availH <= 0) return;
+      const root = el.closest('.lp-label') as HTMLElement | null;
+      const rootH = root ? root.clientHeight : 0;
+      if (!(rootH > 0)) return;
+      // Spacer cap at scale 1: 6% of the label height (the stylesheet
+      // cap is 6cqh, and the query container is the label itself).
+      const cap1 = 0.06 * rootH;
+      let blockH = 0;
+      for (const b of blocks) {
+        blockH += b.offsetHeight + parseFloat(getComputedStyle(b).marginTop || '0');
+      }
+      // Scale-1 natural height: measured heights are at the current
+      // scale, so divide out. If the title wrapped to an extra line at
+      // the current scale this overestimates naturalH — safe direction
+      // (under-grows, never overflows).
+      const naturalH = blockH / cur;
+      if (!(naturalH > 0)) return;
+      const target = availH / (naturalH + spacers.length * cap1);
+      if (target > cur + 0.05) {
+        const next = Math.min(fillCeilRef.current, Math.floor(target * 10) / 10);
+        if (next > cur) {
+          fillScaleRef.current = next;
+          setFillScale(next);
+        }
+      }
+    };
     check();
+    fillCheck();
     // Re-check whenever the column's size changes: font loading changes
     // the brand/footer heights (hence this column's height) after the
     // first paint, and a one-shot fonts.ready check races that. The
@@ -470,14 +573,17 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
     // via its deps, so the loop always re-measures after a step.
     let ro: ResizeObserver | undefined;
     if (typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver(() => check());
+      ro = new ResizeObserver(() => {
+        check();
+        fillCheck();
+      });
       ro.observe(el);
     }
     return () => {
       cancelled = true;
       ro?.disconnect();
     };
-  }, [bodyScale, bodyClampOverride, hideStat, hideMeta, dataKey]);
+  }, [bodyScale, bodyClampOverride, hideStat, hideMeta, dataKey, fillScale]);
   const effBodyClamp = bodyClampOverride !== null ? bodyClampOverride : bodyClamp;
   // Round when the effective corner radius (die-cut override wins over
   // the preset) is (nearly) half the short side — a circle.
@@ -508,11 +614,11 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   const padH = 'max(16px, 10cqw)';
   // Round labels get smaller type so every line fits the inscribed square
   // even with a wider fallback font (live browsers don't always load Inter).
-  const brandSize = sc(round ? 'clamp(7px, 3cqw, 11px)' : 'clamp(8px, 3.4cqw, 14px)');
-  const titleSize = sc(round ? 'clamp(9px, 4.5cqw, 14px)' : 'clamp(10px, 5cqw, 20px)');
-  const metaSize = sc(round ? 'clamp(7px, 3cqw, 10px)' : 'clamp(8px, 3.4cqw, 13px)');
-  const bodySize = sc(round ? 'clamp(7px, 3cqw, 10px)' : 'clamp(8px, 3.2cqw, 12px)');
-  const footerSize = sc(round ? 'clamp(6px, 2.6cqw, 9px)' : 'clamp(7px, 3cqw, 11px)');
+  const brandSize = fill(sc(round ? 'clamp(7px, 3cqw, 11px)' : 'clamp(8px, 3.4cqw, 14px)'));
+  const titleSize = fill(sc(round ? 'clamp(9px, 4.5cqw, 14px)' : 'clamp(10px, 5cqw, 20px)'));
+  const metaSize = fill(sc(round ? 'clamp(7px, 3cqw, 10px)' : 'clamp(8px, 3.4cqw, 13px)'));
+  const bodySize = fill(sc(round ? 'clamp(7px, 3cqw, 10px)' : 'clamp(8px, 3.2cqw, 12px)'));
+  const footerSize = fill(sc(round ? 'clamp(6px, 2.6cqw, 9px)' : 'clamp(7px, 3cqw, 11px)'));
   // Body type, shrunk by the body-fit loop (calc() over the clamp()).
   const bodyFontSize = bodyScale === 1 ? bodySize : `calc(${bodySize} * ${bodyScale})`;
   // In card/round modes the brand must WRAP (2 lines), never ellipsis:
@@ -567,7 +673,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   const foodLabel = data.dietaryMark !== 'none' && (layout === 'ruled-grid' || layout === 'standard' || layout === 'script-rules');
   // QR frame: green for UPI pay, the label's own accent otherwise.
   const qrFrameColor = data.codeType === 'qr-upi' ? '#15803D' : accent;
-  const fssaiSize = foodLabel ? 'clamp(12px, 6cqw, 20px)' : 'clamp(10px, 5cqw, 16px)';
+  const fssaiSize = fill(foodLabel ? 'clamp(12px, 6cqw, 20px)' : 'clamp(10px, 5cqw, 16px)');
   const hairline: React.CSSProperties = ruled
     ? { borderTop: '1px solid rgba(17, 18, 21, 0.35)', paddingTop: '1cqh' }
     : {};
@@ -616,7 +722,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
       )}
       {!isBack && !hideStat && showStat && (
         <div className={ruled ? 'lp-hairline' : undefined} style={{ display: 'flex', alignItems: 'baseline', gap: '2cqw', marginTop: '1.2cqh', justifyContent: centreAll ? 'center' : undefined, ...hairline }}>
-          <span className="lp-stat" style={{ fontSize: 'clamp(18px, 10cqw, 34px)', fontWeight: 700, lineHeight: 1, color: accent }}>{data.statValue}</span>
+          <span className="lp-stat" style={{ fontSize: fill('clamp(18px, 10cqw, 34px)'), fontWeight: 700, lineHeight: 1, color: accent }}>{data.statValue}</span>
           <span style={{ fontFamily: 'var(--font-mono)', fontSize: metaSize, letterSpacing: '0.08em', color: 'var(--ink-secondary)' }}>{data.statLabel}</span>
         </div>
       )}
@@ -650,6 +756,35 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
     </>
   );
 
+  // Capped even gaps (supersedes bare space-evenly): the midcol's blocks
+  // are interleaved with flexible spacers — one before the first,
+  // between each pair, one after the last — which is exactly the
+  // space-evenly model, except each spacer caps at 6cqh. space-evenly
+  // has no cap, so on tall labels (4x6 / grain-sack) it stretched the
+  // gaps to ~80-170px and the label read as scattered blocks with huge
+  // voids. With the cap, gaps stay even up to 6% of the label height
+  // (the honey label's approved ~15px gaps are ~6cqh, so it is
+  // unchanged) and any leftover slack pools once at the bottom of the
+  // midcol, above the footer — the same model the PDF exporter uses.
+  // flattenBlocks flattens the titleBlock/metaStatBody fragments by
+  // hand and drops hidden (null) blocks, so spacers only ever sit
+  // between blocks that actually render — React.Children.toArray does
+  // NOT flatten fragments (it treats one as a single child), so using
+  // it here silently lost every middle spacer. The fit loop is
+  // unaffected — spacers shrink to 0 (min-height 0) before any block
+  // overflows.
+  const midBlocks = flattenBlocks(colourBand && !isBack ? metaStatBody : titleBlock);
+  const midColContent =
+    midBlocks.length === 0 ? null : (
+      <>
+        {midBlocks.flatMap((b, i) => [
+          <div key={`lp-gap-${i}`} aria-hidden="true" className="lp-gap" />,
+          <React.Fragment key={`lp-blk-${i}`}>{b}</React.Fragment>,
+        ])}
+        <div key="lp-gap-end" aria-hidden="true" className="lp-gap" />
+      </>
+    );
+
   // The code block. The Studio passes the real generated barcode/QR as an
   // <img> (codeImg); cards/hero generate the real QR here instead
   // (codeImgEff) — a QR that looks scannable must BE scannable. Without
@@ -667,6 +802,10 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
             alignItems: 'center',
             gap: '0.6cqh',
             flexShrink: 0,
+            // Capped at the row width: in the tall branch the code wraps
+            // to its own line, and without this a 130px barcode would
+            // overflow a 63px row and get its right bars clipped.
+            maxWidth: '100%',
           }}
         >
           <span
@@ -684,12 +823,12 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
               alt="Generated Barcode or QR"
               style={
                 barcodeBottom
-                  ? { width: '100%', maxHeight: compact ? 28 : 44, objectFit: 'contain', flexShrink: 0 }
+                  ? { width: '100%', maxHeight: compact ? fillN(28) : fillN(44), objectFit: 'contain', flexShrink: 0 }
                   : isQr
                     ? isStudio
-                      ? { height: compact ? 34 : 48, maxWidth: compact ? 34 : 48, objectFit: 'contain', flexShrink: 0 }
-                      : { width: qrStandaloneSize, height: qrStandaloneSize, objectFit: 'contain', flexShrink: 0 }
-                    : { height: compact ? 26 : 34, maxWidth: compact ? 96 : 130, objectFit: 'contain', flexShrink: 0 }
+                      ? { height: compact ? fillN(34) : fillN(48), maxWidth: compact ? 'min(34px, 100%)' : 'min(48px, 100%)', objectFit: 'contain', flexShrink: 0 }
+                      : { width: qrStandaloneSize, height: qrStandaloneSize, objectFit: 'contain', flexShrink: 0, maxWidth: '100%' }
+                    : { height: compact ? fillN(26) : fillN(34), maxWidth: compact ? 'min(96px, 100%)' : 'min(130px, 100%)', objectFit: 'contain', flexShrink: 0 }
               }
             />
           </span>
@@ -698,14 +837,14 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
               (data.qrAction === 'upi' && 'Scan to pay via UPI') ||
               (data.qrAction === 'whatsapp' && 'WhatsApp to reorder') ||
               (data.qrAction === 'instagram' && 'Follow on Instagram')) && (
-              <span className="lp-qrcap" style={{ fontFamily: 'var(--font-mono)', fontSize: 'clamp(6px, 2.4cqw, 9px)', fontWeight: 600, letterSpacing: '0.03em', color: accent, textAlign: 'center', lineHeight: 1.2, maxWidth: '24cqw', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <span className="lp-qrcap" style={{ fontFamily: 'var(--font-mono)', fontSize: fill('clamp(6px, 2.4cqw, 9px)'), fontWeight: 600, letterSpacing: '0.03em', color: accent, textAlign: 'center', lineHeight: 1.2, maxWidth: '24cqw', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {(data.qrCaption || (data.qrAction === 'upi' ? 'Scan to pay via UPI' : data.qrAction === 'whatsapp' ? 'WhatsApp to reorder' : 'Follow on Instagram')).toUpperCase()}
               </span>
             )}
         </span>
       ) : isStudio ? (
         data.codeValue && (
-          <span className="lp-code" style={{ fontFamily: 'var(--font-mono)', fontSize: 'clamp(7px, 2.8cqw, 11px)', color: 'var(--ink-secondary)', flexShrink: 0 }}>
+          <span className="lp-code" style={{ fontFamily: 'var(--font-mono)', fontSize: fill('clamp(7px, 2.8cqw, 11px)'), color: 'var(--ink-secondary)', flexShrink: 0 }}>
             {data.codeValue}
           </span>
         )
@@ -716,12 +855,12 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
               value={data.codeValue}
               ink={ink}
               numInk={barcodeBottom ? accent : ink}
-              height={'min(10cqw, 13cqh)'}
+              height={fill('min(10cqw, 13cqh)')}
               // Cover cap 300px (was 340): the visible window is 315px, so a
               // 340px barcode lost its outer bars to the frame crop on the
               // widest labels (30-Up, EAN-13, 65-Up). 300px keeps every bar
               // inside the window at every viewport.
-              width={wide ? 'min(40cqw, 60cqh)' : '42cqw'}
+              width={fill(wide ? 'min(40cqw, 60cqh)' : '42cqw')}
             />
           )}
           {isQr && (
@@ -751,14 +890,14 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
                 <span aria-hidden="true" style={{ width: qrStandaloneSize, height: qrStandaloneSize, background: '#FFFFFF', flexShrink: 0 }} />
               </span>
               {(data.qrCaption || (data.qrAction === 'upi' && 'Scan to pay via UPI') || (data.qrAction === 'whatsapp' && 'WhatsApp to reorder') || (data.qrAction === 'instagram' && 'Follow on Instagram')) && (
-                <span className="lp-qrcap" style={{ fontFamily: 'var(--font-mono)', fontSize: 'clamp(6px, 2.4cqw, 9px)', fontWeight: 600, letterSpacing: '0.03em', color: accent, textAlign: 'center', lineHeight: 1.2, maxWidth: '24cqw', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span className="lp-qrcap" style={{ fontFamily: 'var(--font-mono)', fontSize: fill('clamp(6px, 2.4cqw, 9px)'), fontWeight: 600, letterSpacing: '0.03em', color: accent, textAlign: 'center', lineHeight: 1.2, maxWidth: '24cqw', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {(data.qrCaption || (data.qrAction === 'upi' ? 'Scan to pay via UPI' : data.qrAction === 'whatsapp' ? 'WhatsApp to reorder' : 'Follow on Instagram')).toUpperCase()}
                 </span>
               )}
             </span>
           )}
           {!isBarcode && !isQr && data.codeValue && (
-            <span className="lp-code" style={{ fontFamily: 'var(--font-mono)', fontSize: 'clamp(7px, 2.8cqw, 11px)', color: 'var(--ink-secondary)', flexShrink: 0 }}>
+            <span className="lp-code" style={{ fontFamily: 'var(--font-mono)', fontSize: fill('clamp(7px, 2.8cqw, 11px)'), color: 'var(--ink-secondary)', flexShrink: 0 }}>
               {data.codeValue}
             </span>
           )}
@@ -770,10 +909,10 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   const brandRow = (
     <div style={{ display: 'flex', justifyContent: centreAll ? 'center' : 'space-between', alignItems: 'center', gap: '2cqw', flexShrink: 0 }}>
       {data.logoDataUrl ? (
-        <img src={data.logoDataUrl} alt="" className="lp-logo" style={{ height: 'clamp(14px, 7cqw, 26px)', width: 'auto', maxWidth: '30cqw', objectFit: 'contain', flexShrink: 0 }} />
+        <img src={data.logoDataUrl} alt="" className="lp-logo" style={{ height: fill('clamp(14px, 7cqw, 26px)'), width: 'auto', maxWidth: '30cqw', objectFit: 'contain', flexShrink: 0 }} />
       ) : data.emblem ? (
         <span style={{ color: accent, display: 'inline-flex', flexShrink: 0 }}>
-          <Emblem id={data.emblem} size={isStudio ? (compact ? 18 : 24) : 22} />
+          <Emblem id={data.emblem} size={fillN(isStudio ? (compact ? 18 : 24) : 22)} />
         </span>
       ) : null}
       <span
@@ -793,7 +932,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
         {data.brandName.toUpperCase()}
       </span>
       {isBack ? (
-        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'clamp(7px, 2.8cqw, 10px)', fontWeight: 600, color: 'var(--ink-secondary)', flexShrink: 0 }}>
+        <span style={{ fontFamily: 'var(--font-mono)', fontSize: fill('clamp(7px, 2.8cqw, 10px)'), fontWeight: 600, color: 'var(--ink-secondary)', flexShrink: 0 }}>
           BACK
         </span>
       ) : (
@@ -947,24 +1086,23 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
           grower, so ALL slack used to land in the one gap between the
           last text line and the footer (measured on the Kannada honey
           label: brand->title 6.2px, title->meta 2.0px, meta->footer
-          37.7px). .lp-midcol (components.css) is a flex column with
-          space-evenly, which spreads the slack across every gap —
-          brand->title, title->meta, meta->body and body->footer all
-          read the same — which is also what the PDF exporter already
-          does (even gaps, footer pinned at the bottom). The small
-          per-block marginTops stay as minimum gaps, so when there is
-          no slack the layout is exactly as before. The .lp-midcol > *
-          flex-shrink: 0 is load-bearing: without it the -webkit-box
-          title (automatic minimum size 0) SQUASHED to half height with
-          clipped glyphs whenever the column overflowed — first tried
-          bare space-evenly, then grid align-content, both squashed it
-          — and the distribution blinded the body-fit loop. With
-          shrink 0, overflow is clipped at the bottom exactly as
-          before and the fit loop keeps working. */}
+          37.7px). midColContent interleaves the blocks with flexible
+          spacers (components.css .lp-gap, capped at 6cqh) — even gaps
+          up to the cap, leftover slack pooled once above the footer.
+          The small per-block marginTops stay as minimum gaps, so when
+          there is no slack the layout is exactly as before. The
+          .lp-midcol > *:not(.lp-gap) flex-shrink: 0 is load-bearing:
+          without it the -webkit-box title (automatic minimum size 0)
+          SQUASHED to half height with clipped glyphs whenever the
+          column overflowed — first tried bare space-evenly, then grid
+          align-content, both squashed it — and the distribution
+          blinded the body-fit loop. With shrink 0, overflow is
+          clipped at the bottom exactly as before and the fit loop
+          keeps working. */}
       {barcodeBottom ? (
         <>
           {/* Barcode-bottom: text up top, full-width barcode at the bottom. */}
-          <div ref={middleRef} className="lp-midcol" style={{ flex: '1 1 auto', minHeight: 0, marginTop: '1.5cqh', overflow: 'hidden' }}>{colourBand && !isBack ? metaStatBody : titleBlock}</div>
+          <div ref={middleRef} className="lp-midcol" style={{ flex: '1 1 auto', minHeight: 0, marginTop: '1.5cqh', overflow: 'hidden' }}>{midColContent}</div>
           {renderFooterBlock()}
           {!isBack && (isBarcode || isQr || data.codeValue) && (
             <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'center', marginTop: '1.5cqh' }}>{codeBlock}</div>
@@ -982,7 +1120,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
                 the text before it reaches the row), so measuring the row
                 never sees the overflow. The column is the element whose
                 content actually overflows. */}
-            <div ref={middleRef} className="lp-midcol" style={{ flex: '1 1 auto', minWidth: 0, minHeight: 0, overflow: 'hidden' }}>{colourBand && !isBack ? metaStatBody : titleBlock}</div>
+            <div ref={middleRef} className="lp-midcol" style={{ flex: '1 1 auto', minWidth: 0, minHeight: 0, overflow: 'hidden' }}>{midColContent}</div>
             {!isBack && (isBarcode || isQr || data.codeValue) && (
               <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>{codeBlock}</div>
             )}
@@ -993,7 +1131,17 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
       ) : (
         <>
           {/* Tall/square: text, then a height-capped code row with the footer. */}
-          <div ref={middleRef} className="lp-midcol" style={{ flex: '1 1 auto', minHeight: 0, marginTop: '1.5cqh', overflow: 'hidden' }}>{colourBand && !isBack ? metaStatBody : titleBlock}</div>
+          <div ref={middleRef} className="lp-midcol" style={{ flex: '1 1 auto', minHeight: 0, marginTop: '1.5cqh', overflow: 'hidden' }}>{midColContent}</div>
+          {/* Tall/square bottom row — it WRAPS: on a narrow label
+              (grain-sack card: 63px of content width) the code used to
+              squeeze the footer to ~21px, so Mfg wrapped to 8 lines,
+              outgrew the row's cap and — align-items flex-end —
+              overflowed UPWARD over the title (measured 4.5px overlap).
+              Now the code drops to its own line, the footer gets the
+              full width (3 lines), and overflow:hidden on the row means
+              it can never paint over the title again. The code
+              wrapper's marginLeft:auto keeps the code right-aligned on
+              its own line, as before. */}
           <div
             style={{
               display: 'flex',
@@ -1002,13 +1150,17 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
               gap: '2cqw',
               marginTop: '1.5cqh',
               flexShrink: 0,
-              maxHeight: '42cqh',
+              flexWrap: 'wrap',
+              maxHeight: '54cqh',
+              overflow: 'hidden',
             }}
           >
             <div style={{ minWidth: 0, flex: '1 1 auto' }}>
               {renderFooterBlock(true)}
             </div>
-            {codeBlock}
+            <div style={{ marginLeft: 'auto', flexShrink: 0, minWidth: 0, maxWidth: '100%' }}>
+              {codeBlock}
+            </div>
           </div>
           {qrCta}
         </>
@@ -1068,7 +1220,11 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
         position: 'relative',
         fontFamily: isIndic ? langFont : typoFont,
         boxShadow: isStudio ? 'none' : '0 8px 20px rgba(17, 18, 21, 0.10)',
-      }}
+        // Tall-label fill scale for the .lp-gap cap (components.css):
+        // the spacers' max-height scales with the type so the gaps stay
+        // proportional as the content grows.
+        '--lp-fill': fillScale,
+      } as React.CSSProperties}
     >
       {/* Diagonal text watermark (Finish): low opacity, never over code. */}
       {data.watermark && (

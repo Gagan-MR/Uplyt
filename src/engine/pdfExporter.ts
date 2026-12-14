@@ -444,7 +444,13 @@ function drawLabel(
     item.dietaryMark !== 'none' &&
     (layout === 'ruled-grid' || layout === 'standard' || layout === 'script-rules');
   const availW = w - pad * 2;
-  const top = y + bandH + pad;
+  // The icon-shipping strip (red band, 5.5mm + 1mm gap) sits at the top
+  // of the label; the stack starts below it. The old code started the
+  // stack at the same y as the strip, so the brand printed ON the red
+  // band (the FSSAI mark already had this +6.5 offset; the stack never
+  // did). The fill made the collision unmissable on tall labels.
+  const stripH = layout === 'icon-shipping' ? 6.5 : 0;
+  const top = y + bandH + pad + stripH;
   const bottom = y + h - pad;
   const availH = bottom - top;
 
@@ -587,47 +593,54 @@ function drawLabel(
 
   // Wide + QR: text in a left column, QR beside it (like the screen
   // layout). Everything else stacks full-width.
-  const qrSize = isQr ? Math.min(aspect >= 1.8 ? 20 : 16, h * 0.45) : 0;
+  // Fill scale (see the fill block before the fit loop): type + code
+  // sizes are `let` so applyFill can grow them on tall labels and
+  // re-measure. At fill 1 these are exactly the old base sizes.
+  let fillScale = 1;
+  const FILL_MAX = 2.5;
+  let qrSize = isQr ? Math.min(aspect >= 1.8 ? 20 : 16, h * 0.45) : 0;
   const qrWide = isQr && aspect >= 1.8;
-  const textW = qrWide ? availW - qrSize - 3 : availW;
-  const brandSize = (w < 60 ? 6.5 : 8) * textScale;
-  const brandLines = measure(
+  let textW = qrWide ? availW - qrSize - 3 : availW;
+  let brandSize = (w < 60 ? 6.5 : 8) * textScale;
+  let brandLines = measure(
     (item.brandName || '').toUpperCase(),
     brandSize,
     'helvetica',
     'bold',
     textW - (item.dietaryMark !== 'none' ? 6 : 0)
   ).slice(0, 2);
-  const titleSize = (w < 60 ? 8 : 10.5) * textScale;
-  const titleLines = measure(item.title || '', titleSize, titleFont, titleStyle, textW).slice(0, 2);
+  let titleSize = (w < 60 ? 8 : 10.5) * textScale;
+  let titleLines = measure(item.title || '', titleSize, titleFont, titleStyle, textW).slice(0, 2);
   // Colour-block: brand + title live INSIDE the accent band (white text),
   // so they are not part of the distributed stack below it. The band
   // holds brand (1 line) + title (1–2 lines, clamped to fit the band).
-  const bandTitleLines =
+  let bandTitleLines =
     bandH > 0
       ? measure(item.title || '', titleSize, titleFont, titleStyle, w - pad * 2).slice(
           0,
           lh(brandSize) + 2 * lh(titleSize) > 10 ? 1 : 2
         )
       : [];
-  const bandBrandLines = bandH > 0 ? brandLines.slice(0, 1) : [];
+  let bandBrandLines = bandH > 0 ? brandLines.slice(0, 1) : [];
   const metaParts: string[] = [];
   if (item.subtitle) metaParts.push(item.subtitle);
   // Never print the weight twice ("250g · … · Net: 250g").
   if (item.netWeight && !(item.subtitle || '').includes(item.netWeight)) metaParts.push(`Net: ${item.netWeight}`);
   if (item.mrp) metaParts.push(`MRP Rs. ${item.mrp}`);
-  const metaSize = (w < 60 ? 6 : 7.5) * textScale;
+  let metaSize = (w < 60 ? 6 : 7.5) * textScale;
   let metaLines =
     metaParts.length > 0
       ? measure(metaParts.join(' · '), metaSize, ruled ? 'courier' : bodyFont, 'normal', textW).slice(0, 2)
       : [];
+  let bodySize = 6.5 * textScale;
   let bodyLines =
     item.bodyText && h >= 32
-      ? measure(item.bodyText.replace(/\n/g, ' '), 6.5 * textScale, bodyFont, 'normal', textW).slice(0, 3)
+      ? measure(item.bodyText.replace(/\n/g, ' '), bodySize, bodyFont, 'normal', textW).slice(0, 3)
       : [];
   // Care symbols row (apparel text picker) — measured like any other block.
   const careText = careSymbolsText(item.careSymbols);
-  let careLines = careText ? measure(careText, 6 * textScale, bodyFont, 'normal', textW).slice(0, 2) : [];
+  let careSize = 6 * textScale;
+  let careLines = careText ? measure(careText, careSize, bodyFont, 'normal', textW).slice(0, 2) : [];
   // Stat block size is a fit-loop variable: short labels shed it last.
   let statSize = 15;
   let statHidden = false;
@@ -641,7 +654,7 @@ function drawLabel(
   if (item.fssaiNumber) footerParts.push(`FSSAI: ${item.fssaiNumber}`);
   if (item.serialNumber) footerParts.push(`Serial: ${item.serialNumber}`);
   if (footerParts.length === 0 && item.footerNote) footerParts.push(item.footerNote);
-  const footerSize = 5.8 * textScale;
+  let footerSize = 5.8 * textScale;
   let footerLines = measure(footerParts.join(' · '), footerSize, 'helvetica', 'bold', availW).slice(0, 2);
   // Reorder / pay CTA line (qr-script + centred-serif care cards).
   let ctaText =
@@ -692,9 +705,11 @@ function drawLabel(
   const buildBlocks = (): PdfBlock[] => {
     const blocks: PdfBlock[] = [];
     // Logo artwork / studio emblem: drawn at the top of the stack.
+    // Fill scales the artwork like the screen does (logo height,
+    // emblem size); at fill 1 these are the old fixed caps.
     if (logo && logo.img && logo.width > 0) {
-      const maxW = Math.min(20, availW * 0.6);
-      const maxH = 6;
+      const maxW = Math.min(20 * fillScale, availW * 0.6);
+      const maxH = 6 * fillScale;
       const s = Math.min(maxW / logo.width, maxH / logo.height);
       const lw = logo.width * s;
       const lhgt = logo.height * s;
@@ -707,8 +722,8 @@ function drawLabel(
       });
     } else if (item.emblem) {
       blocks.push({
-        h: 7,
-        draw: (yTop) => drawEmblem(doc, item.emblem || '', centreAll ? x + w / 2 : x + pad + 3, yTop + 3.5, 6, accentHex),
+        h: 7 * fillScale,
+        draw: (yTop) => drawEmblem(doc, item.emblem || '', centreAll ? x + w / 2 : x + pad + 3, yTop + 3.5 * fillScale, 6 * fillScale, accentHex),
       });
     }
     if (bandH === 0) {
@@ -758,19 +773,21 @@ function drawLabel(
     }
     if (bodyLines.length > 0) {
       blocks.push({
-        h: bodyLines.length * lh(6.5),
+        h: bodyLines.length * lh(bodySize),
         /* Same measure/draw font mismatch as meta: body was measured
            with bodyFont (the Indic font) but drawn with helvetica, so
            Hindi body text came out as Latin garbage. bodyFont is
            helvetica for English Modern anyway, so this is identical
-           there and correct for Indic. */
-        draw: (yTop) => drawLines(bodyLines, 6.5, bodyFont, 'normal', inkHex, yTop, centreAll),
+           there and correct for Indic. bodySize also carries the fill
+           scale (and the textScale the measure always used — the old
+           draw hardcoded 6.5 while the measure used 6.5*textScale). */
+        draw: (yTop) => drawLines(bodyLines, bodySize, bodyFont, 'normal', inkHex, yTop, centreAll),
       });
     }
     if (careLines.length > 0) {
       blocks.push({
-        h: careLines.length * lh(6),
-        draw: (yTop) => drawLines(careLines, 6, bodyFont, 'normal', inkHex, yTop, centreAll),
+        h: careLines.length * lh(careSize),
+        draw: (yTop) => drawLines(careLines, careSize, bodyFont, 'normal', inkHex, yTop, centreAll),
       });
     }
     // Safety icons (≥38 mm tall only — the same rule as on screen):
@@ -857,6 +874,92 @@ function drawLabel(
   const qrForwardFrame = (): boolean => layout === 'qr-script';
   const qrFrameColor = (): string => (item.codeType === 'qr-upi' ? '#15803D' : accentHex);
 
+  // --- Dynamic fill: grow type + codes on tall labels so the stack
+  // fills the label instead of pooling all slack above the footer.
+  // Same model as the screen --lp-fill (LabelPreview fillCheck):
+  // same 2.5 cap, same 0.1 steps, same target — stack + G x 6%-cap
+  // gaps = availH. Short labels have no slack, so fill stays 1 and
+  // they are byte-identical to before. The band's brand/title are NOT
+  // scaled (the band height is fixed); the FRAGILE strip, chip,
+  // safety icons and watermark are not scaled either, matching the
+  // screen. Growing the font can wrap lines, so the candidate fill is
+  // re-measured and backed off 0.1 at a time until the stack + max
+  // gaps fits; the fit loop below stays as the safety net.
+  const GAP_CAP_MM = h * 0.06;
+  {
+    const stackOf = (bs: PdfBlock[]): number => bs.reduce((s, b) => s + b.h, 0);
+    const blocks0 = buildBlocks();
+    const total0 = stackOf(blocks0);
+    const gaps0 = Math.max(0, blocks0.length - 1);
+    if (total0 + gaps0 * GAP_CAP_MM < availH) {
+      // Target fill if the stack grew linearly: the fill where the
+      // grown stack + max gaps exactly equals availH. (The screen's
+      // availH/(natural+G*cap) form undershoots here because the PDF
+      // stack grows superlinearly — wrapping adds lines and the
+      // barcode widens — so that form stops at ~1.8 and leaves a
+      // ~29mm pooled void. The back-off below re-measures and steps
+      // down until the real stack fits, so this is a safe ceiling.)
+      const target = (availH - gaps0 * GAP_CAP_MM) / total0;
+      let f = Math.min(FILL_MAX, Math.floor(target * 10) / 10);
+      const applyFill = (ff: number): void => {
+        fillScale = ff;
+        // Band text stays at fill 1 (fixed band height).
+        const bandF = bandH > 0 ? 1 : ff;
+        brandSize = (w < 60 ? 6.5 : 8) * textScale * bandF;
+        titleSize = (w < 60 ? 8 : 10.5) * textScale * bandF;
+        metaSize = (w < 60 ? 6 : 7.5) * textScale * ff;
+        bodySize = 6.5 * textScale * ff;
+        careSize = 6 * textScale * ff;
+        footerSize = 5.8 * textScale * ff;
+        statSize = 15 * ff;
+        qrSize = isQr ? Math.min(aspect >= 1.8 ? 20 : 16, h * 0.45) * ff : 0;
+        if (qrSize > h * 0.45) qrSize = h * 0.45;
+        textW = qrWide ? availW - qrSize - 3 : availW;
+        if (isBarcode && code.img && code.width > 0) {
+          bcW = layout === 'barcode-bottom' ? availW : Math.min(availW, 46 * ff);
+          bcH = bcW * (code.height / code.width);
+        }
+        brandLines = measure(
+          (item.brandName || '').toUpperCase(),
+          brandSize,
+          'helvetica',
+          'bold',
+          textW - (item.dietaryMark !== 'none' ? 6 : 0)
+        ).slice(0, 2);
+        titleLines = measure(item.title || '', titleSize, titleFont, titleStyle, textW).slice(0, 2);
+        bandTitleLines =
+          bandH > 0
+            ? measure(item.title || '', titleSize, titleFont, titleStyle, w - pad * 2).slice(
+                0,
+                lh(brandSize) + 2 * lh(titleSize) > 10 ? 1 : 2
+              )
+            : [];
+        bandBrandLines = bandH > 0 ? brandLines.slice(0, 1) : [];
+        metaLines =
+          metaParts.length > 0
+            ? measure(metaParts.join(' · '), metaSize, ruled ? 'courier' : bodyFont, 'normal', textW).slice(0, 2)
+            : [];
+        bodyLines =
+          item.bodyText && h >= 32
+            ? measure(item.bodyText.replace(/\n/g, ' '), bodySize, bodyFont, 'normal', textW).slice(0, 3)
+            : [];
+        careLines = careText ? measure(careText, careSize, bodyFont, 'normal', textW).slice(0, 2) : [];
+        footerLines = measure(footerParts.join(' · '), footerSize, 'helvetica', 'bold', availW).slice(0, 2);
+      };
+      let settled = false;
+      while (f > 1) {
+        applyFill(f);
+        const b = buildBlocks();
+        if (stackOf(b) + Math.max(0, b.length - 1) * GAP_CAP_MM <= availH) {
+          settled = true;
+          break;
+        }
+        f = Math.round((f - 0.1) * 10) / 10;
+      }
+      if (!settled) applyFill(1);
+    }
+  }
+
   // --- Fit loop: shed lines until the stack fits, never overlap --------
   let blocks = buildBlocks();
   const stackH = (): number => blocks.reduce((s, b) => s + b.h, 0);
@@ -897,9 +1000,14 @@ function drawLabel(
     blocks = buildBlocks();
   }
 
-  // --- Distribute: even gaps, no empty middle, footer lands at the bottom
+  // --- Distribute: even gaps capped at 6% of the label height, footer
+  // pinned at the bottom. The uncapped gap stretched to ~20mm on tall
+  // labels and the blocks read as scattered (same defect as the screen
+  // space-evenly); leftover slack now pools once above the footer —
+  // the same model as the screen .lp-gap spacers. When the slack is
+  // small the cap never binds, so short labels are unchanged.
   const total = stackH();
-  const gap = blocks.length > 1 ? Math.max(0.5, (availH - total) / (blocks.length - 1)) : 0;
+  const gap = blocks.length > 1 ? Math.min(GAP_CAP_MM, Math.max(0.5, (availH - total) / (blocks.length - 1))) : 0;
   // Colour-block band: brand + title in white, inside the band.
   if (bandH > 0) {
     doc.setTextColor('#FFFFFF');
@@ -936,9 +1044,17 @@ function drawLabel(
     }
     if (footerBlock) footerBlock.draw(top + availH - footerH);
   } else {
-    for (const b of blocks) {
-      b.draw(cy);
-      cy += b.h + gap;
+    // The footer is the last block whenever footerLines exist
+    // (buildBlocks pushes it last); pin it at the bottom so the pooled
+    // slack sits above it instead of floating it mid-label.
+    const hasFooter = footerLines.length > 0;
+    const lastIdx = blocks.length - 1;
+    for (let i = 0; i < blocks.length; i++) {
+      if (hasFooter && i === lastIdx) blocks[i].draw(top + availH - blocks[i].h);
+      else {
+        blocks[i].draw(cy);
+        cy += blocks[i].h + gap;
+      }
     }
   }
 }
@@ -1048,11 +1164,18 @@ function drawBackLabel(
     if (backBlock) backBlock.h = backLines.length * lh(6.5);
     total = blocks.reduce((s, b) => s + b.h, 0);
   }
-  const gap = blocks.length > 1 ? Math.max(0.5, (availH - total) / (blocks.length - 1)) : 0;
+  // Same 6%-of-height gap cap as the front (see above); footer pinned
+  // at the bottom so leftover slack pools above it.
+  const gap = blocks.length > 1 ? Math.min(h * 0.06, Math.max(0.5, (availH - total) / (blocks.length - 1))) : 0;
   let cy = top;
-  for (const b of blocks) {
-    b.draw(cy);
-    cy += b.h + gap;
+  const hasFooter = footerLines.length > 0;
+  const lastIdx = blocks.length - 1;
+  for (let i = 0; i < blocks.length; i++) {
+    if (hasFooter && i === lastIdx) blocks[i].draw(top + availH - blocks[i].h);
+    else {
+      blocks[i].draw(cy);
+      cy += blocks[i].h + gap;
+    }
   }
 }
 
