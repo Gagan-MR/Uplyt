@@ -450,6 +450,238 @@ textarea:focus-visible,
   color: #FFFFFF;
 }
 
+/* --- Studio inspector panels: Layout + Print --- */
+.studio-panel-heading,
+.studio-print-panel,
+.studio-panel-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.studio-panel-heading h2,
+.studio-panel-section h3 {
+  margin: 0;
+  color: var(--ink-primary);
+  letter-spacing: -0.02em;
+}
+.studio-panel-heading h2 {
+  font-size: 18px;
+  line-height: 1.15;
+}
+.studio-panel-section h3 {
+  font-size: 14px;
+  line-height: 1.2;
+}
+.studio-panel-heading p,
+.studio-panel-section p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+.layout-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.layout-choice {
+  min-height: 60px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-control);
+  background: var(--bg-surface-recessed);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+  box-shadow: var(--shadow-tactile-recessed);
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+.layout-choice strong,
+.layout-choice span {
+  display: block;
+}
+.layout-choice strong {
+  font-size: 13px;
+  line-height: 1.2;
+}
+.layout-choice span {
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--ink-secondary);
+}
+.layout-choice:hover {
+  border-color: var(--border-strong);
+}
+.layout-choice.selected {
+  border-color: var(--accent-orange-solid);
+  background: #FFF4ED;
+  box-shadow: 0 0 0 1px var(--accent-orange-solid), var(--shadow-tactile-raised);
+}
+.studio-current-layout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: baseline;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  background: var(--bg-surface-recessed);
+  box-shadow: var(--shadow-tactile-recessed);
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+.studio-current-layout strong {
+  color: var(--ink-primary);
+}
+.studio-panel-section {
+  padding: 12px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-control);
+  background: var(--bg-surface-primary);
+}
+.studio-panel-primary {
+  width: 100%;
+  min-height: 32px;
+}
+.studio-action-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.studio-action-grid--three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.studio-action-grid .btn-tactile,
+.studio-action-grid .btn-vermilion {
+  width: 100%;
+  min-width: 0;
+  white-space: normal;
+}
+.print-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.print-summary-grid > div {
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  background: var(--bg-surface-recessed);
+  box-shadow: var(--shadow-tactile-recessed);
+}
+.print-summary-grid span,
+.print-summary-grid strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.print-summary-grid span {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-secondary);
+}
+.print-summary-grid strong {
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ink-primary);
+}
+.print-status {
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.print-status.is-safe {
+  background: #EAF6EE;
+  color: #166534;
+}
+.print-status.is-warning {
+  background: #FFF4ED;
+  color: #9A3412;
+}
+.studio-check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 32px;
+  padding: 6px 0;
+  font-size: 13px;
+  cursor: pointer;
+}
+.studio-check-row input {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.studio-check-row strong,
+.studio-check-row small {
+  display: block;
+}
+.studio-check-row small {
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--ink-secondary);
+}
+.studio-field-label,
+.studio-number-field span {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+.studio-inline-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.studio-inline-controls .input-recessed-box {
+  flex: 1 1 96px;
+  width: auto;
+  min-width: 0;
+}
+.studio-inline-summary {
+  flex: 1 1 128px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+.studio-number-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.studio-panel-note {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+.segmented-option.selected {
+  background: var(--bg-surface-primary);
+  color: var(--ink-primary);
+  box-shadow: var(--shadow-tactile-raised);
+}
+@media (hover: none) {
+  .layout-choice {
+    min-height: 64px;
+  }
+}
+@media (max-width: 390px) {
+  .studio-action-grid--three {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .studio-action-grid .btn-tactile {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+}
+
 /* --- Merged Studio footer: one fixed dock, two rows --- */
 /* The old sticky export bar + sticky Quick-Edit bar both pinned to
    bottom: 0 and overlapped by 69px, hiding the export bar behind the

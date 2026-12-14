@@ -72,7 +72,14 @@ import {
   exportKissCutSvg,
   labelOutlinePath,
 } from '../engine/kissCutExport';
-import { exportLabelPng, exportLabelSvg, exportLabelsToZip, renderLabelPngBlob } from '../engine/imageExporter';
+import {
+  exportLabelPng,
+  exportLabelSvg,
+  exportLabelsToZip,
+  exportMiniThermalPng,
+  miniThermalDotSize,
+  renderLabelPngBlob,
+} from '../engine/imageExporter';
 import { randomSampleForTemplate, randomSampleChips } from '../engine/randomSamples';
 import { translateText } from '../engine/translations';
 import { Rulers } from './Rulers';
@@ -233,9 +240,11 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     setRedoStack((r) => r.slice(1));
     setDataRaw(next);
   };
-  // Inspector tabs: Content / Style / Sheet & Grid (the old code/batch
-  // tabs live inside Content and in the Batch modal now).
-  const [activeTab, setActiveTab] = useState<'content' | 'style' | 'sheet'>('content');
+  // Inspector steps: Sheet / Content / Style / Print. Print is a real
+  // inspector panel (not a scroll to the always-visible footer), and
+  // Sheet contains the Layout chooser (ready-made vs custom layout).
+  const [activeTab, setActiveTab] = useState<'content' | 'style' | 'sheet' | 'print'>('content');
+  const [layoutMode, setLayoutMode] = useState<'ready' | 'custom'>('ready');
   const [units, setUnits] = useState<DisplayUnits>('mm');
   const [exactQty, setExactQty] = useState<number | null>(null);
   const [exactQtyInput, setExactQtyInput] = useState('');
@@ -524,7 +533,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     setCurrentPage((p) => Math.min(p, totalPages - 2));
   };
 
-  // --- Custom Grid Builder ---
+  // --- Custom Layout builder ---
   const [customForm, setCustomForm] = useState<CustomGridForm>({
     pageW: 210,
     pageH: 297,
@@ -663,6 +672,42 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       await exportLabelPng(preset, data);
     } catch {
       setExportNote('PNG export failed in this browser — please try again.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  /** Mini thermal: exact 203-dpi dot-size PNG for the printer's phone
+   * app (NIIMBOT / Phomemo / Nelko-style minis, 58mm Bluetooth). Web
+   * Share where available, download elsewhere — the note says exactly
+   * which happened; a download is never reported as sent. */
+  const handleExportMiniThermalPng = async () => {
+    if (!preset.miniThermal) {
+      setPaperFilter('Thermal');
+      setLayoutMode('ready');
+      setActiveTab('sheet');
+      setExportNote(
+        'Choose a Mini Thermal size first (50×30, 40×30, 50×40, 40×60, 50×80 or 57mm continuous), then tap Mini Thermal PNG.'
+      );
+      return;
+    }
+    setIsExporting(true);
+    setExportNote('');
+    try {
+      const result = await exportMiniThermalPng(preset, data);
+      if (result.status === 'shared') {
+        setExportNote(
+          `Mini Thermal PNG shared (${result.width}×${result.height}px, 203 dpi, pure black/white) — in your printer app, print it at 100% / actual size.`
+        );
+      } else if (result.status === 'downloaded') {
+        setExportNote(
+          `Mini Thermal PNG downloaded (${result.width}×${result.height}px, 203 dpi, pure black/white) — open or share it in your printer app. It was not sent automatically.`
+        );
+      } else {
+        setExportNote('Mini Thermal PNG share was cancelled — nothing was sent or downloaded.');
+      }
+    } catch {
+      setExportNote('Mini Thermal PNG export failed in this browser — please try again.');
     } finally {
       setIsExporting(false);
     }
@@ -906,7 +951,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     const labelH = customForm.autoLabel ? Math.round(computedLabelH * 10) / 10 : customForm.labelH;
     const custom: SheetPreset = {
       id: 'custom-grid',
-      name: `Custom Grid ${customForm.cols}×${customForm.rows} (${labelW}×${labelH}mm)`,
+      name: `Custom Layout ${customForm.cols}×${customForm.rows} (${labelW}×${labelH}mm)`,
       code: 'CUSTOM',
       category: 'A4 Standard',
       pageWidthMm: customForm.pageW,
@@ -924,6 +969,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     setCustomPreset(custom);
     setPreset(custom);
     setSkippedSlots(new Set());
+    setLayoutMode('custom');
+    setExportNote(`Custom layout applied — ${custom.cols}×${custom.rows}, ${labelW}×${labelH} mm labels. Sheet preview, PDF and print update live.`);
   };
 
   const loadCloudPresets = async () => {
@@ -982,6 +1029,15 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   }, [allPresets]);
   const calibrationDone = calibration.xMm !== 0 || calibration.yMm !== 0;
   const handlePrint = () => printWhenReady();
+  const applyExactQuantity = () => {
+    const n = parseInt(exactQtyInput, 10);
+    if (n > 0) {
+      setExactQty(n);
+      setExportNote(`Exact quantity set: ${n} label(s). The sheet + PDF contain exactly ${n} — last page partial, no duplicates.`);
+    } else {
+      setExportNote('Enter a quantity greater than 0, or use full sheets.');
+    }
+  };
   const bestBefore = computeBestBefore(data.mfgDate, data.shelfLifeMonths);
   const mfgFormatted = formatDisplayDate(data.mfgDate);
 
@@ -1092,28 +1148,23 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       </header>
 
       {/* The Studio's ONE navigation layer — Sheet → Content → Style →
-          Print. The old second layer (Content / Style / Sheet & Grid tabs
-          in the inspector) is gone: these four steps set the same
-          inspector panel, so there is no second set of tabs to disagree
-          with. Print scrolls to the export footer. */}
+          Print. Each step opens its own inspector panel, including
+          Print; the fixed footer remains the quick-actions bar. */}
       <nav className="progress-strip" aria-label="Studio steps">
         {(
           [
             ['1', 'Sheet', 'sheet'],
             ['2', 'Content', 'content'],
             ['3', 'Style', 'style'],
-            ['4', 'Print', null],
+            ['4', 'Print', 'print'],
           ] as const
         ).map(([num, label, tab]) => (
           <button
             key={num}
             type="button"
             className="progress-step"
-            aria-current={tab !== null && activeTab === tab ? 'step' : undefined}
-            onClick={() => {
-              if (tab) setActiveTab(tab);
-              else document.getElementById('export-bar')?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-            }}
+            aria-current={activeTab === tab ? 'step' : undefined}
+            onClick={() => setActiveTab(tab)}
           >
             <span className="step-num">{num}</span>
             {label}
@@ -1341,13 +1392,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             <button
               className="btn-tactile"
               style={{ padding: '5px 10px', fontSize: 12 }}
-              onClick={() => {
-                const n = parseInt(exactQtyInput, 10);
-                if (n > 0) {
-                  setExactQty(n);
-                  setExportNote(`Exact quantity set: ${n} label(s). The sheet + PDF contain exactly ${n} — last page partial, no duplicates.`);
-                }
-              }}
+              onClick={applyExactQuantity}
             >
               Set
             </button>
@@ -2281,10 +2326,64 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
 
           {activeTab === 'sheet' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div className="studio-panel-heading">
+                <div>
+                  <h2>Layout</h2>
+                  <p>Choose a ready-made sheet layout, or build a custom layout for your exact paper, label size and grid.</p>
+                </div>
+                <div className="layout-choice-grid" role="group" aria-label="Layout type">
+                  <button
+                    type="button"
+                    className={`layout-choice ${layoutMode === 'ready' ? 'selected' : ''}`}
+                    aria-pressed={layoutMode === 'ready'}
+                    onClick={() => setLayoutMode('ready')}
+                  >
+                    <strong>Ready-made Layout</strong>
+                    <span>A4, Letter and thermal presets</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`layout-choice ${layoutMode === 'custom' ? 'selected' : ''}`}
+                    aria-pressed={layoutMode === 'custom'}
+                    onClick={() => setLayoutMode('custom')}
+                  >
+                    <strong>Custom Layout</strong>
+                    <span>Your page, grid, gaps and margins</span>
+                  </button>
+                </div>
+                <div className="studio-current-layout" aria-live="polite">
+                  <span>Current layout</span>
+                  <strong>{preset.name}</strong>
+                  <span>{preset.cols} × {preset.rows} · {formatDim(preset.labelWidthMm, units)} × {formatDim(preset.labelHeightMm, units)} labels</span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Display Units</span>
+                  <div className="segmented-group">
+                    {(['mm', 'in'] as const).map((u) => (
+                      <button
+                        key={u}
+                        type="button"
+                        className={`segmented-option ${units === u ? 'selected' : ''}`}
+                        aria-pressed={units === u}
+                        onClick={() => setUnits(u)}
+                      >
+                        {u === 'mm' ? 'Millimetres' : 'Inches'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {layoutMode === 'ready' && (
+                <section className="studio-panel-section" aria-label="Ready-made layout">
+                  <div>
+                    <h3>Ready-made Layout</h3>
+                    <p>Pick the physical sheet or roll you are printing on.</p>
+                  </div>
               <div>
                 <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Paper / Roll Format</span>
                 <div className="segmented-group" style={{ marginTop: 6, flexWrap: 'wrap' }}>
-                  {(['Letter', 'A4', 'Thermal', 'Custom'] as const).map((f) => (
+                  {(['Letter', 'A4', 'Thermal'] as const).map((f) => (
                     <button
                       key={f}
                       type="button"
@@ -2295,25 +2394,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     </button>
                   ))}
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
-                  <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Display Units</span>
-                  <div className="segmented-group">
-                    {(['mm', 'in'] as const).map((u) => (
-                      <button key={u} type="button" className={`segmented-option ${units === u ? 'selected' : ''}`} onClick={() => setUnits(u)}>
-                        {u === 'mm' ? 'Millimetres' : 'Inches'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div style={{ fontSize: 12, marginTop: 8 }}>
-                  <button type="button" className="btn-tactile" style={{ padding: '6px 12px', fontSize: 12 }} onClick={() => document.getElementById('custom-grid-builder')?.scrollIntoView({ behavior: 'smooth' })}>
-                    Custom Sheet Builder ↓
-                  </button>
-                </div>
               </div>
               <div>
                 <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }} id="preset-label">
-                  Physical Paper / Thermal Preset
+                  Layout presets
                 </span>
                 <div className="preset-listbox" role="listbox" aria-labelledby="preset-label" style={{ marginTop: 6 }}>
                   {presetGroups
@@ -2342,7 +2426,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                         >
                           <span>{s.name}</span>
                           <span className="preset-size">
-                            {formatDim(s.labelWidthMm, units)}×{formatDim(s.labelHeightMm, units)} · {s.cols * s.rows} per sheet · {s.code}
+                            {s.miniThermal
+                              ? `${formatDim(s.labelWidthMm, units)}×${formatDim(s.labelHeightMm, units)} · ${miniThermalDotSize(s).width}×${miniThermalDotSize(s).height}px @203dpi · 1 label/page · ${s.code}`
+                              : `${formatDim(s.labelWidthMm, units)}×${formatDim(s.labelHeightMm, units)} · ${s.cols * s.rows} per sheet · ${s.code}`}
                           </span>
                         </button>
                       ))}
@@ -2355,6 +2441,13 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 <div>Grid: {preset.cols} cols × {preset.rows} rows ({totalSlots}/sheet)</div>
                 <div>Slot: {formatDim(preset.labelWidthMm, units)} × {formatDim(preset.labelHeightMm, units)}</div>
                 <div>Margins: T {formatDim(preset.marginTopMm, units)} · L {formatDim(preset.marginLeftMm, units)}</div>
+                {preset.miniThermal && (
+                  <div>
+                    Mini thermal: {miniThermalDotSize(preset).width}×{miniThermalDotSize(preset).height}px
+                    at 203 dpi (8 dots/mm), pure black/white. Tap “Mini Thermal PNG” in Print or the footer to share it
+                    into your printer app.
+                  </div>
+                )}
               </div>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
                 <input type="checkbox" checked={duplexEnabled} onChange={(e) => setDuplexEnabled(e.target.checked)} />
@@ -2365,9 +2458,17 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   <RotateCcw size={14} /> Restore {skippedSlots.size} Skipped Slot(s)
                 </button>
               )}
-              <hr className="dotted-divider" />
+                </section>
+              )}
+
+              {layoutMode === 'custom' && (
+                <section id="custom-layout" className="studio-panel-section" aria-label="Custom layout">
+                  <div>
+                    <h3>Custom Layout</h3>
+                    <p>Set the page size, columns, rows, label size, gaps and margins. Apply it and the sheet preview, PDF and print layout update together.</p>
+                  </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div style={{ fontWeight: 600, fontSize: 13 }}>Custom Grid Builder</div>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>Page &amp; Grid</div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                   {(
                     [
@@ -2415,14 +2516,17 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     </div>
                   </div>
                 )}
-                <button className="btn-tactile" onClick={applyCustomGrid}>
-                  Apply Custom Grid
+                <button type="button" className="btn-vermilion studio-panel-primary" onClick={applyCustomGrid}>
+                  Apply Custom Layout
                 </button>
               </div>
               <hr className="dotted-divider" />
               {/* Grid Dimensions editor (in current display units) */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div style={{ fontWeight: 600, fontSize: 13 }}>Grid Dimensions — {units === 'in' ? 'inches' : 'mm'}</div>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>Adjust Current Layout — {units === 'in' ? 'inches' : 'mm'}</div>
+                <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
+                  Fine-tune the active layout without rebuilding the page. Leave a field blank to keep its current value.
+                </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                   {(
                     [
@@ -2487,7 +2591,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                       const custom: SheetPreset = {
                         ...preset,
                         id: `custom-grid-${Date.now()}`,
-                        name: `Custom Grid ${cols}×${rows}`,
+                        name: `Custom Layout ${cols}×${rows}`,
                         code: 'CUSTOM',
                         cols, rows, labelWidthMm: labelW, labelHeightMm: labelH,
                         gapXMm: Math.round(gapX * 10) / 10, gapYMm: Math.round(gapY * 10) / 10,
@@ -2512,7 +2616,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                       const custom: SheetPreset = {
                         ...preset,
                         id: `custom-grid-${Date.now()}`,
-                        name: `Custom Grid ${preset.cols}×${preset.rows} (centred)`,
+                        name: `Custom Layout ${preset.cols}×${preset.rows} (centred)`,
                         code: 'CUSTOM',
                         marginLeftMm: Math.round(ml * 10) / 10,
                         marginTopMm: Math.round(mt * 10) / 10,
@@ -2570,6 +2674,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   </div>
                 </div>
               </div>
+                </section>
+              )}
               <hr className="dotted-divider" />
               {/* Printer Calibration & Pages */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -2651,6 +2757,200 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   </select>
                 </div>
               </div>
+            </div>
+          )}
+
+          {activeTab === 'print' && (
+            <div className="studio-print-panel">
+              <div className="studio-panel-heading">
+                <div>
+                  <h2>Print</h2>
+                  <p>Print at 100% / Actual Size, export print-ready files, set quantity, and prepare cut or calibration files — all in one place.</p>
+                </div>
+                <div className="print-summary-grid" aria-label="Print summary">
+                  <div><span>Layout</span><strong>{preset.name}</strong></div>
+                  <div><span>Labels</span><strong>{labelCount}</strong></div>
+                  <div><span>Pages</span><strong>{pagesCount}</strong></div>
+                  <div><span>Label size</span><strong>{formatDim(preset.labelWidthMm, units)} × {formatDim(preset.labelHeightMm, units)}</strong></div>
+                </div>
+                <div className={`print-status ${marginsSafe ? 'is-safe' : 'is-warning'}`}>
+                  {marginsSafe ? '✓ Margins safe — this layout fits the page.' : '! Grid exceeds the page — adjust the layout before printing.'}
+                </div>
+              </div>
+
+              <section className="studio-panel-section" aria-label="Print now">
+                <div>
+                  <h3>Print Now</h3>
+                  <p>One tap opens your device print dialog at true size. Choose 100% / Actual Size, never “Fit to page”.</p>
+                </div>
+                <button type="button" className="btn-vermilion studio-panel-primary" onClick={handlePrint}>
+                  <Printer size={15} /> Print Sheet
+                </button>
+                <div className="studio-action-grid">
+                  <button type="button" className="btn-tactile" onClick={() => void handleTestRowPdf()} disabled={isExporting}>
+                    Test Row 1
+                  </button>
+                  <button type="button" className="btn-tactile" onClick={() => setShowPrintGuide(true)}>
+                    <BookOpen size={14} /> Print Guide
+                  </button>
+                </div>
+                <label className="studio-check-row">
+                  <input type="checkbox" checked={duplexEnabled} onChange={(e) => setDuplexEnabled(e.target.checked)} />
+                  <span><strong>Double-sided (Duplex)</strong><small>Paired front + mirrored back pages for Flip on Long Edge.</small></span>
+                </label>
+              </section>
+
+              <section className="studio-panel-section" aria-label="Quantity and copies">
+                <div>
+                  <h3>Quantity &amp; Copies</h3>
+                  <p>{exactQty ? `Exact quantity is on: ${exactQty} label(s), with a partial final page and no duplicates.` : `Full-sheet mode: ${labelCount} label(s) across ${totalPages} sheet(s).`}</p>
+                </div>
+                <label className="studio-field-label" htmlFor="print-exact-qty">Exact label quantity</label>
+                <div className="studio-inline-controls">
+                  <input
+                    id="print-exact-qty"
+                    type="number"
+                    min={1}
+                    max={9999}
+                    value={exactQtyInput}
+                    placeholder={String(exactQty || totalSlots)}
+                    onChange={(e) => setExactQtyInput(e.target.value)}
+                    className="input-recessed-box"
+                  />
+                  <button type="button" className="btn-tactile" onClick={applyExactQuantity}>Set Quantity</button>
+                  {exactQty && (
+                    <button type="button" className="btn-tactile" onClick={() => { setExactQty(null); setExactQtyInput(''); }}>
+                      Use Full Sheets
+                    </button>
+                  )}
+                </div>
+                <div className="studio-inline-controls">
+                  <span className="studio-inline-summary">{totalPages} sheet{totalPages === 1 ? '' : 's'} · {pagesCount} PDF page{pagesCount === 1 ? '' : 's'}</span>
+                  <button type="button" className="btn-tactile" onClick={addSheet}>
+                    <Plus size={14} /> Add Sheet
+                  </button>
+                  <button type="button" className="btn-tactile" onClick={removeLastSheet} disabled={extraSheets === 0}>
+                    Remove Added Sheet
+                  </button>
+                </div>
+                {exactQty && <p className="studio-panel-note">Exact quantity wins over added sheets, so extra sheets will not add labels beyond {exactQty}.</p>}
+              </section>
+
+              <section className="studio-panel-section" aria-label="Export files">
+                <div>
+                  <h3>Export Files</h3>
+                  <p>PDF is the print-ready sheet. PNG, SVG and ZIP export the label artwork.</p>
+                </div>
+                <button type="button" className="btn-vermilion studio-panel-primary" onClick={() => void handleExportPdf()} disabled={isExporting}>
+                  <Download size={15} /> {isExporting ? 'Rendering…' : `Export 100% PDF (${labelCount})`}
+                </button>
+                <div className="studio-action-grid studio-action-grid--three">
+                  <button type="button" className="btn-tactile" onClick={() => void handleExportPng()} disabled={isExporting}>
+                    <ImageIcon size={14} /> PNG 300 DPI
+                  </button>
+                  <button type="button" className="btn-tactile" onClick={() => void handleExportSvg()} disabled={isExporting}>
+                    <FileText size={14} /> SVG
+                  </button>
+                  <button type="button" className="btn-tactile" onClick={() => void handleExportZip()} disabled={isExporting}>
+                    <Download size={14} /> ZIP
+                  </button>
+                </div>
+              </section>
+
+              <section className="studio-panel-section" aria-label="Mini thermal printer">
+                <div>
+                  <h3>Mini Thermal Printer</h3>
+                  <p>
+                    {preset.miniThermal
+                      ? `${miniThermalDotSize(preset).width}×${miniThermalDotSize(preset).height}px at 203 dpi, pure black/white — ready to share into your printer app.`
+                      : 'Choose a Mini Thermal size in Sheet → Layout → Ready-made Layout → Thermal, then export the exact dot-size PNG here.'}
+                  </p>
+                </div>
+                <button type="button" className="btn-tactile studio-panel-primary" onClick={() => void handleExportMiniThermalPng()} disabled={isExporting}>
+                  <Printer size={14} /> Mini Thermal PNG{preset.miniThermal ? ` ${miniThermalDotSize(preset).width}×${miniThermalDotSize(preset).height}` : ''}
+                </button>
+              </section>
+
+              <section className="studio-panel-section" aria-label="Crop marks and kiss cut">
+                <div>
+                  <h3>Crop Marks &amp; Kiss Cut</h3>
+                  <p>Control the marks printed in the PDF and export true-millimetre cut outlines for a plotter.</p>
+                </div>
+                <label className="studio-check-row">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(data.cropMarks ?? showCutGuides)}
+                    onChange={(e) => setData({ ...data, cropMarks: e.target.checked })}
+                  />
+                  <span><strong>Crop marks</strong><small>Corner marks in the PDF{data.cropMarks ? ' and registration circles for kiss-cut alignment' : ''}.</small></span>
+                </label>
+                <label className="studio-check-row">
+                  <input type="checkbox" checked={showCutGuides} onChange={(e) => setShowCutGuides(e.target.checked)} />
+                  <span><strong>Cut guides</strong><small>Dashed slot guides on screen and in the PDF.</small></span>
+                </label>
+                <label className="studio-check-row">
+                  <input type="checkbox" checked={showKissCut} onChange={(e) => setShowKissCut(e.target.checked)} />
+                  <span><strong>Kiss Cut outlines</strong><small>Red plotter cut outlines over the sheet preview.</small></span>
+                </label>
+                <div className="studio-action-grid">
+                  <button type="button" className="btn-tactile" onClick={handleExportKissSvg} disabled={isExporting}>
+                    <Scissors size={14} /> Kiss SVG
+                  </button>
+                  <button type="button" className="btn-tactile" onClick={handleExportKissDxf} disabled={isExporting}>
+                    <Scissors size={14} /> Kiss DXF
+                  </button>
+                </div>
+                <p className="studio-panel-note">Kiss-cut files cover page 1 at true mm scale. Cut only the red outlines / CUT layer; green registration marks are for alignment.</p>
+              </section>
+
+              <section className="studio-panel-section" aria-label="Printer calibration">
+                <div>
+                  <h3>Printer Calibration</h3>
+                  <p>
+                    {calibrationDone
+                      ? `Current offset: X ${calibration.xMm} mm, Y ${calibration.yMm} mm${activeProfile ? ` (${activeProfile})` : ''}.`
+                      : 'Offsets are 0, 0 mm. Use the test files if prints drift on your sheet.'}
+                  </p>
+                </div>
+                <div className="studio-action-grid">
+                  <label className="studio-number-field">
+                    <span>Nudge X (mm)</span>
+                    <input
+                      type="number"
+                      step={0.5}
+                      value={calibration.xMm}
+                      onChange={(e) => setCalibration({ ...calibration, xMm: parseFloat(e.target.value) || 0 })}
+                      className="input-recessed-box"
+                    />
+                  </label>
+                  <label className="studio-number-field">
+                    <span>Nudge Y (mm)</span>
+                    <input
+                      type="number"
+                      step={0.5}
+                      value={calibration.yMm}
+                      onChange={(e) => setCalibration({ ...calibration, yMm: parseFloat(e.target.value) || 0 })}
+                      className="input-recessed-box"
+                    />
+                  </label>
+                </div>
+                <div className="studio-action-grid">
+                  <button type="button" className="btn-tactile" onClick={() => setShowCalibrationModal(true)}>
+                    <Sliders size={14} /> Guided Calibration
+                  </button>
+                  <button type="button" className="btn-tactile" onClick={handleTestGridPdf}>
+                    <Grid size={14} /> Test Grid PDF
+                  </button>
+                  <button type="button" className="btn-tactile" onClick={exportCalibrationTestPdf}>
+                    <Printer size={14} /> 20mm Ruler Test
+                  </button>
+                  <button type="button" className="btn-tactile" onClick={() => setShowPrintGuide(true)}>
+                    <BookOpen size={14} /> Print Guide
+                  </button>
+                </div>
+              </section>
+
+              <p className="studio-panel-note">The footer below stays as the quick-actions bar while you work in any step.</p>
             </div>
           )}
 
@@ -2992,6 +3292,21 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             </button>
             <button className="btn-tactile" onClick={() => void handleExportPng()} disabled={isExporting}>
               <ImageIcon size={15} /> PNG 300 DPI
+            </button>
+            <button
+              className="btn-tactile footer-first"
+              onClick={() => void handleExportMiniThermalPng()}
+              disabled={isExporting}
+              title={
+                preset.miniThermal
+                  ? `Exact 203-dpi dot-size PNG (${miniThermalDotSize(preset).width}×${miniThermalDotSize(preset).height}px, pure black/white) to share into your mini printer app`
+                  : 'Choose a Mini Thermal size (Sheet → Thermal), then export an exact 203-dpi dot-size PNG for your printer app'
+              }
+            >
+              <Printer size={15} /> Mini Thermal PNG
+              {preset.miniThermal
+                ? ` ${miniThermalDotSize(preset).width}×${miniThermalDotSize(preset).height}`
+                : ''}
             </button>
             <button className="btn-tactile" onClick={() => void handleExportSvg()} disabled={isExporting}>
               <FileText size={15} /> SVG

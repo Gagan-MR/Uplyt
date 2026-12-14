@@ -2,6 +2,7 @@ import JSZip from 'jszip';
 import {
   LabelData,
   SheetPreset,
+  careSymbolsText,
   computeBestBefore,
   effectiveCodeValue,
   formatDisplayDate,
@@ -14,6 +15,9 @@ import {
 import { paletteColor } from './labelExtras';
 
 export const DPI = 300;
+/** Mini/Bluetooth thermal heads: 203 dpi = 8 dots per millimetre. */
+export const MINI_THERMAL_DPI = 203;
+export const MINI_THERMAL_DOTS_PER_MM = 8;
 const MM_PER_INCH = 25.4;
 
 function mmToPx(mm: number): number {
@@ -88,50 +92,259 @@ function slug(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'label';
 }
 
+interface RenderLabelPngOptions {
+  widthPx?: number;
+  heightPx?: number;
+  /** Force the thermal rendering: black ink on white, then threshold. */
+  monochrome?: boolean;
+  whiteBackground?: boolean;
+  safePadPx?: number;
+  pngDpi?: number;
+}
+
+function thresholdToBlackWhite(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const image = ctx.getImageData(0, 0, w, h);
+  const px = image.data;
+  for (let i = 0; i < px.length; i += 4) {
+    // Composite over white first: transparent pixels are paper, not ink.
+    const a = px[i + 3] / 255;
+    const r = px[i] * a + 255 * (1 - a);
+    const g = px[i + 1] * a + 255 * (1 - a);
+    const b = px[i + 2] * a + 255 * (1 - a);
+    const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const v = luminance < 190 ? 0 : 255;
+    px[i] = v;
+    px[i + 1] = v;
+    px[i + 2] = v;
+    px[i + 3] = 255;
+  }
+  ctx.putImageData(image, 0, 0);
+}
+
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(bytes: Uint8Array): number {
+  let c = 0xffffffff;
+  for (const byte of bytes) c = CRC_TABLE[(c ^ byte) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/** Insert/replace the PNG pHYs chunk so printer apps that honour DPI
+ * metadata place the image at 203 dpi instead of guessing 72/96. */
+async function pngBlobWithDpi(blob: Blob, dpi: number): Promise<Blob> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const signature = [137, 80, 78, 71, 13, 10, 26, 10];
+  if (bytes.length < 33 || signature.some((v, i) => bytes[i] !== v)) return blob;
+
+  const chunks: Uint8Array[] = [bytes.slice(0, 8)];
+  let offset = 8;
+  let inserted = false;
+  const ppm = Math.round(dpi / 0.0254);
+  const physData = new Uint8Array(9);
+  const physView = new DataView(physData.buffer);
+  physView.setUint32(0, ppm);
+  physView.setUint32(4, ppm);
+  physData[8] = 1; // unit: metre
+  const physType = new TextEncoder().encode('pHYs');
+  const physChunk = new Uint8Array(21);
+  const physChunkView = new DataView(physChunk.buffer);
+  physChunkView.setUint32(0, 9);
+  physChunk.set(physType, 4);
+  physChunk.set(physData, 8);
+  physChunkView.setUint32(17, crc32(physChunk.slice(4, 17)));
+
+  while (offset + 12 <= bytes.length) {
+    const length = new DataView(bytes.buffer, bytes.byteOffset + offset, 4).getUint32(0);
+    const end = offset + 12 + length;
+    if (end > bytes.length) return blob;
+    const type = String.fromCharCode(...bytes.slice(offset + 4, offset + 8));
+    if (type !== 'pHYs') chunks.push(bytes.slice(offset, end));
+    if (type === 'IHDR' && !inserted) {
+      chunks.push(physChunk);
+      inserted = true;
+    }
+    offset = end;
+    if (type === 'IEND') break;
+  }
+  if (!inserted) return blob;
+  return new Blob(chunks as BlobPart[], { type: 'image/png' });
+}
+
 /**
- * Render the current single label to a transparent 300 DPI PNG and download it.
- * Canvas is sized label mm × 300/25.4 px; nothing is painted behind the label,
- * so the PNG stays transparent (Cricut / Silhouette friendly).
+ * Render the current single label to a PNG. The default is the existing
+ * transparent 300 DPI export; mini-thermal passes an exact dot size and
+ * monochrome thresholding through this same renderer, so the printer-app
+ * image carries the same brand/title/meta/body/footer/code layout as the
+ * other PNG exports instead of a second, divergent drawing.
  */
-export async function renderLabelPngBlob(preset: SheetPreset, data: LabelData): Promise<Blob> {
-  const w = mmToPx(preset.labelWidthMm);
-  const h = mmToPx(preset.labelHeightMm);
+export async function renderLabelPngBlob(
+  preset: SheetPreset,
+  inputData: LabelData,
+  options: RenderLabelPngOptions = {}
+): Promise<Blob> {
+  const thermal = Boolean(options.monochrome);
+  const data: LabelData = thermal
+    ? {
+        ...inputData,
+        monochromeThermal: true,
+        inkSaver: true,
+        accentColor: '#000000',
+        textColor: '#000000',
+        bgColor: '#FFFFFF',
+        pattern: undefined,
+        watermark: undefined,
+      }
+    : inputData;
+  const w = options.widthPx ?? mmToPx(preset.labelWidthMm);
+  const h = options.heightPx ?? mmToPx(preset.labelHeightMm);
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas is not available in this browser.');
+  ctx.imageSmoothingEnabled = !thermal;
+  if (options.whiteBackground) {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, w, h);
+  }
   const inkSaver = data.monochromeThermal || data.inkSaver;
   const ink = inkSaver ? '#000000' : data.textColor || '#111215';
   const accent = inkSaver
     ? '#000000'
     : paletteColor(data.palette, data.paletteColor) || data.accentColor || '#FF4D00';
-  const pad = Math.round(w * 0.06);
+  const pad = options.safePadPx ?? Math.round(w * 0.06);
   const bestBefore = computeBestBefore(data.mfgDate, data.shelfLifeMonths);
   const mfgFormatted = formatDisplayDate(data.mfgDate);
+  const codeImg = await codeImageFor(data);
+  const codeImage = codeImg ? await loadImage(codeImg).catch(() => null) : null;
+  const isQr = data.codeType.startsWith('qr-');
+  const wideQr = Boolean(codeImg && isQr && w / h >= 1.25);
+  // Match the screen renderer's alignment rule (LabelPreview centreAll).
+  const centreAll =
+    data.alignment === 'center' ||
+    (data.layoutStyle === 'centred-serif' && data.alignment !== 'left');
+  const titleFont =
+    data.typography === 'dawning'
+      ? "'Dawning of a New Day', cursive"
+      : data.typography === 'great-vibes'
+        ? "'Great Vibes', cursive"
+        : data.typography === 'send-flowers'
+          ? "'Send Flowers', cursive"
+          : data.typography === 'mono'
+            ? "'JetBrains Mono', monospace"
+            : data.typography === 'editorial' || data.layoutStyle === 'centred-serif'
+              ? "Georgia, 'Times New Roman', serif"
+              : 'Inter, sans-serif';
 
-  // Uploaded logo (top-left, aspect-fit) or studio emblem.
+  // Tall mini labels need bigger content, not just bigger gaps: scale
+  // type with aspect ratio (capped by width below) so 40×60 / 50×80 /
+  // continuous labels fill instead of pooling a blank middle.
+  const typeScale = thermal ? Math.min(1.8, Math.max(1, Math.sqrt(h / w / 0.6))) : 1;
+  const brandPx = Math.min(Math.round(Math.min(h * 0.055, w * 0.05) * typeScale), Math.round(w * 0.07));
+  const titlePx = Math.min(Math.round(Math.min(h * 0.085, w * 0.075) * typeScale), Math.round(w * 0.11));
+  const metaPx = Math.min(Math.round(Math.min(h * 0.055, w * 0.045) * typeScale), Math.round(w * 0.055));
+  const bodyPx = metaPx;
+  const footerPx = Math.min(Math.round(Math.min(h * 0.05, w * 0.04) * typeScale), Math.round(w * 0.045));
+
+  const footer = [
+    mfgFormatted ? `Mfg: ${mfgFormatted}` : '',
+    bestBefore ? `Exp: ${bestBefore}` : '',
+    data.fssaiNumber ? `FSSAI: ${data.fssaiNumber}` : '',
+    data.serialNumber ? `Serial: ${data.serialNumber}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ') || data.footerNote;
+  ctx.font = `600 ${footerPx}px 'JetBrains Mono', monospace`;
+  const footerLines = footer ? wrapLines(ctx, footer, w - pad * 2).slice(0, 2) : [];
+  const footerLineH = Math.round(footerPx * 1.3);
+  const footerH = footerLines.length * footerLineH;
+  const footerY = h - pad - footerH;
+  const codeGap = Math.max(6, Math.round(h * 0.025));
+  const qrSize = codeImg && isQr ? Math.min(Math.round(h * 0.42), Math.round(w * (thermal ? 0.5 : 0.32))) : 0;
+  // Thermal barcode: JsBarcode renders 2px modules. Scale only by
+  // half-steps (0.5/1/1.5…) so every module lands on a whole number of
+  // printer dots — arbitrary rescaling merges narrow bars and the
+  // printed code stops decoding (verified: 5 of 6 sizes failed).
+  const barcodeScale =
+    thermal && codeImage
+      ? Math.max(0.5, Math.floor(((w - pad * 2) / codeImage.naturalWidth) * 2) / 2)
+      : 0;
+  const barcodeW =
+    codeImg && !isQr
+      ? thermal && codeImage
+        ? Math.round(codeImage.naturalWidth * barcodeScale)
+        : Math.min(w - pad * 2, Math.round(w * 0.62))
+      : 0;
+  const barcodeH = barcodeW
+    ? thermal && codeImage
+      ? Math.min(Math.round(h * 0.24), Math.round(codeImage.naturalHeight * barcodeScale * 1.8))
+      : Math.min(Math.round(h * 0.3), Math.round(barcodeW * 0.3))
+    : 0;
+  const codeH = isQr ? qrSize : barcodeH;
+  const codeY = footerY - codeGap - codeH;
+  const contentBottom = codeImg && !wideQr ? codeY - codeGap : footerY - codeGap;
+  const textW = w - pad * 2 - (wideQr ? qrSize + codeGap : 0);
+  // Tall mini labels: spread the slack between blocks (screen fill does
+  // the same job) instead of pooling one blank middle above the code.
+  const gapExtra = thermal ? Math.min(88, Math.max(0, Math.round((h / w - 1) * 64))) : 0;
+  const textX = centreAll ? pad + textW / 2 : pad;
+
+  let y = pad;
+
+  // Handling strip (icon-shipping): solid band, reversed text. In thermal
+  // mode it thresholds to a black band with white letters, as printed.
+  if (data.layoutStyle === 'icon-shipping') {
+    const stripH = Math.max(18, Math.round(h * 0.09));
+    ctx.fillStyle = thermal ? '#000000' : '#B91C1C';
+    ctx.fillRect(0, 0, w, stripH);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `600 ${Math.min(Math.round(stripH * 0.52), Math.round(w * 0.045))}px 'JetBrains Mono', monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText((data.stripLabel || 'FRAGILE · THIS SIDE UP').toUpperCase(), w / 2, stripH / 2, w - pad);
+    ctx.textAlign = 'left';
+    y = stripH + Math.round(pad * 0.7);
+  }
+
+  // Uploaded logo (top-left, aspect-fit).
+  let logoH = 0;
   if (data.logoDataUrl) {
     try {
       const img = await loadImage(data.logoDataUrl);
-      const maxW = Math.round(w * 0.4);
+      const maxW = Math.round(textW * 0.4);
       const maxH = Math.round(h * 0.14);
       const s = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight);
-      ctx.drawImage(img, pad, pad, img.naturalWidth * s, img.naturalHeight * s);
+      logoH = Math.round(img.naturalHeight * s);
+      ctx.drawImage(img, pad, y, img.naturalWidth * s, logoH);
     } catch {
       /* logo unreadable — skip it, never fail the export */
     }
   }
 
-  // Brand
+  // Brand (leave room for the FSSAI mark at top-right).
+  const markSize = data.dietaryMark !== 'none' ? Math.round(Math.min(h * 0.11, w * 0.09)) : 0;
   ctx.fillStyle = accent;
-  ctx.font = `600 ${Math.round(h * 0.055)}px 'JetBrains Mono', monospace`;
+  ctx.font = `600 ${brandPx}px 'JetBrains Mono', monospace`;
   ctx.textBaseline = 'top';
-  ctx.fillText((data.brandName || '').toUpperCase(), pad, pad + (data.logoDataUrl ? Math.round(h * 0.14) : 0), w - pad * 2);
+  ctx.textAlign = centreAll ? 'center' : 'left';
+  ctx.fillText(
+    (data.brandName || '').toUpperCase(),
+    centreAll ? w / 2 : pad,
+    y + (logoH ? logoH + Math.round(h * 0.015) : 0),
+    Math.max(40, (centreAll ? w - pad * 2 : textW) - (markSize ? markSize + codeGap : 0))
+  );
 
   // FSSAI mark (top-right, solid black in monochrome mode)
   if (data.dietaryMark !== 'none') {
-    const s = Math.round(h * 0.11);
+    const s = markSize;
     const bx = w - pad - s;
     const by = pad;
     const colour = inkSaver ? '#000000' : data.dietaryMark === 'veg' ? '#15803D' : '#9A3412';
@@ -153,76 +366,186 @@ export async function renderLabelPngBlob(preset: SheetPreset, data: LabelData): 
     }
   }
 
-  // Title
-  let y = pad + Math.round(h * 0.11);
-  ctx.fillStyle = ink;
-  ctx.font = `600 ${Math.round(h * 0.085)}px Inter, sans-serif`;
-  for (const line of wrapLines(ctx, data.title || '', w - pad * 2).slice(0, 2)) {
-    ctx.fillText(line, pad, y, w - pad * 2);
-    y += Math.round(h * 0.095);
-  }
+  y += (logoH ? logoH + Math.round(h * 0.015) : 0) + Math.round(brandPx * 1.35);
 
-  // Subtitle / Net / MRP
-  const meta = [data.subtitle, data.netWeight ? `Net: ${data.netWeight}` : '', data.mrp ? `MRP Rs. ${data.mrp}` : '']
+  // Title
+  ctx.fillStyle = ink;
+  ctx.font = `600 ${titlePx}px ${titleFont}`;
+  ctx.textAlign = centreAll ? 'center' : 'left';
+  const titleW = wideQr ? w - pad * 2 : textW;
+  for (const line of wrapLines(ctx, data.title || '', titleW).slice(0, 2)) {
+    if (y + titlePx > contentBottom) break;
+    ctx.fillText(line, centreAll ? w / 2 : pad, y, titleW);
+    y += Math.round(titlePx * 1.16);
+  }
+  y += gapExtra;
+
+  // Subtitle / Net / MRP (drop Net when the subtitle already states it,
+  // matching the on-screen meta line).
+  const netPart =
+    data.netWeight && !(data.subtitle || '').includes(data.netWeight) ? `Net: ${data.netWeight}` : '';
+  const meta = [data.subtitle, netPart, data.mrp ? `MRP Rs. ${data.mrp}` : '']
     .filter(Boolean)
     .join(' · ');
   if (meta) {
-    ctx.font = `${Math.round(h * 0.055)}px Inter, sans-serif`;
-    ctx.fillStyle = '#5C606B';
-    for (const line of wrapLines(ctx, meta, w - pad * 2).slice(0, 2)) {
-      ctx.fillText(line, pad, y, w - pad * 2);
-      y += Math.round(h * 0.065);
+    ctx.font = `${metaPx}px Inter, sans-serif`;
+    ctx.fillStyle = thermal ? '#000000' : '#5C606B';
+    ctx.textAlign = centreAll ? 'center' : 'left';
+    for (const line of wrapLines(ctx, meta, textW).slice(0, 2)) {
+      if (y + metaPx > contentBottom) break;
+      ctx.fillText(line, textX, y, textW);
+      y += Math.round(metaPx * 1.3);
+    }
+    y += gapExtra;
+  }
+
+  // Big stat (ruled-grid / stamp layouts).
+  if (data.statValue && (data.layoutStyle === 'ruled-grid' || data.layoutStyle === 'stamp')) {
+    const statPx = Math.min(Math.round(titlePx * 1.5), Math.round(w * 0.14));
+    if (y + statPx <= contentBottom) {
+      ctx.font = `700 ${statPx}px Inter, sans-serif`;
+      ctx.fillStyle = accent;
+      const statText = data.statLabel ? `${data.statValue}  ${data.statLabel}` : data.statValue;
+      ctx.textAlign = centreAll ? 'center' : 'left';
+      ctx.fillText(statText, textX, y, textW);
+      y += Math.round(statPx * 1.2);
     }
   }
 
-  // Body
-  if (data.bodyText) {
-    y += Math.round(h * 0.02);
-    ctx.font = `${Math.round(h * 0.055)}px Inter, sans-serif`;
+  // Body + care-symbol text, only as many lines as truly fit above the
+  // code/footer — never paint over either.
+  const bodyParts = [data.bodyText?.replace(/\n/g, ' '), careSymbolsText(data.careSymbols)].filter(Boolean);
+  if (bodyParts.length > 0) {
+    y += Math.round(h * 0.015);
+    ctx.font = `${bodyPx}px Inter, sans-serif`;
     ctx.fillStyle = ink;
-    for (const line of wrapLines(ctx, data.bodyText.replace(/\n/g, ' '), w - pad * 2).slice(0, 3)) {
-      ctx.fillText(line, pad, y, w - pad * 2);
-      y += Math.round(h * 0.065);
+    const lineH = Math.round(bodyPx * 1.35);
+    const maxLines = Math.max(0, Math.min(thermal ? 12 : 3, Math.floor((contentBottom - y) / lineH)));
+    ctx.textAlign = centreAll ? 'center' : 'left';
+    for (const line of wrapLines(ctx, bodyParts.join(' · '), textW).slice(0, maxLines)) {
+      ctx.fillText(line, textX, y, textW);
+      y += lineH;
     }
   }
 
-  // Barcode / QR (bottom-right for QR, bottom-left for barcode)
-  const codeImg = await codeImageFor(data);
-  if (codeImg) {
-    const img = await loadImage(codeImg);
-    if (data.codeType.startsWith('qr-')) {
-      const s = Math.min(Math.round(h * 0.42), Math.round(w * 0.32));
-      ctx.drawImage(img, w - pad - s, h - pad - s, s, s);
+  // Barcode / QR. Wide QR labels keep the code beside the text; tall
+  // labels stack it above the footer. The footer strip is reserved, so
+  // the code and footer can never overlap.
+  if (codeImg && codeImage) {
+    const img = codeImage;
+    if (isQr) {
+      const x = wideQr ? w - pad - qrSize : Math.round((w - qrSize) / 2);
+      const qy = wideQr ? Math.min(codeY, footerY - codeGap - qrSize) : codeY;
+      ctx.drawImage(img, x, Math.max(pad, qy), qrSize, qrSize);
     } else {
-      const bw = Math.min(w - pad * 2, Math.round(w * 0.62));
-      const bh = Math.min(Math.round(h * 0.3), Math.round(bw * 0.28));
-      ctx.drawImage(img, pad, h - pad - bh, bw, bh);
+      ctx.drawImage(img, centreAll ? Math.round((w - barcodeW) / 2) : pad, codeY, barcodeW, barcodeH);
     }
   }
 
-  // Footer line
-  const footer = [
-    mfgFormatted ? `Mfg: ${mfgFormatted}` : '',
-    bestBefore ? `Exp: ${bestBefore}` : '',
-    data.fssaiNumber ? `FSSAI: ${data.fssaiNumber}` : '',
-    data.serialNumber ? `Serial: ${data.serialNumber}` : '',
-  ]
-    .filter(Boolean)
-    .join(' · ') || data.footerNote;
-  if (footer) {
-    ctx.font = `600 ${Math.round(h * 0.05)}px 'JetBrains Mono', monospace`;
+  // Footer line(s), pinned above the bottom safe inset.
+  if (footerLines.length > 0) {
+    ctx.font = `600 ${footerPx}px 'JetBrains Mono', monospace`;
     ctx.fillStyle = ink;
-    ctx.fillText(footer, pad, h - pad - Math.round(h * 0.05), w - pad * 2);
+    ctx.textAlign = centreAll ? 'center' : 'left';
+    footerLines.forEach((line, i) => {
+      ctx.fillText(line, centreAll ? w / 2 : pad, footerY + i * footerLineH, w - pad * 2);
+    });
   }
 
+  if (thermal) thresholdToBlackWhite(ctx, w, h);
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
   if (!blob) throw new Error('PNG export failed.');
-  return blob;
+  return options.pngDpi ? pngBlobWithDpi(blob, options.pngDpi) : blob;
 }
 
 export async function exportLabelPng(preset: SheetPreset, data: LabelData): Promise<void> {
   const blob = await renderLabelPngBlob(preset, data);
   downloadBlob(blob, `Uplyt-${slug(data.title)}-${preset.code}-300dpi.png`);
+}
+
+export interface MiniThermalPng {
+  blob: Blob;
+  width: number;
+  height: number;
+  filename: string;
+}
+
+export type MiniThermalExportStatus = 'shared' | 'downloaded' | 'cancelled';
+
+export interface MiniThermalExportResult extends MiniThermalPng {
+  status: MiniThermalExportStatus;
+}
+
+/** Exact native-dot dimensions for a mini-thermal preset. */
+export function miniThermalDotSize(preset: SheetPreset): { width: number; height: number } {
+  const dots = preset.thermalDotsPerMm || MINI_THERMAL_DOTS_PER_MM;
+  return {
+    width: Math.round(preset.labelWidthMm * dots),
+    height: Math.round(preset.labelHeightMm * dots),
+  };
+}
+
+/**
+ * Render one label for a mini/Bluetooth thermal printer app: exact
+ * 203-dpi dot size (50×30mm → 400×240px), white paper, pure black ink,
+ * thresholded so there is no grey for the thermal head to dither. The
+ * 16-dot (2mm) safe inset keeps content inside the ~48mm print width
+ * of 50mm stock and clear of the die-cut edge / gap sensor.
+ */
+export async function renderMiniThermalPng(
+  preset: SheetPreset,
+  data: LabelData
+): Promise<MiniThermalPng> {
+  if (!preset.miniThermal) {
+    throw new Error('Choose a Mini Thermal size first (Sheet tab → Thermal).');
+  }
+  const { width, height } = miniThermalDotSize(preset);
+  const blob = await renderLabelPngBlob(preset, data, {
+    widthPx: width,
+    heightPx: height,
+    monochrome: true,
+    whiteBackground: true,
+    safePadPx: 16,
+    pngDpi: MINI_THERMAL_DPI,
+  });
+  return {
+    blob,
+    width,
+    height,
+    filename: `Uplyt-${slug(data.title)}-${preset.code}-${width}x${height}-203dpi.png`,
+  };
+}
+
+/**
+ * One tap for the printer app: Web Share with the PNG file where the
+ * device supports it (the user picks NIIMBOT/Phomemo/etc. in the share
+ * sheet), otherwise a plain download. The returned status is exact —
+ * 'downloaded' never claims the image was sent anywhere, and a cancelled
+ * share sheet does not silently download instead.
+ */
+export async function exportMiniThermalPng(
+  preset: SheetPreset,
+  data: LabelData
+): Promise<MiniThermalExportResult> {
+  const png = await renderMiniThermalPng(preset, data);
+  const file = new File([png.blob], png.filename, { type: 'image/png' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({
+        files: [file],
+        title: 'Uplyt mini thermal label',
+        text: `${data.title || 'Uplyt label'} — ${preset.labelWidthMm}×${preset.labelHeightMm}mm at 203 dpi (${png.width}×${png.height}px).`,
+      });
+      return { ...png, status: 'shared' };
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return { ...png, status: 'cancelled' };
+      }
+      // Share failed for a non-cancel reason — fall through to download.
+    }
+  }
+  downloadBlob(png.blob, png.filename);
+  return { ...png, status: 'downloaded' };
 }
 
 /**
