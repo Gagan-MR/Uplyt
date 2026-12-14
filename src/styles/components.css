@@ -1103,3 +1103,47 @@ textarea:focus-visible,
   max-height: 6cqh;
   max-height: calc(6cqh * var(--lp-fill, 1));
 }
+
+/* --- Landing hero: fit the first screen ---
+   The hero used to run ~975px tall (input card below the fold on
+   laptop screens, preview card centred in a sea of peach). Two
+   balanced columns now: headline + input card left; preview card +
+   format/quick-pick chips right. The stats strip follows immediately
+   so the next section is visible without scrolling. */
+.hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
+  gap: 28px;
+  align-items: start;
+  padding: 4px 0 12px;
+}
+.hero-preview-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.hero-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+.hero-divider {
+  margin: 0 0 12px;
+}
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 12px;
+}
+@media (max-width: 900px) {
+  .hero-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+}
+@media (max-width: 560px) {
+  .stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

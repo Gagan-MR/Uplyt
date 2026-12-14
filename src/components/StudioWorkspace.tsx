@@ -2883,7 +2883,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     checked={Boolean(data.cropMarks ?? showCutGuides)}
                     onChange={(e) => setData({ ...data, cropMarks: e.target.checked })}
                   />
-                  <span><strong>Crop marks</strong><small>Corner marks in the PDF{data.cropMarks ? ' and registration circles for kiss-cut alignment' : ''}.</small></span>
+                  <span><strong>Crop marks</strong><small>Corner marks in the PDF{showKissCut ? '; registration circles added while Kiss Cut is on' : ''}.</small></span>
                 </label>
                 <label className="studio-check-row">
                   <input type="checkbox" checked={showCutGuides} onChange={(e) => setShowCutGuides(e.target.checked)} />

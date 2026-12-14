@@ -499,7 +499,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
           maxWidth: 1200,
           width: '100%',
           margin: '0 auto',
-          padding: '20px 24px',
+          padding: '12px 24px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -553,25 +553,16 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
         </nav>
       </header>
 
-      <main style={{ maxWidth: 1200, width: '100%', margin: '0 auto', padding: '24px' }}>
+      <main style={{ maxWidth: 1200, width: '100%', margin: '0 auto', padding: '8px 24px 24px' }}>
         {/* Hero — one job: make a label in seconds */}
-        <section
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))',
-            gap: 36,
-            alignItems: 'center',
-            paddingTop: 12,
-            paddingBottom: 40,
-          }}
-        >
+        <section className="hero-grid">
           <div>
             <div
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 8,
-                padding: '6px 14px',
+                padding: '5px 12px',
                 borderRadius: 999,
                 background: 'var(--bg-surface-primary)',
                 border: '1px solid var(--border-hairline)',
@@ -579,7 +570,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
                 fontSize: 12,
                 fontFamily: 'var(--font-mono)',
                 color: 'var(--ink-secondary)',
-                marginBottom: 20,
+                marginBottom: 12,
               }}
             >
               <Sparkles size={13} color="var(--accent-orange-solid)" />
@@ -587,61 +578,29 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
             </div>
             <h1
               style={{
-                fontSize: 'clamp(38px, 5vw, 54px)',
+                fontSize: 'clamp(34px, 3.4vw, 46px)',
                 fontWeight: 600,
                 letterSpacing: '-0.035em',
-                lineHeight: 1.04,
-                margin: '0 0 18px 0',
+                lineHeight: 1.05,
+                margin: '0 0 12px 0',
               }}
             >
               Make a label. Print it at true size.
             </h1>
-            <p style={{ fontSize: 16, lineHeight: 1.55, color: 'var(--ink-secondary)', margin: '0 0 28px 0', maxWidth: 500 }}>
+            <p style={{ fontSize: 15, lineHeight: 1.5, color: 'var(--ink-secondary)', margin: '0 0 16px 0', maxWidth: 540 }}>
               Uplyt turns a product name, an MRP and a barcode into exact-millimetre sheets — FSSAI
               food labels, UPI and WhatsApp QR stickers, FNSKU tags and courier labels — all
               rendered in your browser. Nothing uploads.
             </p>
 
-            {/* Quick-pick template tabs — tap one to open it in the Studio */}
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 20 }} role="group" aria-label="Quick-pick templates">
-              {quickTabs.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  className="btn-tactile"
-                  style={{ padding: '6px 12px', fontSize: 12, minHeight: 32, background: quickTemplateId === t.id ? 'var(--bg-surface-recessed)' : undefined }}
-                  onClick={() => {
-                    setQuickTemplateId(t.id);
-                    const tpl = STARTER_TEMPLATES.find((x) => x.id === t.id);
-                    if (tpl) onOpenStudio(tpl);
-                  }}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Format switcher — switches the hero preview to a representative
-                template of that sheet format (preview only, no Studio open) */}
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 20, alignItems: 'center' }} role="group" aria-label="Switch hero preview sheet format">
-              <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--ink-secondary)' }}>FORMAT</span>
-              {formatTabs.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  className="btn-tactile"
-                  aria-pressed={quickTemplateId === t.id}
-                  style={{ padding: '6px 12px', fontSize: 12, minHeight: 32, background: quickTemplateId === t.id ? 'var(--bg-surface-recessed)' : undefined }}
-                  onClick={() => setQuickTemplateId(t.id)}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-
             {/* Instant generator — 3 fields, one button */}
-            <div className="tactile-card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ fontWeight: 600, fontSize: 15 }}>Make a label right now</div>
+            <div className="tactile-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ fontWeight: 600, fontSize: 15 }}>Make a label right now</div>
+                <button type="button" className="btn-tactile" style={{ padding: '5px 11px', fontSize: 12, minHeight: 32 }} onClick={surpriseMe} aria-label="Surprise me — random sample">
+                  <Dices size={15} /> Surprise me
+                </button>
+              </div>
               {/* 1-tap sample chips — random per load, never fixed names */}
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 <span style={{ fontSize: 12, color: 'var(--ink-secondary)', alignSelf: 'center' }}>1-tap sample:</span>
@@ -650,7 +609,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
                     key={i}
                     type="button"
                     className="btn-tactile"
-                    style={{ padding: '6px 12px', fontSize: 12, minHeight: 32 }}
+                    style={{ padding: '5px 10px', fontSize: 11.5, minHeight: 30 }}
                     onClick={() => {
                       setBrand(c.brand);
                       setProduct(c.title);
@@ -661,20 +620,25 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
                   </button>
                 ))}
               </div>
-              <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
+              <div className="hero-fields">
+              <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)', minWidth: 0 }}>
                 Brand / Store Name
                 <input className="input-recessed-box" style={{ marginTop: 6 }} value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="e.g. Your Brand Co." />
               </label>
-              <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
+              <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)', minWidth: 0 }}>
                 Product
                 <input className="input-recessed-box" style={{ marginTop: 6 }} value={product} onChange={(e) => setProduct(e.target.value)} placeholder="e.g. Roasted Almond Butter" />
               </label>
-              <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
+              </div>
+              <div className="hero-fields">
+              <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)', minWidth: 0 }}>
                 MRP (Rs.) — optional
                 <input className="input-recessed-box" style={{ marginTop: 6 }} value={mrp} onChange={(e) => setMrp(e.target.value)} placeholder="e.g. 299" inputMode="numeric" />
               </label>
               {/* Logo upload — client-side only, same field the Studio uses */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)', marginBottom: 6 }}>Logo — optional</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <input
                   ref={logoInputRef}
                   type="file"
@@ -698,19 +662,19 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
                   </>
                 )}
                 <span style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>Stays on this device.</span>
+                </div>
               </div>
-              <button className="btn-vermilion" style={{ width: '100%' }} onClick={openQuick}>
+              </div>
+              <button className="btn-vermilion" style={{ width: '100%', minHeight: 36 }} onClick={openQuick}>
                 Make my label <ArrowRight size={16} />
-              </button>
-              <button className="btn-tactile" style={{ width: '100%' }} onClick={surpriseMe}>
-                <Dices size={15} /> Surprise me — random sample
               </button>
             </div>
           </div>
 
           {/* Live preview — what you typed, as a real label */}
+          <div className="hero-preview-col">
           <div className="tactile-card">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)' }}>
                 YOUR LABEL · {quickSheet.labelWidthMm} × {quickSheet.labelHeightMm} MM
               </span>
@@ -718,13 +682,31 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
             </div>
             <LabelPreview
               variant="hero"
+              frameHeight={244}
               data={{
                 ...quickSample,
                 ...heroData,
               }}
               preset={quickSheet}
             />
-            <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+            {/* Format switcher — switches the hero preview to a representative
+                template of that sheet format (preview only, no Studio open) */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12, alignItems: 'center' }} role="group" aria-label="Switch hero preview sheet format">
+              <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--ink-secondary)' }}>FORMAT</span>
+              {formatTabs.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className="btn-tactile"
+                  aria-pressed={quickTemplateId === t.id}
+                  style={{ padding: '5px 11px', fontSize: 12, minHeight: 32, background: quickTemplateId === t.id ? 'var(--bg-surface-recessed)' : undefined }}
+                  onClick={() => setQuickTemplateId(t.id)}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
               <button className="btn-vermilion" style={{ flex: 1, minHeight: 36 }} onClick={openQuick}>
                 Open in Studio <ArrowRight size={15} />
               </button>
@@ -738,24 +720,41 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
                 <Printer size={15} /> Direct Print
               </button>
             </div>
-            <p style={{ fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.5, margin: '16px 0 0' }}>
+            <p style={{ fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.5, margin: '12px 0 0' }}>
               Nothing uploads. Your brand, prices and addresses never leave this device unless
               you sign in to sync presets.
             </p>
           </div>
+            {/* Quick-pick template tabs — tap one to open it in the Studio. Lives under the preview so the
+                input card stays in the first screen. */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', padding: '0 4px' }} role="group" aria-label="Quick-pick templates">
+              <span style={{ fontSize: 11, fontFamily: 'var(--font-mono)', letterSpacing: '0.04em', color: 'var(--ink-secondary)' }}>START FROM</span>
+              {quickTabs.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className="btn-tactile"
+                  style={{ padding: '5px 11px', fontSize: 12, minHeight: 32, background: quickTemplateId === t.id ? 'var(--bg-surface-recessed)' : undefined }}
+                  onClick={() => {
+                    setQuickTemplateId(t.id);
+                    const tpl = STARTER_TEMPLATES.find((x) => x.id === t.id);
+                    if (tpl) onOpenStudio(tpl);
+                  }}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </section>
 
-        <hr className="dotted-divider" />
+        <hr className="dotted-divider hero-divider" />
 
         {/* Stats strip — every number is the true count for this build.
             Headings are Fraunces (display serif), not stretched mono. */}
-        <section aria-label="Uplyt at a glance" style={{ marginBottom: 56 }}>
+        <section aria-label="Uplyt at a glance" style={{ marginBottom: 40 }}>
           <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))',
-              gap: 16,
-            }}
+            className="stats-grid"
           >
             {[
               { n: `${STARTER_TEMPLATES.length} Templates`, sub: 'Food, retail, shipping, pharma, jewellery, farm, safety, office & digital' },
@@ -764,11 +763,11 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
               { n: 'PDF · PNG · SVG', sub: '1-Click Browser Print, 300 DPI Cricut PNG & Batch ZIP' },
               { n: '0.5 mm', sub: 'Saved printer calibration profiles + multi-page CSV merge' },
             ].map((s) => (
-              <div key={s.n} className="tactile-card" style={{ padding: '18px 20px' }}>
-                <div style={{ fontFamily: 'var(--font-serif)', fontWeight: 600, fontSize: 22, letterSpacing: '-0.01em', lineHeight: 1.15 }}>
+              <div key={s.n} className="tactile-card" style={{ padding: '10px 14px' }}>
+                <div style={{ fontFamily: 'var(--font-serif)', fontWeight: 600, fontSize: 20, letterSpacing: '-0.01em', lineHeight: 1.15 }}>
                   {s.n}
                 </div>
-                <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)', lineHeight: 1.5, marginTop: 6 }}>{s.sub}</div>
+                <div style={{ fontSize: 12, color: 'var(--ink-secondary)', lineHeight: 1.45, marginTop: 4 }}>{s.sub}</div>
               </div>
             ))}
           </div>
