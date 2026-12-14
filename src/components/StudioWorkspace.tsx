@@ -22,6 +22,7 @@ import {
   LogIn,
   LogOut,
   MessageCircle,
+  MoreHorizontal,
   Plus,
   Printer,
   RotateCcw,
@@ -144,6 +145,123 @@ interface CustomGridForm {
   labelH: number;
   autoLabel: boolean;
 }
+
+
+interface FooterMenuItem {
+  label: string;
+  description: string;
+  icon: React.ReactNode;
+  onClick: () => void;
+  disabled?: boolean;
+}
+
+interface FooterMenuGroup {
+  label: string;
+  items: FooterMenuItem[];
+}
+
+/**
+ * One compact footer dropdown. This replaces the old wall of export
+ * pills (and their copies in the header, toolbar and Print panel):
+ * every file format lives in Download, every secondary action in More.
+ */
+const FooterActionMenu: React.FC<{
+  label: string;
+  icon: React.ReactNode;
+  groups: FooterMenuGroup[];
+  note?: string;
+  disabled?: boolean;
+  className?: string;
+}> = ({ label, icon, groups, note, disabled = false, className = '' }) => {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  const onMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const items = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>('.footer-menu-item:not(:disabled)')
+    );
+    if (items.length === 0) return;
+    event.preventDefault();
+    const current = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next =
+      event.key === 'Home'
+        ? 0
+        : event.key === 'End'
+          ? items.length - 1
+          : event.key === 'ArrowDown'
+            ? (current + 1) % items.length
+            : (current - 1 + items.length) % items.length;
+    items[next].focus();
+  };
+
+  return (
+    <div className={`footer-action-menu ${className}`} ref={rootRef}>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="btn-tactile footer-menu-trigger"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {icon}
+        {label}
+        <ChevronDown size={14} className="footer-menu-chevron" aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="footer-menu-popover" role="menu" aria-label={label} onKeyDown={onMenuKeyDown}>
+          {groups.map((group) => (
+            <div className="footer-menu-group" key={group.label}>
+              <div className="footer-menu-heading">{group.label}</div>
+              {group.items.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  role="menuitem"
+                  className="footer-menu-item"
+                  disabled={item.disabled}
+                  onClick={() => {
+                    setOpen(false);
+                    item.onClick();
+                  }}
+                >
+                  <span className="footer-menu-item-icon">{item.icon}</span>
+                  <span className="footer-menu-item-copy">
+                    <strong>{item.label}</strong>
+                    <small>{item.description}</small>
+                  </span>
+                </button>
+              ))}
+            </div>
+          ))}
+          {note && <p className="footer-menu-note">{note}</p>}
+        </div>
+      )}
+    </div>
+  );
+};
 
 export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   initialTemplate,
@@ -1230,14 +1348,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           <button
             className="btn-tactile"
             style={{ padding: '6px 13px' }}
-            onClick={() => setShowPrintGuide(true)}
-            title="How printing works — 100% scale, AirPrint & portable printers"
-          >
-            <BookOpen size={15} /> Print Guide
-          </button>
-          <button
-            className="btn-tactile"
-            style={{ padding: '6px 13px' }}
             onClick={() => setData(randomSampleForTemplate(initialTemplate, (Math.random() * 0xffffffff) >>> 0, data.language))}
             title="Shuffle sample — fill this label with new random sample content"
           >
@@ -1303,16 +1413,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               ? `Offset (${calibration.xMm}, ${calibration.yMm}mm)`
               : 'Calibrate'}
           </button>
-          <button className="btn-tactile" style={{ padding: '6px 13px' }} onClick={() => void handleExportPng()} disabled={isExporting}>
-            <ImageIcon size={15} /> PNG 300 DPI
-          </button>
-          <button className="btn-tactile" style={{ padding: '6px 13px' }} onClick={() => void handleExportSvg()} disabled={isExporting}>
-            <FileText size={15} /> SVG
-          </button>
-          <button className="btn-vermilion" onClick={() => void handleExportPdf()} disabled={isExporting}>
-            <Download size={16} />
-            {isExporting ? 'Rendering…' : 'Export 100% PDF'}
-          </button>
         </div>
       </nav>
 
@@ -1357,12 +1457,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={handleScanTest} title="Validate every barcode checksum + QR payload on this sheet">
             <ScanLine size={13} /> Scan-Test
           </button>
-          <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={handleTestGridPdf} title="Download the 1-page alignment test grid">
-            <Grid size={13} /> Test Grid PDF
-          </button>
-          <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => setShowCalibration((v) => !v)} title="Open printer calibration (nudge X/Y)">
-            <Sliders size={13} /> Fix Drift ±mm
-          </button>
           <button
             className="btn-tactile"
             style={{ padding: '5px 10px', fontSize: 12, background: data.cropMarks ? 'var(--bg-surface-recessed)' : undefined }}
@@ -1386,9 +1480,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             title="Skip already-used stickers on page 1"
           >
             Skip Used Slots{skippedSlots.size > 0 ? ` (${skippedSlots.size})` : ''}
-          </button>
-          <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => setShowShareModal(true)} title="Open this exact sheet on your PC or phone — no login">
-            <Share2 size={13} /> Open on PC
           </button>
           <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => void handleWhatsAppProof()} title="Share a proof PNG of this label on WhatsApp">
             <MessageCircle size={13} /> WhatsApp Proof
@@ -2732,9 +2823,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--ink-secondary)' }}>
                     Pages (PDF): {pagesCount}
                   </span>
-                  <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={handleTestGridPdf}>
-                    <Printer size={14} /> Test Sheet PDF
-                  </button>
                 </div>
                 <div>
                   <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Saved Printer Profiles</span>
@@ -2793,7 +2881,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               <div className="studio-panel-heading">
                 <div>
                   <h2>Print</h2>
-                  <p>Print at 100% / Actual Size, export print-ready files, set quantity, and prepare cut or calibration files — all in one place.</p>
+                  <p>Set quantity, duplex, marks and calibration here. Use Print, Download and More in the footer for every action — no duplicate buttons.</p>
                 </div>
                 <div className="print-summary-grid" aria-label="Print summary">
                   <div><span>Layout</span><strong>{preset.name}</strong></div>
@@ -2809,19 +2897,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               <section className="studio-panel-section" aria-label="Print now">
                 <div>
                   <h3>Print Now</h3>
-                  <p>One tap opens your device print dialog at true size. Choose 100% / Actual Size, never “Fit to page”.</p>
+                  <p>Print opens your device dialog at true size. Choose 100% / Actual Size, never “Fit to page”.</p>
                 </div>
-                <button type="button" className="btn-vermilion studio-panel-primary" onClick={handlePrint}>
-                  <Printer size={15} /> Print Sheet
-                </button>
-                <div className="studio-action-grid">
-                  <button type="button" className="btn-tactile" onClick={() => void handleTestRowPdf()} disabled={isExporting}>
-                    Test Row 1
-                  </button>
-                  <button type="button" className="btn-tactile" onClick={() => setShowPrintGuide(true)}>
-                    <BookOpen size={14} /> Print Guide
-                  </button>
-                </div>
+                <p className="studio-panel-note">Use the orange <strong>Print</strong> button in the footer. Test Row 1 and the Print Guide are under footer <strong>More</strong>.</p>
                 <label className="studio-check-row">
                   <input type="checkbox" checked={duplexEnabled} onChange={(e) => setDuplexEnabled(e.target.checked)} />
                   <span><strong>Double-sided (Duplex)</strong><small>Paired front + mirrored back pages for Flip on Long Edge.</small></span>
@@ -2867,40 +2945,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               <section className="studio-panel-section" aria-label="Export files">
                 <div>
                   <h3>Export Files</h3>
-                  <p>PDF is the print-ready sheet. The formats below export the single label artwork at 300 DPI (SVG and HTML are vector, true millimetre size).</p>
+                  <p>PDF is the print-ready sheet. Image formats export the single label artwork at 300 DPI; SVG and HTML are vector at true millimetre size.</p>
                 </div>
-                <button type="button" className="btn-vermilion studio-panel-primary" onClick={() => void handleExportPdf()} disabled={isExporting}>
-                  <Download size={15} /> {isExporting ? 'Rendering…' : `Export 100% PDF (${labelCount})`}
-                </button>
-                <div className="studio-action-grid studio-action-grid--three">
-                  <button type="button" className="btn-tactile" onClick={() => void handleExportPng()} disabled={isExporting} title="PNG at 300 DPI, transparent background">
-                    <ImageIcon size={14} /> PNG
-                  </button>
-                  <button type="button" className="btn-tactile" onClick={() => void handleExportFormat('jpeg')} disabled={isExporting} title="JPEG at 300 DPI, white background">
-                    <ImageIcon size={14} /> JPEG
-                  </button>
-                  <button type="button" className="btn-tactile" onClick={() => void handleExportFormat('webp')} disabled={isExporting} title="WebP at 300 DPI">
-                    <ImageIcon size={14} /> WebP
-                  </button>
-                  <button type="button" className="btn-tactile" onClick={() => void handleExportFormat('avif')} disabled={isExporting} title="AVIF at 300 DPI (where this browser can encode it)">
-                    <ImageIcon size={14} /> AVIF
-                  </button>
-                  <button type="button" className="btn-tactile" onClick={() => void handleExportFormat('gif')} disabled={isExporting} title="GIF at 300 DPI, 256 colours">
-                    <ImageIcon size={14} /> GIF
-                  </button>
-                  <button type="button" className="btn-tactile" onClick={() => void handleExportSvg()} disabled={isExporting} title="Vector SVG at true millimetre size">
-                    <FileText size={14} /> SVG
-                  </button>
-                  <button type="button" className="btn-tactile" onClick={() => void handleExportFormat('tiff')} disabled={isExporting} title="TIFF at 300 DPI, lossless uncompressed — the archival format">
-                    <ImageIcon size={14} /> TIFF
-                  </button>
-                  <button type="button" className="btn-tactile" onClick={() => void handleExportFormat('html')} disabled={isExporting} title="Standalone HTML label — opens offline, prints at true size">
-                    <FileText size={14} /> HTML
-                  </button>
-                  <button type="button" className="btn-tactile" onClick={() => void handleExportZip()} disabled={isExporting} title="All labels as 300 DPI PNGs in one .zip">
-                    <Download size={14} /> ZIP
-                  </button>
-                </div>
+                <p className="studio-panel-note">Open <strong>Download</strong> in the footer for PDF, PNG, JPEG, WebP, AVIF, GIF, SVG, TIFF, HTML, ZIP, Mini Thermal PNG, Kiss SVG and Kiss DXF.</p>
                 <p className="studio-panel-note">No RAW download: RAW is camera sensor data and a generated label has none — TIFF is the lossless archival equivalent.</p>
               </section>
 
@@ -2910,12 +2957,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   <p>
                     {preset.miniThermal
                       ? `${miniThermalDotSize(preset).width}×${miniThermalDotSize(preset).height}px at 203 dpi, pure black/white — ready to share into your printer app.`
-                      : 'Choose a Mini Thermal size in Sheet → Layout → Ready-made Layout → Thermal, then export the exact dot-size PNG here.'}
+                      : 'Choose a Mini Thermal size in Sheet → Layout → Ready-made Layout → Thermal, then export the exact dot-size PNG from the footer Download menu.'}
                   </p>
                 </div>
-                <button type="button" className="btn-tactile studio-panel-primary" onClick={() => void handleExportMiniThermalPng()} disabled={isExporting}>
-                  <Printer size={14} /> Mini Thermal PNG{preset.miniThermal ? ` ${miniThermalDotSize(preset).width}×${miniThermalDotSize(preset).height}` : ''}
-                </button>
+                <p className="studio-panel-note">Export it from footer <strong>Download → Mini Thermal PNG</strong>.</p>
               </section>
 
               <section className="studio-panel-section" aria-label="Crop marks and kiss cut">
@@ -2939,14 +2984,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   <input type="checkbox" checked={showKissCut} onChange={(e) => setShowKissCut(e.target.checked)} />
                   <span><strong>Kiss Cut outlines</strong><small>Red plotter cut outlines over the sheet preview.</small></span>
                 </label>
-                <div className="studio-action-grid">
-                  <button type="button" className="btn-tactile" onClick={handleExportKissSvg} disabled={isExporting}>
-                    <Scissors size={14} /> Kiss SVG
-                  </button>
-                  <button type="button" className="btn-tactile" onClick={handleExportKissDxf} disabled={isExporting}>
-                    <Scissors size={14} /> Kiss DXF
-                  </button>
-                </div>
+                <p className="studio-panel-note">Export outlines from footer <strong>Download → Kiss SVG / Kiss DXF</strong>.</p>
                 <p className="studio-panel-note">Kiss-cut files cover page 1 at true mm scale. Cut only the red outlines / CUT layer; green registration marks are for alignment.</p>
               </section>
 
@@ -2985,19 +3023,13 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   <button type="button" className="btn-tactile" onClick={() => setShowCalibrationModal(true)}>
                     <Sliders size={14} /> Guided Calibration
                   </button>
-                  <button type="button" className="btn-tactile" onClick={handleTestGridPdf}>
-                    <Grid size={14} /> Test Grid PDF
-                  </button>
                   <button type="button" className="btn-tactile" onClick={exportCalibrationTestPdf}>
                     <Printer size={14} /> 20mm Ruler Test
-                  </button>
-                  <button type="button" className="btn-tactile" onClick={() => setShowPrintGuide(true)}>
-                    <BookOpen size={14} /> Print Guide
                   </button>
                 </div>
               </section>
 
-              <p className="studio-panel-note">The footer below stays as the quick-actions bar while you work in any step.</p>
+              <p className="studio-panel-note">Alignment Test Grid is under footer <strong>More</strong>. The footer stays visible in every step.</p>
             </div>
           )}
 
@@ -3312,74 +3344,105 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         style={footerHeight > 0 ? { height: footerHeight + 34 } : undefined}
       />
 
-      {/* Merged bottom footer — the old sticky export bar and sticky
-         Quick-Edit bar both pinned to bottom: 0 and overlapped by 69px,
-         hiding the export bar behind the Quick-Edit bar. One fixed dock
-         now holds both rows: row 1 = export actions, row 2 = Quick-Edit.
-         Every button / input / badge and its handler is re-housed
-         unchanged — only the container moved. Rows wrap on narrow widths
-         and never clip; the footer stays reachable at every scroll
-         position. bottom: 26px clears the fixed bottom ruler, left: 24px
-         clears the fixed left ruler. */}
+      {/* Simplified fixed footer: one action row (Print + Download +
+         More) and one collapsible Quick-Edit row. Every export format
+         is listed in Download; secondary actions live in More. The
+         same actions were deleted from the header, toolbar and Print
+         panel so each button exists once. bottom: 26px clears the
+         fixed bottom ruler; left: 24px clears the left ruler. */}
       <footer id="export-bar" className={`studio-footer${footerCollapsed ? ' studio-footer--collapsed' : ''}`} ref={footerRef}>
         <div className="studio-footer-inner">
-          {/* Collapsible rows — grid-template-rows 1fr → 0fr animates the
-              hide/show; the slim strip below stays visible either way. */}
-          <div className="studio-footer-collapse">
-            <div className="studio-footer-collapse-inner">
           <div className="studio-footer-row studio-footer-row--export">
             <span className="export-summary">
               {preset.name} · {formatDim(preset.labelWidthMm, units)}×{formatDim(preset.labelHeightMm, units)} · {pagesCount} page{pagesCount === 1 ? '' : 's'}
             </span>
-            <button className="btn-vermilion footer-first" onClick={handlePrint} title="Print this sheet now — one tap">
+            <button type="button" className="btn-vermilion" onClick={handlePrint} title="Print this sheet now — one tap">
               <Printer size={15} /> Print
             </button>
-            <button className="btn-tactile" onClick={() => void handleTestRowPdf()} disabled={isExporting} title="Print/export only the first row">
-              Test Row 1
-            </button>
-            <button className="btn-tactile" onClick={() => void handleExportPng()} disabled={isExporting}>
-              <ImageIcon size={15} /> PNG 300 DPI
-            </button>
+            <FooterActionMenu
+              label={isExporting ? 'Rendering…' : 'Download'}
+              icon={<Download size={15} />}
+              note="No RAW: RAW is camera sensor data. TIFF is the lossless archival equivalent."
+              groups={[
+                {
+                  label: 'Sheet / bulk',
+                  items: [
+                    {
+                      label: `Export 100% PDF (${labelCount})`,
+                      description: 'Print-ready sheet at true size',
+                      icon: <FileText size={16} />,
+                      disabled: isExporting,
+                      onClick: () => void handleExportPdf(),
+                    },
+                    {
+                      label: 'ZIP',
+                      description: 'All labels as 300 DPI PNGs',
+                      icon: <Download size={16} />,
+                      disabled: isExporting,
+                      onClick: () => void handleExportZip(),
+                    },
+                  ],
+                },
+                {
+                  label: 'Single label · 300 DPI',
+                  items: [
+                    { label: 'PNG', description: 'Transparent background', icon: <ImageIcon size={16} />, disabled: isExporting, onClick: () => void handleExportPng() },
+                    { label: 'JPEG', description: 'White background', icon: <ImageIcon size={16} />, disabled: isExporting, onClick: () => void handleExportFormat('jpeg') },
+                    { label: 'WebP', description: 'Compact web image', icon: <ImageIcon size={16} />, disabled: isExporting, onClick: () => void handleExportFormat('webp') },
+                    { label: 'AVIF', description: 'Where this browser can encode it', icon: <ImageIcon size={16} />, disabled: isExporting, onClick: () => void handleExportFormat('avif') },
+                    { label: 'GIF', description: '256 colours', icon: <ImageIcon size={16} />, disabled: isExporting, onClick: () => void handleExportFormat('gif') },
+                    { label: 'SVG', description: 'Vector, true millimetre size', icon: <FileText size={16} />, disabled: isExporting, onClick: () => void handleExportSvg() },
+                    { label: 'TIFF', description: 'Lossless archival file', icon: <ImageIcon size={16} />, disabled: isExporting, onClick: () => void handleExportFormat('tiff') },
+                    { label: 'HTML', description: 'Standalone, opens offline', icon: <FileText size={16} />, disabled: isExporting, onClick: () => void handleExportFormat('html') },
+                  ],
+                },
+                {
+                  label: 'Printer / cutter',
+                  items: [
+                    {
+                      label: `Mini Thermal PNG${preset.miniThermal ? ` ${miniThermalDotSize(preset).width}×${miniThermalDotSize(preset).height}` : ''}`,
+                      description: preset.miniThermal ? 'Exact 203-dpi dots, pure black/white' : 'Choose a Mini Thermal size first',
+                      icon: <Printer size={16} />,
+                      disabled: isExporting,
+                      onClick: () => void handleExportMiniThermalPng(),
+                    },
+                    { label: 'Kiss SVG', description: 'Plotter outlines, true mm scale', icon: <Scissors size={16} />, disabled: isExporting, onClick: handleExportKissSvg },
+                    { label: 'Kiss DXF', description: 'Plotter outlines, true mm scale', icon: <Scissors size={16} />, disabled: isExporting, onClick: handleExportKissDxf },
+                  ],
+                },
+              ]}
+            />
+            <FooterActionMenu
+              label="More"
+              icon={<MoreHorizontal size={15} />}
+              groups={[
+                {
+                  label: 'Actions',
+                  items: [
+                    { label: 'Test Row 1', description: 'Export only the first row', icon: <Printer size={16} />, disabled: isExporting, onClick: () => void handleTestRowPdf() },
+                    { label: 'Test Grid', description: 'Alignment test PDF + calibration', icon: <Grid size={16} />, onClick: handleTestGridPdf },
+                    { label: 'Open on PC', description: 'Open this sheet on PC or phone', icon: <Share2 size={16} />, onClick: () => setShowShareModal(true) },
+                    { label: 'Print Guide', description: '100% scale and printer help', icon: <BookOpen size={16} />, onClick: () => setShowPrintGuide(true) },
+                  ],
+                },
+              ]}
+            />
             <button
-              className="btn-tactile footer-first"
-              onClick={() => void handleExportMiniThermalPng()}
-              disabled={isExporting}
-              title={
-                preset.miniThermal
-                  ? `Exact 203-dpi dot-size PNG (${miniThermalDotSize(preset).width}×${miniThermalDotSize(preset).height}px, pure black/white) to share into your mini printer app`
-                  : 'Choose a Mini Thermal size (Sheet → Thermal), then export an exact 203-dpi dot-size PNG for your printer app'
-              }
+              type="button"
+              className="studio-footer-toggle"
+              onClick={() => setFooterCollapsed((v) => !v)}
+              aria-expanded={!footerCollapsed}
+              aria-label={footerCollapsed ? 'Show Quick-Edit' : 'Hide Quick-Edit'}
+              title={footerCollapsed ? 'Show Quick-Edit' : 'Hide Quick-Edit'}
             >
-              <Printer size={15} /> Mini Thermal PNG
-              {preset.miniThermal
-                ? ` ${miniThermalDotSize(preset).width}×${miniThermalDotSize(preset).height}`
-                : ''}
-            </button>
-            <button className="btn-tactile" onClick={() => void handleExportSvg()} disabled={isExporting}>
-              <FileText size={15} /> SVG
-            </button>
-            <button className="btn-tactile footer-first" onClick={handleExportKissSvg} disabled={isExporting} title="Kiss-cut outlines for your plotter — SVG, true mm scale">
-              <Scissors size={15} /> Kiss SVG
-            </button>
-            <button className="btn-tactile footer-first" onClick={handleExportKissDxf} disabled={isExporting} title="Kiss-cut outlines for your plotter — DXF, true mm scale">
-              <Scissors size={15} /> Kiss DXF
-            </button>
-            <button className="btn-tactile" onClick={() => void handleExportZip()} disabled={isExporting} title="All labels as 300 DPI PNGs in one .zip">
-              ZIP
-            </button>
-            <button className="btn-tactile" onClick={handleTestGridPdf} title="Low-ink alignment test grid PDF">
-              <Grid size={15} /> Test Grid
-            </button>
-            <button className="btn-tactile" onClick={() => setShowShareModal(true)} title="Open this exact sheet on PC or phone — no login">
-              <Share2 size={15} /> Open on PC
-            </button>
-            <button className="btn-tactile footer-first" onClick={() => void handleExportPdf()} disabled={isExporting}>
-              <Download size={15} />
-              {isExporting ? 'Rendering…' : `Export 100% PDF (${labelCount})`}
+              {footerCollapsed ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              <span>{footerCollapsed ? 'Show' : 'Hide'}</span>
             </button>
           </div>
+          <div className="studio-footer-collapse">
+            <div className="studio-footer-collapse-inner">
           <div className="studio-footer-row studio-footer-row--quickedit">
-        <span style={{ fontWeight: 600, fontSize: 13 }}>Quick-Edit (${labelCount} labels)</span>
+        <span style={{ fontWeight: 600, fontSize: 13 }}>Quick-Edit ({labelCount} labels)</span>
         <input
           className="input-recessed-box"
           style={{ maxWidth: 150, padding: '7px 10px', fontSize: 12 }}
@@ -3423,35 +3486,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         </span>
           </div>
             </div>
-          </div>
-          {/* Slim strip — always visible: the hide/show toggle, the sheet
-              summary, and (only while collapsed) the two essential
-              actions, so the collapsed footer can still print + export. */}
-          <div className="studio-footer-row studio-footer-strip">
-            <button
-              className="studio-footer-toggle"
-              onClick={() => setFooterCollapsed((v) => !v)}
-              aria-expanded={!footerCollapsed}
-              aria-label={footerCollapsed ? 'Show footer actions' : 'Hide footer actions'}
-              title={footerCollapsed ? 'Show footer actions' : 'Hide footer actions'}
-            >
-              {footerCollapsed ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-              <span>{footerCollapsed ? 'Show actions' : 'Hide'}</span>
-            </button>
-            <span className="export-summary">
-              {preset.name} · {formatDim(preset.labelWidthMm, units)}×{formatDim(preset.labelHeightMm, units)} · {pagesCount} page{pagesCount === 1 ? '' : 's'}
-            </span>
-            {footerCollapsed && (
-              <>
-                <button className="btn-vermilion" onClick={handlePrint} title="Print this sheet now — one tap">
-                  <Printer size={15} /> Print
-                </button>
-                <button className="btn-tactile" onClick={() => void handleExportPdf()} disabled={isExporting}>
-                  <Download size={15} />
-                  {isExporting ? 'Rendering…' : `Export 100% PDF (${labelCount})`}
-                </button>
-              </>
-            )}
           </div>
         </div>
       </footer>

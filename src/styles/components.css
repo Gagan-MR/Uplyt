@@ -682,14 +682,13 @@ textarea:focus-visible,
   }
 }
 
-/* --- Merged Studio footer: one fixed dock, two rows --- */
-/* The old sticky export bar + sticky Quick-Edit bar both pinned to
-   bottom: 0 and overlapped by 69px, hiding the export bar behind the
-   Quick-Edit bar. One fixed footer now holds both: row 1 = export
-   actions, row 2 = Quick-Edit. bottom: 26px clears the fixed bottom
-   ruler; left: 24px clears the fixed left ruler. Rows wrap instead of
-   clipping (overflow-x: auto is the safety net on narrow widths); the
-   spacer below keeps page content from hiding behind the footer. */
+/* --- Simplified Studio footer: one fixed dock --- */
+/* Row 1 is always summary + Print + Download + More + Quick-Edit
+   toggle. All file formats live in the Download dropdown and all
+   secondary actions in More, so the old wall of pills (and copies in
+   the header, toolbar and Print panel) is gone. Row 2 is Quick-Edit.
+   bottom: 26px clears the fixed bottom ruler; left: 24px clears the
+   fixed left ruler. */
 .studio-footer {
   position: fixed;
   left: 24px;
@@ -710,11 +709,16 @@ textarea:focus-visible,
   gap: 8px;
   align-items: center;
   padding: 6px 20px;
-  overflow-x: auto;
   scrollbar-width: thin;
 }
 .studio-footer-row--export {
+  flex-wrap: nowrap;
+  overflow: visible;
   border-bottom: 1px solid var(--border-hairline);
+}
+.studio-footer-row--quickedit {
+  flex-wrap: nowrap;
+  overflow-x: auto;
 }
 /* Footer buttons, inputs and chips never shrink or wrap their labels:
    on phones each row stays one line and scrolls horizontally instead
@@ -756,11 +760,6 @@ textarea:focus-visible,
   overflow: hidden;
   min-height: 0;
 }
-.studio-footer-strip {
-  border-top: 1px solid var(--border-hairline);
-  padding-top: 6px;
-  padding-bottom: 6px;
-}
 .studio-footer-toggle {
   display: inline-flex;
   align-items: center;
@@ -790,24 +789,125 @@ textarea:focus-visible,
   color: var(--ink-secondary);
   margin-right: auto;
 }
+
+/* Footer dropdowns open upward from the fixed action row. */
+.footer-action-menu {
+  position: relative;
+  flex-shrink: 0;
+}
+.footer-menu-trigger[aria-expanded='true'] {
+  background: var(--bg-surface-recessed);
+  border-color: var(--border-strong);
+}
+.footer-menu-chevron {
+  transition: transform 0.18s ease;
+}
+.footer-menu-trigger[aria-expanded='true'] .footer-menu-chevron {
+  transform: rotate(180deg);
+}
+.footer-menu-popover {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  z-index: 90;
+  width: min(348px, calc(100vw - 48px));
+  max-height: min(760px, calc(100vh - 150px));
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 16px;
+  background: var(--bg-surface-primary);
+  box-shadow: 0 18px 48px rgba(17, 18, 21, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  scrollbar-width: thin;
+}
+.footer-menu-group + .footer-menu-group {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-hairline);
+}
+.footer-menu-heading {
+  padding: 5px 8px 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-secondary);
+}
+.footer-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 42px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+.footer-menu-item:hover:not(:disabled),
+.footer-menu-item:focus-visible {
+  background: var(--bg-surface-recessed);
+}
+.footer-menu-item:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+.footer-menu-item-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border: 1px solid var(--border-hairline);
+  border-radius: 9px;
+  background: var(--bg-surface-primary);
+  color: var(--ink-secondary);
+}
+.footer-menu-item-copy {
+  min-width: 0;
+}
+.footer-menu-item-copy strong,
+.footer-menu-item-copy small {
+  display: block;
+}
+.footer-menu-item-copy strong {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.footer-menu-item-copy small {
+  margin-top: 1px;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--ink-secondary);
+}
+.footer-menu-note {
+  margin: 6px 2px 2px;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--bg-surface-recessed);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ink-secondary);
+}
 /* Spacer: keeps the last sheet row + checklist scrollable fully into
-   view above the fixed footer. FALLBACK heights only (measured ~120px
-   at 1920px with the compact 2-row footer, ~320px at 390px where it
-   wraps) — the Studio sets the real height inline from a
-   ResizeObserver on the footer (footerHeight + 34px), so this only
-   applies before the first measurement. Re-measure the fallback if
-   the footer contents change. */
+   view above the fixed footer. FALLBACK heights only — the Studio
+   sets the real height inline from a ResizeObserver on the footer
+   (footerHeight + 34px), so this only applies before first measure. */
 .studio-footer-spacer {
-  height: 150px;
+  height: 124px;
 }
 @media (max-width: 560px) {
   .studio-footer-spacer {
-    height: 320px;
+    height: 150px;
   }
   .studio-footer-row {
     padding: 8px 16px;
-    /* One scrollable line per row instead of 3–4 wrapped rows: the
-       footer drops from ~360px to ~130px tall on phones. */
     flex-wrap: nowrap;
   }
 }
@@ -874,7 +974,8 @@ textarea:focus-visible,
   .hero-btn-quiet,
   .hero-btn-dark,
   .hero-sample-btn,
-  .hero-input {
+  .hero-input,
+  .footer-menu-item {
     min-height: 44px;
   }
 }
@@ -936,23 +1037,24 @@ textarea:focus-visible,
     flex-wrap: nowrap !important;
     flex-shrink: 0;
   }
-  /* Footer export row: on phones the 10 export actions scroll as one
-     1074px line, burying Kiss SVG/DXF and Export PDF off-screen with
-     no affordance — the user turned Kiss Cut on and could not find the
-     export. The four essential actions (Print, Kiss SVG, Kiss DXF,
-     Export PDF — .footer-first) come first so they are visible
-     without swiping; the rest stays a swipe away. The export summary
-     duplicates the strip's and is hidden here to make room. */
+  /* Simplified footer on phones: summary hides, leaving Print +
+     Download + More + icon toggle in one row. Menus become a sheet
+     above the footer so they never clip off either edge. */
   .studio-footer .export-summary {
     display: none;
   }
-  .studio-footer-row--export .footer-first {
-    order: -1;
+  .footer-menu-popover {
+    position: fixed;
+    left: 16px;
+    right: 16px;
+    bottom: 142px;
+    width: auto;
+    max-height: calc(100vh - 190px);
   }
-  /* Collapsed strip: toggle text + Print + Export PDF measured 418px
-     in a 351px row at 375px, so Export was cut mid-word ("Export
-     100% P"). Icon-only toggle on phones saves ~75px and all three
-     fit without scrolling; the aria-label keeps the meaning. */
+  .studio-footer--collapsed .footer-menu-popover {
+    bottom: 96px;
+  }
+  /* Icon-only Quick-Edit toggle on phones; aria-label keeps meaning. */
   .studio-footer-toggle span {
     display: none;
   }
