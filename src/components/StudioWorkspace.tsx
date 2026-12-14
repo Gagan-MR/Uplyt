@@ -11,9 +11,7 @@ import {
   ChevronUp,
   Cloud,
   Copy,
-  Crop,
   Download,
-  Eye,
   FileText,
   Grid,
   Image as ImageIcon,
@@ -172,7 +170,11 @@ const FooterActionMenu: React.FC<{
   note?: string;
   disabled?: boolean;
   className?: string;
-}> = ({ label, icon, groups, note, disabled = false, className = '' }) => {
+  /** Footer menus open up; the header overflow menu opens down. */
+  placement?: 'up' | 'down';
+  /** Icon-only trigger (label becomes the accessible name). */
+  iconOnly?: boolean;
+}> = ({ label, icon, groups, note, disabled = false, className = '', placement = 'up', iconOnly = false }) => {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -223,15 +225,22 @@ const FooterActionMenu: React.FC<{
         className="btn-tactile footer-menu-trigger"
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-label={iconOnly ? label : undefined}
+        title={iconOnly ? label : undefined}
         disabled={disabled}
         onClick={() => setOpen((value) => !value)}
       >
         {icon}
-        {label}
-        <ChevronDown size={14} className="footer-menu-chevron" aria-hidden="true" />
+        {!iconOnly && label}
+        {!iconOnly && <ChevronDown size={14} className="footer-menu-chevron" aria-hidden="true" />}
       </button>
       {open && (
-        <div className="footer-menu-popover" role="menu" aria-label={label} onKeyDown={onMenuKeyDown}>
+        <div
+          className={`footer-menu-popover${placement === 'down' ? ' footer-menu-popover--down' : ''}`}
+          role="menu"
+          aria-label={label}
+          onKeyDown={onMenuKeyDown}
+        >
           {groups.map((group) => (
             <div className="footer-menu-group" key={group.label}>
               <div className="footer-menu-heading">{group.label}</div>
@@ -340,6 +349,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   // True when the last language switch left some text untranslated
   // (custom text with no table entry — kept exactly as-is, see picker).
   const [langUntranslated, setLangUntranslated] = useState(false);
+  // On labels too short to display safety icons, keep their optional
+  // picker collapsed until the user explicitly asks to add/edit icons.
+  const [safetyIconsOpen, setSafetyIconsOpen] = useState(false);
   const setData = (next: LabelData) => {
     setUndoStack((prev) => [...prev.slice(-19), data]);
     setRedoStack([]);
@@ -1029,7 +1041,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const handleMixFlavors = () => {
     const seed = (Math.random() * 0xffffffff) >>> 0;
     setMixSeed(seed);
-    setData(randomSampleForTemplate(initialTemplate, seed, data.language));
+    // Re-rolling sample content should not silently add or remove icons
+    // the user deliberately chose; generated samples start with none.
+    setData({
+      ...randomSampleForTemplate(initialTemplate, seed, data.language),
+      safetyIcons: data.safetyIcons || [],
+    });
     setExportNote('Mixed — every label on the sheet has a fresh random sample. Press again to re-mix.');
   };
 
@@ -1206,6 +1223,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
      transform geometry and clipped text in print). */
   const singleCardScale = Math.min(576 / preset.labelWidthMm, 486.4 / preset.labelHeightMm);
   const singlePrintZoom = (preset.labelWidthMm * 96) / 25.4 / (preset.labelWidthMm * singleCardScale);
+  const selectedSafetyIcons = data.safetyIcons || [];
+  const safetyIconsVisible = preset.labelHeightMm >= SAFETY_ICON_MIN_HEIGHT_MM;
+  const safetyPickerOpen = safetyIconsVisible || safetyIconsOpen;
 
   return (
     <div className="tactile-shell" style={{ paddingLeft: 24, paddingBottom: 26 }}>
@@ -1221,105 +1241,107 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         label={`LABEL ${preset.labelWidthMm} × ${preset.labelHeightMm} MM`}
         units={units}
       />
-      <header
-        style={{
-          padding: '5px 16px',
-          borderBottom: '1px solid var(--border-hairline)',
-          background: 'rgba(255,255,255,0.75)',
-          backdropFilter: 'blur(12px)',
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: 8,
-          alignItems: 'center',
-          justifyContent: 'space-between',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <button className="btn-tactile" style={{ padding: '6px 12px' }} onClick={onBackHome}>
+      {/* ONE header line: identity, the 4 steps, the view dock and the
+          secondary actions (overflow menu) share a single sticky bar.
+          The dock is one recessed segmented control — Single/Sheet,
+          Front/Back, Guides — no icons, no orange outlines. */}
+      <header className="studio-header">
+        <div className="studio-header-id">
+          <button className="btn-tactile studio-header-key" onClick={onBackHome} aria-label="Back to templates">
             <ArrowLeft size={15} /> Back
           </button>
-          <div>
-            {/* Template name first — this is the design the user opened,
-                not just the sheet preset. (Opening any template used to
-                show only the preset name here, so every open read the
-                same.) */}
-            <div style={{ fontWeight: 600, fontSize: 14 }}>{initialTemplate.title}</div>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)' }}>
-              {preset.name} · {preset.pageWidthMm}×{preset.pageHeightMm}mm · {activeCount}/{totalSlots} active slots
-              {batchActive ? ` · Batch ${serializedBatch.length} rows` : ''}
+          <div
+            className="studio-title-wrap"
+            title={`${initialTemplate.title} — ${preset.name} · ${preset.pageWidthMm}×${preset.pageHeightMm}mm · ${activeCount}/${totalSlots} active slots`}
+          >
+            <span className="studio-title">{initialTemplate.title}</span>
+            <span className="studio-subtitle">
+              {preset.name} · {activeCount}/{totalSlots} slots
+              {batchActive ? ` · Batch ${serializedBatch.length}` : ''}
               {duplexEnabled ? ' · Duplex' : ''}
-            </div>
+            </span>
           </div>
         </div>
 
-        <div className="hardware-dock">
+        <nav className="studio-steps" aria-label="Studio steps">
+          {(
+            [
+              ['1', 'Sheet', 'sheet'],
+              ['2', 'Content', 'content'],
+              ['3', 'Style', 'style'],
+              ['4', 'Print', 'print'],
+            ] as const
+          ).map(([num, label, tab]) => (
+            <button
+              key={num}
+              type="button"
+              className="studio-step"
+              aria-current={activeTab === tab ? 'step' : undefined}
+              onClick={() => setActiveTab(tab)}
+            >
+              <span className="step-num">{num}</span>
+              {label}
+            </button>
+          ))}
+        </nav>
+
+        <div className="hardware-dock" role="group" aria-label="Preview view">
+          <div className="dock-group" role="group" aria-label="Single label or full sheet">
+            <button
+              type="button"
+              className={`dock-btn ${viewMode === 'single' ? 'selected' : ''}`}
+              aria-pressed={viewMode === 'single'}
+              onClick={() => setViewMode('single')}
+              title="Single label zoom view"
+            >
+              Single
+            </button>
+            <button
+              type="button"
+              className={`dock-btn ${viewMode === 'sheet' ? 'selected' : ''}`}
+              aria-pressed={viewMode === 'sheet'}
+              onClick={() => setViewMode('sheet')}
+              title="Full sheet view"
+            >
+              Sheet
+            </button>
+          </div>
+          <span className="dock-divider" aria-hidden="true" />
+          <div className="dock-group" role="group" aria-label="Front or back side">
+            <button
+              type="button"
+              className={`dock-btn ${side === 'front' ? 'selected' : ''}`}
+              aria-pressed={side === 'front'}
+              onClick={() => setSide('front')}
+              title="Front side"
+            >
+              Front
+            </button>
+            <button
+              type="button"
+              className={`dock-btn ${side === 'back' ? 'selected' : ''}`}
+              aria-pressed={side === 'back'}
+              onClick={() => setSide('back')}
+              title="Back side (duplex)"
+            >
+              Back
+            </button>
+          </div>
+          <span className="dock-divider" aria-hidden="true" />
           <button
-            className={`dock-pill-btn ${viewMode === 'single' ? 'selected' : ''}`}
-            onClick={() => setViewMode('single')}
-            title="Single Label Zoom View"
-          >
-            <Eye size={14} /> Single
-          </button>
-          <button
-            className={`dock-pill-btn ${viewMode === 'sheet' ? 'selected' : ''}`}
-            onClick={() => setViewMode('sheet')}
-            title="Full Sheet Imposition View"
-          >
-            <Grid size={14} /> Sheet
-          </button>
-          <button
-            className={`dock-pill-btn ${side === 'front' ? 'selected' : ''}`}
-            onClick={() => setSide('front')}
-            title="Front side"
-          >
-            Front
-          </button>
-          <button
-            className={`dock-pill-btn ${side === 'back' ? 'selected' : ''}`}
-            onClick={() => setSide('back')}
-            title="Back side (duplex)"
-          >
-            Back
-          </button>
-          <button
-            className={`dock-pill-btn ${showCutGuides ? 'selected' : ''}`}
-            onClick={() => setShowCutGuides((v) => !v)}
-            title="Toggle Cut Guidelines"
+            type="button"
+            className={`dock-btn ${showCutGuides ? 'selected' : ''}`}
             aria-pressed={showCutGuides}
+            onClick={() => setShowCutGuides((v) => !v)}
+            title="Toggle cut guidelines"
           >
-            <Crop size={14} /> Guides
+            Guides
           </button>
         </div>
 
-      </header>
-
-      {/* The Studio's ONE navigation layer — Sheet → Content → Style →
-          Print. Each step opens its own inspector panel, including
-          Print; the fixed footer remains the quick-actions bar. */}
-      <nav className="progress-strip" aria-label="Studio steps">
-        {(
-          [
-            ['1', 'Sheet', 'sheet'],
-            ['2', 'Content', 'content'],
-            ['3', 'Style', 'style'],
-            ['4', 'Print', 'print'],
-          ] as const
-        ).map(([num, label, tab]) => (
+        <div className="studio-header-actions">
           <button
-            key={num}
-            type="button"
-            className="progress-step"
-            aria-current={activeTab === tab ? 'step' : undefined}
-            onClick={() => setActiveTab(tab)}
-          >
-            <span className="step-num">{num}</span>
-            {label}
-          </button>
-        ))}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginLeft: 'auto' }}>
-          <button
-            className="btn-tactile"
-            style={{ padding: '6px 12px' }}
+            className="btn-tactile studio-header-key studio-header-icon"
             onClick={undo}
             disabled={undoStack.length === 0}
             title="Undo last edit"
@@ -1328,8 +1350,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             <Undo2 size={15} />
           </button>
           <button
-            className="btn-tactile"
-            style={{ padding: '6px 12px' }}
+            className="btn-tactile studio-header-key studio-header-icon"
             onClick={redo}
             disabled={redoStack.length === 0}
             title="Redo"
@@ -1338,83 +1359,74 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             <Redo2 size={15} />
           </button>
           <button
-            className="btn-tactile"
-            style={{ padding: '6px 13px' }}
+            className="btn-tactile studio-header-key"
             onClick={() => setShowBatchModal(true)}
-            title="CSV Batch Mail-Merge, Mix & Match & Auto-Sequence"
+            title="CSV batch mail-merge, mix & match and auto-sequence"
           >
             <FileText size={15} /> Batch{batchActive ? ` (${serializedBatch.length})` : ''}
           </button>
-          <button
-            className="btn-tactile"
-            style={{ padding: '6px 13px' }}
-            onClick={() => setData(randomSampleForTemplate(initialTemplate, (Math.random() * 0xffffffff) >>> 0, data.language))}
-            title="Shuffle sample — fill this label with new random sample content"
-          >
-            <Shuffle size={15} /> Shuffle sample
-          </button>
-          {authUser ? (
-            <button
-              className="btn-tactile"
-              style={{ padding: '6px 13px' }}
-              onClick={() => {
-                setShowCloud((v) => !v);
-                if (!showCloud) void loadCloudPresets();
-              }}
-              title={authUser.email || 'Signed in'}
-            >
-              <Cloud size={15} />
-              <span
-                style={{
-                  width: 22,
-                  height: 22,
-                  aspectRatio: '1 / 1',
-                  flexShrink: 0,
-                  borderRadius: '50%',
-                  background: 'var(--step-1-obsidian)',
-                  color: '#FFFFFF',
-                  display: 'inline-grid',
-                  placeItems: 'center',
-                  fontSize: 11,
-                  fontWeight: 600,
-                }}
-              >
-                {(authUser.displayName || authUser.email || 'U').charAt(0).toUpperCase()}
-              </span>
-              {authUser.displayName ? authUser.displayName.split(' ')[0] : 'Cloud'}
-            </button>
-          ) : (
-            <button
-              className="btn-tactile"
-              style={{ padding: '6px 13px' }}
-              onClick={() => void handleSignIn()}
-              title={isFirebaseConfigured ? 'Sign in with Google to sync presets' : 'Sign in is not set up yet'}
-            >
-              <LogIn size={15} /> Sign in
-            </button>
-          )}
-          <button
-            className="btn-tactile"
-            style={{ padding: '6px 13px' }}
-            onClick={() => {
-              setShowCloud((v) => !v);
-              if (!showCloud) void loadCloudPresets();
-            }}
-          >
-            <Cloud size={15} /> Library{cloudPresets.length > 0 ? ` (${cloudPresets.length})` : ''}
-          </button>
-          <button
-            className="btn-tactile"
-            style={{ padding: '6px 13px' }}
-            onClick={() => setShowCalibration((v) => !v)}
-          >
-            <Sliders size={15} />
-            {calibration.xMm !== 0 || calibration.yMm !== 0
-              ? `Offset (${calibration.xMm}, ${calibration.yMm}mm)`
-              : 'Calibrate'}
-          </button>
+          <FooterActionMenu
+            label="More studio actions"
+            icon={<MoreHorizontal size={16} />}
+            iconOnly
+            placement="down"
+            className="studio-header-menu"
+            groups={[
+              {
+                label: 'Studio',
+                items: [
+                  {
+                    label: 'Shuffle sample',
+                    description: 'Fill this label with new random sample content',
+                    icon: <Shuffle size={16} />,
+                    onClick: () =>
+                      setData({
+                        ...randomSampleForTemplate(
+                          initialTemplate,
+                          (Math.random() * 0xffffffff) >>> 0,
+                          data.language,
+                        ),
+                        safetyIcons: data.safetyIcons || [],
+                      }),
+                  },
+                  ...(authUser
+                    ? []
+                    : [
+                        {
+                          label: 'Sign in',
+                          description: isFirebaseConfigured
+                            ? 'Sign in with Google to sync presets'
+                            : 'Sign in is not set up yet',
+                          icon: <LogIn size={16} />,
+                          onClick: () => void handleSignIn(),
+                        },
+                      ]),
+                  {
+                    label: `Library${cloudPresets.length > 0 ? ` (${cloudPresets.length})` : ''}`,
+                    description: authUser
+                      ? `Saved presets · ${authUser.email || 'signed in'}`
+                      : 'Saved cloud presets',
+                    icon: <Cloud size={16} />,
+                    onClick: () => {
+                      setShowCloud((v) => !v);
+                      if (!showCloud) void loadCloudPresets();
+                    },
+                  },
+                  {
+                    label:
+                      calibration.xMm !== 0 || calibration.yMm !== 0
+                        ? `Calibrate · offset (${calibration.xMm}, ${calibration.yMm}mm)`
+                        : 'Calibrate',
+                    description: 'Printer alignment offset',
+                    icon: <Sliders size={16} />,
+                    onClick: () => setShowCalibration((v) => !v),
+                  },
+                ],
+              },
+            ]}
+          />
         </div>
-      </nav>
+      </header>
 
       {firebaseNote && (
         <div className="studio-note" style={{ background: 'var(--bg-surface-primary)', borderBottom: '1px solid var(--border-hairline)', padding: '6px 20px', fontSize: 13, color: 'var(--ink-secondary)', display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between' }}>
@@ -1857,10 +1869,13 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               </div>
               {/* Language picker */}
               <div>
-                <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }} id="language-label">
-                  <Languages size={12} style={{ verticalAlign: -2, marginRight: 4 }} /> Label Language — हिंदी · मराठी · ગુજરાતી · தமிழ் · বাংলা · ಕನ್ನಡ in PDF
-                </span>
-                <div className="segmented-group" role="radiogroup" aria-labelledby="language-label" style={{ marginTop: 6, flexWrap: 'wrap' }}>
+                <div className="content-field-heading">
+                  <span id="language-label">
+                    <Languages size={12} aria-hidden="true" /> Label Language
+                  </span>
+                  <span className="content-field-heading-note">PDF-ready</span>
+                </div>
+                <div className="segmented-group language-picker" role="radiogroup" aria-labelledby="language-label">
                   {LANGUAGES.map((l) => (
                     <button
                       key={l.code}
@@ -1956,52 +1971,92 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   onChange={(e) => setData({ ...data, backText: e.target.value })}
                 />
               </div>
-              {/* Safety icons picker — separate from the text care picker */}
-              <div>
-                <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
-                  Vector Care &amp; Safety Icons — select up to 4 ({(data.safetyIcons || []).length}/{MAX_SAFETY_ICONS})
-                </span>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
-                  {SAFETY_ICONS.map((icon) => {
-                    const on = (data.safetyIcons || []).includes(icon.id);
-                    const full = (data.safetyIcons || []).length >= MAX_SAFETY_ICONS;
-                    return (
-                      <button
-                        key={icon.id}
-                        type="button"
-                        aria-pressed={on}
-                        disabled={!on && full}
-                        title={full && !on ? 'Maximum 4 safety icons — remove one to add another' : icon.label}
-                        onClick={() => {
-                          const cur = data.safetyIcons || [];
-                          setData({
-                            ...data,
-                            safetyIcons: on ? cur.filter((k) => k !== icon.id) : [...cur, icon.id].slice(0, MAX_SAFETY_ICONS),
-                          });
-                        }}
-                        style={{
-                          display: 'inline-flex', alignItems: 'center', gap: 6,
-                          fontSize: 12, fontWeight: 600, padding: '5px 10px', borderRadius: 9999,
-                          border: `1px solid ${on ? 'var(--accent-orange-solid)' : 'rgba(17,18,21,0.12)'}`,
-                          background: on ? 'var(--accent-orange-solid)' : '#FFFFFF',
-                          color: on ? '#FFFFFF' : 'var(--ink-primary)',
-                          cursor: !on && full ? 'not-allowed' : 'pointer', opacity: !on && full ? 0.45 : 1,
-                        }}
-                      >
-                        <SafetyIcon id={icon.id} size={16} />
-                        {icon.label}
-                      </button>
-                    );
-                  })}
+              {/* Safety icons are opt-in only: generated samples start with
+                  none. On short labels the picker stays collapsed because
+                  selected icons cannot appear in preview or PDF. */}
+              <div className="safety-icons-field">
+                <div className="content-field-heading">
+                  <span id="safety-icons-label">Vector Care &amp; Safety Icons</span>
+                  <span className="content-field-heading-note">
+                    Optional · {selectedSafetyIcons.length}/{MAX_SAFETY_ICONS}
+                  </span>
                 </div>
-                {(data.safetyIcons || []).length >= MAX_SAFETY_ICONS && (
-                  <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 6 }}>
-                    4 selected — remove one to add another.
+                <div className="safety-icons-summary">
+                  <span>
+                    {safetyIconsVisible
+                      ? 'None are added unless you select them.'
+                      : selectedSafetyIcons.length > 0
+                        ? `${selectedSafetyIcons.length} selected, but hidden on labels under ${SAFETY_ICON_MIN_HEIGHT_MM} mm tall.`
+                        : `Not shown on labels under ${SAFETY_ICON_MIN_HEIGHT_MM} mm tall.`}
+                  </span>
+                  <span className="safety-icons-actions">
+                    {selectedSafetyIcons.length > 0 && (
+                      <button
+                        type="button"
+                        className="safety-icons-text-button"
+                        onClick={() => setData({ ...data, safetyIcons: [] })}
+                      >
+                        Clear
+                      </button>
+                    )}
+                    {!safetyIconsVisible && (
+                      <button
+                        type="button"
+                        className="safety-icons-text-button"
+                        aria-expanded={safetyIconsOpen}
+                        aria-controls="safety-icons-picker"
+                        onClick={() => setSafetyIconsOpen((open) => !open)}
+                      >
+                        {safetyIconsOpen ? 'Hide' : selectedSafetyIcons.length > 0 ? 'Edit' : 'Add'}
+                      </button>
+                    )}
+                  </span>
+                </div>
+                {safetyPickerOpen && (
+                  <div id="safety-icons-picker" className="safety-icons-picker" role="group" aria-labelledby="safety-icons-label">
+                    {SAFETY_ICONS.map((icon) => {
+                      const on = selectedSafetyIcons.includes(icon.id);
+                      const replacesDietaryMark =
+                        (icon.id === 'veg' && selectedSafetyIcons.includes('non-veg')) ||
+                        (icon.id === 'non-veg' && selectedSafetyIcons.includes('veg'));
+                      const full = selectedSafetyIcons.length >= MAX_SAFETY_ICONS && !replacesDietaryMark;
+                      return (
+                        <button
+                          key={icon.id}
+                          type="button"
+                          aria-pressed={on}
+                          disabled={!on && full}
+                          title={!on && full ? 'Maximum 4 safety icons — remove one to add another' : icon.label}
+                          onClick={() => {
+                            let next: string[];
+                            if (on) {
+                              next = selectedSafetyIcons.filter((k) => k !== icon.id);
+                            } else {
+                              // Veg and Non-Veg are mutually exclusive.
+                              const withoutOpposite = selectedSafetyIcons.filter(
+                                (k) =>
+                                  !(icon.id === 'veg' && k === 'non-veg') &&
+                                  !(icon.id === 'non-veg' && k === 'veg'),
+                              );
+                              next = [...withoutOpposite, icon.id].slice(0, MAX_SAFETY_ICONS);
+                            }
+                            setData({ ...data, safetyIcons: next });
+                          }}
+                          className={`safety-icon-option${on ? ' is-selected' : ''}`}
+                        >
+                          <SafetyIcon id={icon.id} size={16} />
+                          {icon.label}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
-                {preset.labelHeightMm < SAFETY_ICON_MIN_HEIGHT_MM && (
-                  <div style={{ fontSize: 12, color: '#B45309', marginTop: 6 }}>
-                    Safety icons appear on labels ≥ 38 mm tall. Switch to a taller sheet preset to display selected icons.
+                {safetyPickerOpen && selectedSafetyIcons.length >= MAX_SAFETY_ICONS && (
+                  <div className="safety-icons-note">4 selected — remove one to add another.</div>
+                )}
+                {safetyPickerOpen && !safetyIconsVisible && (
+                  <div className="safety-icons-note safety-icons-note--warning">
+                    Selections stay hidden on this label. They will appear only if you switch to a layout at least {SAFETY_ICON_MIN_HEIGHT_MM} mm tall.
                   </div>
                 )}
               </div>

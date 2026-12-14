@@ -1,5 +1,5 @@
-import { LabelData, SHEET_PRESETS, StarterTemplate } from './sheetPresets';
-import { languageDef, SAFETY_ICON_MIN_HEIGHT_MM } from './labelExtras';
+import { LabelData, StarterTemplate } from './sheetPresets';
+import { languageDef } from './labelExtras';
 import type { LabelLanguage } from './labelExtras';
 
 /**
@@ -1022,6 +1022,9 @@ export function randomSampleForTemplate(
     mfgDate: randomMfgDate(rand),
     fssaiNumber: base.dietaryMark !== 'none' || base.fssaiNumber ? fssai : '',
     footerNote: pick(rand, pool.footer),
+    // Care/safety icons are opt-in only. A generated sample must never
+    // pre-apply them — especially on short labels where they cannot show.
+    safetyIcons: [],
   };
 
   // Size-aware titles for apparel (keeps "Kurta (M)"-style titles).
@@ -1170,24 +1173,6 @@ export function randomSampleForTemplate(
       data.subtitle = ls.subtitle;
       data.bodyText = ls.body;
       data.language = lang;
-    }
-  }
-
-  // Safety icons: seeded picks per category, only on labels >= 38 mm tall.
-  const presetForIcons = SHEET_PRESETS.find((s) => s.id === template.sheetId);
-  if (presetForIcons && presetForIcons.labelHeightMm >= SAFETY_ICON_MIN_HEIGHT_MM) {
-    const poolKey = TEMPLATE_POOL[template.id] ?? 'retail';
-    let candidates: string[] = [];
-    if (poolKey.startsWith('food')) candidates = ['veg', 'handmade', 'plant', 'allergen'];
-    else if (poolKey.startsWith('craft') || poolKey.startsWith('home') || poolKey === 'candle')
-      candidates = ['handmade', 'flame-safe', 'cruelty-free', 'plant'];
-    else if (poolKey.startsWith('beauty') || poolKey.startsWith('pharma'))
-      candidates = ['cruelty-free', 'plant', 'handmade', 'recycle'];
-    else if (poolKey.startsWith('apparel')) candidates = ['hand-wash', 'no-bleach', 'dry-flat', 'recycle'];
-    else if (poolKey.startsWith('farm')) candidates = ['plant', 'handmade', 'recycle'];
-    if (candidates.length > 0) {
-      const shuffled = [...candidates].sort(() => rand() - 0.5);
-      data.safetyIcons = shuffled.slice(0, 1 + Math.floor(rand() * 3));
     }
   }
 

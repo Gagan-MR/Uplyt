@@ -179,44 +179,191 @@ textarea:focus-visible,
 .stepped-segment:nth-child(5) { background: var(--step-5-alabaster); color: #181A1F; }
 .stepped-segment:hover { filter: brightness(1.06); }
 
-/* View dock — light, theme-matched: white capsule, hairline border,
-   recessed pills; the selected pill is white with a vermilion border,
-   the same selected language as the progress steps. */
-.hardware-dock {
-  display: inline-flex;
+/* --- Studio header: ONE sticky line ---
+   Identity · steps · view dock · actions. Secondary actions live in
+   the overflow (⋯) menu so the bar never wraps to a second row.
+   Solid background (no backdrop-filter) so the overflow popover can
+   be position:fixed on small screens without being clipped. */
+.studio-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px;
+  gap: 10px;
+  padding: 6px 12px;
   background: var(--bg-surface-primary);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-pill);
-  box-shadow: var(--shadow-tactile-raised);
+  border-bottom: 1px solid var(--border-hairline);
+  flex-wrap: nowrap;
+}
+.studio-header-id {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.studio-header .btn-tactile {
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 9px;
+  box-shadow: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.studio-header-icon {
+  width: 30px;
+  padding: 0 !important;
+}
+.studio-header-icon:disabled {
+  opacity: 0.4;
+  cursor: default;
+  transform: none;
+}
+.studio-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.studio-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.studio-subtitle {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.studio-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.studio-header-menu .footer-menu-trigger {
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+}
+.footer-menu-popover--down {
+  top: calc(100% + 8px);
+  bottom: auto;
+  width: min(320px, calc(100vw - 48px));
 }
 
-.dock-pill-btn {
-  height: 28px;
-  min-width: 0;
-  padding: 0 10px;
-  border-radius: var(--radius-pill);
-  border: 1px solid transparent;
+/* Steps — one recessed track, selected step is a dark key. */
+.studio-steps {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
   background: var(--bg-surface-recessed);
+  border-radius: 10px;
+  box-shadow: var(--shadow-tactile-recessed);
+  flex-shrink: 0;
+}
+.studio-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px 0 5px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
   color: var(--ink-secondary);
   font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  cursor: pointer;
   white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.studio-step:hover {
+  color: var(--ink-primary);
+}
+.studio-step .step-num {
+  width: 16px;
+  height: 16px;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  background: rgba(17, 18, 21, 0.08);
+  color: var(--ink-secondary);
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.studio-step[aria-current='step'] {
+  background: var(--step-1-obsidian);
+  color: #FFFFFF;
+  box-shadow: var(--shadow-tactile-raised);
+}
+.studio-step[aria-current='step'] .step-num {
+  background: rgba(255, 255, 255, 0.18);
+  color: #FFFFFF;
 }
 
-.dock-pill-btn.selected {
+/* View dock — simplified: one recessed segmented control holding
+   Single/Sheet, Front/Back and Guides. Plain words, no icons, no
+   orange outlines; the selected key is white and raised. */
+.hardware-dock {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  margin-left: auto;
+  background: var(--bg-surface-recessed);
+  border-radius: 10px;
+  box-shadow: var(--shadow-tactile-recessed);
+  flex-shrink: 0;
+}
+.dock-group {
+  display: inline-flex;
+  gap: 2px;
+}
+.dock-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 3px;
+  background: var(--border-strong);
+  flex-shrink: 0;
+}
+.dock-btn {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+.dock-btn:hover:not(.selected) {
+  color: var(--ink-primary);
+}
+.dock-btn.selected {
   background: #FFFFFF;
   color: var(--ink-primary);
-  border-color: var(--accent-orange-solid);
   box-shadow: var(--shadow-tactile-raised);
+}
+.studio-step:focus-visible,
+.dock-btn:focus-visible {
+  outline: 2px solid var(--accent-orange-glow);
+  outline-offset: 1px;
 }
 
 /* Tactile Card & Calibration Ruler */
@@ -340,6 +487,116 @@ textarea:focus-visible,
   box-shadow: var(--shadow-tactile-raised);
 }
 
+/* Content-panel field headings + language picker. Seven languages use a
+   deliberate 4 + 3 grid: every cell is the same width, so the second row
+   cannot collapse into two widely separated orphans. */
+.content-field-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+.content-field-heading > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.content-field-heading-note {
+  flex: 0 0 auto;
+  color: var(--ink-tertiary, var(--ink-secondary));
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.language-picker {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 6px;
+}
+.language-picker .segmented-option {
+  min-width: 0;
+  padding-right: 4px;
+  padding-left: 4px;
+  white-space: nowrap;
+}
+
+/* Optional care/safety icons. The summary remains visible, while the
+   full picker is collapsed on labels too short to display the icons. */
+.safety-icons-summary {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 5px;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.safety-icons-actions {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 10px;
+}
+.safety-icons-text-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-orange-solid);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.safety-icons-text-button:hover {
+  text-decoration: underline;
+}
+.safety-icons-text-button:focus-visible {
+  outline: 2px solid var(--accent-orange-solid);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+.safety-icons-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.safety-icon-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid rgba(17, 18, 21, 0.12);
+  border-radius: 9999px;
+  background: #fff;
+  color: var(--ink-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.safety-icon-option.is-selected {
+  border-color: var(--accent-orange-solid);
+  background: var(--accent-orange-solid);
+  color: #fff;
+}
+.safety-icon-option:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.safety-icons-note {
+  margin-top: 6px;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.safety-icons-note--warning {
+  color: #b45309;
+}
+
 /* --- Sheet slot add/remove affordances --- */
 /* Remove (×) on a filled slot: hidden until hover/focus so the sheet stays
    clean; always visible on touch, where there is no hover. */
@@ -395,59 +652,13 @@ textarea:focus-visible,
   }
 }
 
-/* --- Studio progress strip + sticky export bar --- */
-.progress-strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 5px 16px;
-  background: var(--bg-surface-primary);
-  border-bottom: 1px solid var(--border-hairline);
-  overflow-x: auto;
-  /* The Studio's only navigation layer — sticky at the top while the
-     long inspector scrolls, so the steps are always reachable. */
-  position: sticky;
-  top: 0;
-  z-index: 40;
-}
-.progress-step {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 32px;
-  padding: 5px 10px 5px 5px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border-hairline);
-  background: var(--bg-surface-primary);
-  color: var(--ink-secondary);
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
-}
-.progress-step .step-num {
-  width: 20px;
-  height: 20px;
-  aspect-ratio: 1 / 1;
-  border-radius: 50%;
-  background: var(--bg-surface-recessed);
-  color: var(--ink-primary);
-  display: grid;
-  place-items: center;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  flex-shrink: 0;
-}
-.progress-step[aria-current='step'] {
-  border-color: var(--accent-orange-solid);
-  color: var(--ink-primary);
-}
-.progress-step[aria-current='step'] .step-num {
-  background: var(--accent-orange-text);
-  color: #FFFFFF;
+@media (max-width: 1400px) {
+  .studio-subtitle {
+    display: none;
+  }
+  .studio-title-wrap {
+    max-width: 220px;
+  }
 }
 
 /* --- Studio inspector panels: Layout + Print --- */
@@ -966,10 +1177,10 @@ textarea:focus-visible,
 @media (hover: none) {
   .btn-tactile,
   .btn-vermilion,
-  .dock-pill-btn,
+  .dock-btn,
   .preset-option,
   .segmented-option,
-  .progress-step,
+  .studio-step,
   .hero-btn-primary,
   .hero-btn-quiet,
   .hero-btn-dark,
@@ -986,37 +1197,34 @@ textarea:focus-visible,
   .header-nav-link {
     display: none;
   }
-  /* Studio dock: 5 controls at 44px targets measured 350px wide in a
-     318px slot (shell 24px ruler gutter + header padding), 8px past the
-     390px viewport. Tighten the pills and let the dock scroll internally
-     rather than overflowing the page. */
-  .hardware-dock {
-    max-width: 100%;
+  /* Studio header stays ONE line on phones: it scrolls sideways
+     (same pattern the steps strip used) instead of wrapping into a
+     tall stack. The overflow popover is fixed so the scroll
+     container never clips it. */
+  .studio-header {
     overflow-x: auto;
     scrollbar-width: none;
   }
-  /* Progress strip: on phones the steps + main actions must scroll
-     sideways in one row instead of stacking into a tall block. The
-     actions div crushes to its min-content width (~97px) and wraps its
-     buttons into a 446px-tall stack that stretches every step with it,
-     so the strip's children must not shrink. */
-  .progress-strip {
-    flex-wrap: nowrap;
-    align-items: center;
-  }
-  .progress-strip > * {
-    flex-shrink: 0;
-  }
-  .hardware-dock::-webkit-scrollbar {
+  .studio-header::-webkit-scrollbar {
     display: none;
   }
-  .dock-pill-btn {
-    min-width: 40px;
-    /* 5 pills measured 359px wide in a 343px dock at 375px — the
-       Guides pill was cut 16px. 2px less side padding per pill
-       (20px total) makes the whole dock fit without scrolling. */
-    padding: 0 8px;
+  .studio-header > * {
     flex-shrink: 0;
+  }
+  .studio-subtitle {
+    display: none;
+  }
+  .studio-title-wrap {
+    max-width: 150px;
+  }
+  .studio-header-menu .footer-menu-popover--down {
+    position: fixed;
+    top: 58px;
+    bottom: auto;
+    right: 12px;
+    left: auto;
+    width: min(320px, calc(100vw - 24px));
+    max-height: calc(100vh - 120px);
   }
   /* Studio toolbar: on phones the 10 action pills + checklist + qty
      wrap into 5 rows (~313px at 375px) and push the sheet below the
@@ -1093,7 +1301,6 @@ textarea:focus-visible,
   .tactile-shell > .live-rulers,
   .tactile-shell > header,
   .tactile-shell aside,
-  .tactile-shell .progress-strip,
   .tactile-shell > .studio-toolbar,
   .tactile-shell > .studio-note,
   .tactile-shell > .studio-scan-report,
