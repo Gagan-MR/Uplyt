@@ -13,6 +13,7 @@ import {
   generateQrDataUrl,
 } from './barcodeVector';
 import { paletteColor } from './labelExtras';
+import { RgbPixels, encodeGif, encodeTiff } from './formatEncoders';
 
 export const DPI = 300;
 /** Mini/Bluetooth thermal heads: 203 dpi = 8 dots per millimetre. */
@@ -179,17 +180,18 @@ async function pngBlobWithDpi(blob: Blob, dpi: number): Promise<Blob> {
 }
 
 /**
- * Render the current single label to a PNG. The default is the existing
- * transparent 300 DPI export; mini-thermal passes an exact dot size and
- * monochrome thresholding through this same renderer, so the printer-app
- * image carries the same brand/title/meta/body/footer/code layout as the
- * other PNG exports instead of a second, divergent drawing.
+ * Render the current single label to a canvas. The default size is the
+ * 300 DPI export size; mini-thermal passes an exact dot size and
+ * monochrome thresholding through this same renderer, so every image
+ * format (PNG, JPEG, WebP, AVIF, GIF, TIFF, mini-thermal PNG) carries
+ * the same brand/title/meta/body/footer/code layout instead of a
+ * second, divergent drawing.
  */
-export async function renderLabelPngBlob(
+export async function renderLabelCanvas(
   preset: SheetPreset,
   inputData: LabelData,
   options: RenderLabelPngOptions = {}
-): Promise<Blob> {
+): Promise<HTMLCanvasElement> {
   const thermal = Boolean(options.monochrome);
   const data: LabelData = thermal
     ? {
@@ -453,6 +455,15 @@ export async function renderLabelPngBlob(
   }
 
   if (thermal) thresholdToBlackWhite(ctx, w, h);
+  return canvas;
+}
+
+export async function renderLabelPngBlob(
+  preset: SheetPreset,
+  inputData: LabelData,
+  options: RenderLabelPngOptions = {}
+): Promise<Blob> {
+  const canvas = await renderLabelCanvas(preset, inputData, options);
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
   if (!blob) throw new Error('PNG export failed.');
   return options.pngDpi ? pngBlobWithDpi(blob, options.pngDpi) : blob;
@@ -461,6 +472,102 @@ export async function renderLabelPngBlob(
 export async function exportLabelPng(preset: SheetPreset, data: LabelData): Promise<void> {
   const blob = await renderLabelPngBlob(preset, data);
   downloadBlob(blob, `Uplyt-${slug(data.title)}-${preset.code}-300dpi.png`);
+}
+
+/** Single-label image formats beyond PNG/SVG (see Export Files panel).
+ * RAW is deliberately absent: it is camera sensor data, a rendered
+ * label has none, and Uplyt never fabricates a file. TIFF (lossless,
+ * uncompressed) is the archival equivalent offered instead. */
+export type LabelImageFormat = 'jpeg' | 'webp' | 'avif' | 'gif' | 'tiff' | 'html';
+
+export interface LabelFormatExportResult {
+  format: LabelImageFormat;
+  filename: string;
+  width: number;
+  height: number;
+  bytes: number;
+}
+
+const FORMAT_META: Record<
+  LabelImageFormat,
+  { label: string; ext: string; mime: string; quality?: number }
+> = {
+  jpeg: { label: 'JPEG', ext: 'jpg', mime: 'image/jpeg', quality: 0.92 },
+  webp: { label: 'WebP', ext: 'webp', mime: 'image/webp', quality: 0.92 },
+  avif: { label: 'AVIF', ext: 'avif', mime: 'image/avif', quality: 0.85 },
+  gif: { label: 'GIF', ext: 'gif', mime: 'image/gif' },
+  tiff: { label: 'TIFF', ext: 'tiff', mime: 'image/tiff' },
+  html: { label: 'HTML', ext: 'html', mime: 'text/html' },
+};
+
+/** Composite the rendered label over white paper. JPEG/GIF/TIFF here
+ * carry no alpha channel, so transparent pixels must become paper,
+ * not black (the canvas default when alpha is dropped). */
+function whiteCompositedCanvas(source: HTMLCanvasElement): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = source.width;
+  canvas.height = source.height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas is not available in this browser.');
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(source, 0, 0);
+  return canvas;
+}
+
+function canvasPixels(canvas: HTMLCanvasElement): RgbPixels {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas is not available in this browser.');
+  const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  return { width: canvas.width, height: canvas.height, data: image.data };
+}
+
+/**
+ * Download the current label in one of the extra formats, rendered
+ * through the shared canvas renderer at 300 DPI (HTML is vector: the
+ * standalone SVG artwork at true millimetre size).
+ *
+ * JPEG/WebP/AVIF go through canvas.toBlob — but browsers silently
+ * fall back to PNG for types they cannot encode, so the returned
+ * blob's type is checked and an unsupported format fails loudly
+ * instead of handing over a PNG named .avif.
+ */
+export async function exportLabelFormat(
+  preset: SheetPreset,
+  data: LabelData,
+  format: LabelImageFormat
+): Promise<LabelFormatExportResult> {
+  const meta = FORMAT_META[format];
+  const filename = `Uplyt-${slug(data.title)}-${preset.code}-300dpi.${meta.ext}`;
+  let blob: Blob;
+  let width = mmToPx(preset.labelWidthMm);
+  let height = mmToPx(preset.labelHeightMm);
+
+  if (format === 'html') {
+    blob = new Blob([await buildLabelHtml(preset, data)], { type: 'text/html' });
+  } else {
+    const rendered = await renderLabelCanvas(preset, data);
+    width = rendered.width;
+    height = rendered.height;
+    if (format === 'gif' || format === 'tiff') {
+      const pixels = canvasPixels(whiteCompositedCanvas(rendered));
+      blob = format === 'gif' ? encodeGif(pixels) : encodeTiff(pixels, DPI);
+    } else {
+      // JPEG has no alpha; WebP/AVIF keep the PNG export's transparency.
+      const canvas = format === 'jpeg' ? whiteCompositedCanvas(rendered) : rendered;
+      const encoded = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, meta.mime, meta.quality)
+      );
+      if (!encoded || encoded.type !== meta.mime) {
+        throw new Error(
+          `${meta.label} export is not supported in this browser — it cannot encode ${meta.label}. Try PNG, JPEG or WebP instead.`
+        );
+      }
+      blob = encoded;
+    }
+  }
+  downloadBlob(blob, filename);
+  return { format, filename, width, height, bytes: blob.size };
 }
 
 export interface MiniThermalPng {
@@ -576,10 +683,12 @@ export async function exportLabelsToZip(
 }
 
 /**
- * Build a standalone vector SVG for the single label and download it.
- * Text is real <text> (not outlines); barcode / QR is embedded as a data-URL <image>.
+ * Build a standalone vector SVG for the single label. Text is real
+ * <text> (not outlines); barcode / QR is embedded as a data-URL <image>.
+ * Shared by the SVG download and the standalone HTML download, so both
+ * carry identical artwork.
  */
-export async function exportLabelSvg(preset: SheetPreset, data: LabelData): Promise<void> {
+export async function buildLabelSvg(preset: SheetPreset, data: LabelData): Promise<string> {
   const w = preset.labelWidthMm;
   const h = preset.labelHeightMm;
   const ink = data.monochromeThermal ? '#000000' : data.textColor || '#111215';
@@ -628,5 +737,49 @@ ${data.bodyText && h >= 32 ? `<text x="${pad}" y="${pad + 15}" font-size="6.5" f
 ${codeEl}
 ${footer ? `<text x="${pad}" y="${h - pad}" font-family="'JetBrains Mono', monospace" font-size="5.8" font-weight="600" fill="${ink}">${escapeXml(footer)}</text>` : ''}
 </svg>`;
+  return svg;
+}
+
+export async function exportLabelSvg(preset: SheetPreset, data: LabelData): Promise<void> {
+  const svg = await buildLabelSvg(preset, data);
   downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), `Uplyt-${slug(data.title)}-${preset.code}.svg`);
+}
+
+/**
+ * Standalone HTML label: the same SVG artwork inline, sized in true
+ * millimetres with print CSS (@page exactly the label size, no
+ * margins), zero external requests — it opens and prints offline in
+ * any browser. The xmlns is dropped for the inline copy (the HTML
+ * parser supplies the SVG namespace), so the file contains no URLs
+ * at all besides any the user typed into the label text itself.
+ */
+export async function buildLabelHtml(preset: SheetPreset, data: LabelData): Promise<string> {
+  const w = preset.labelWidthMm;
+  const h = preset.labelHeightMm;
+  const svg = (await buildLabelSvg(preset, data)).replace(' xmlns="http://www.w3.org/2000/svg"', '');
+  const title = escapeXml(data.title || 'Uplyt label');
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title} — ${w}×${h}mm label</title>
+<style>
+  @page { size: ${w}mm ${h}mm; margin: 0; }
+  html, body { margin: 0; padding: 0; background: #ffffff; }
+  .label { width: ${w}mm; height: ${h}mm; overflow: hidden; background: #ffffff; }
+  .label svg { display: block; width: 100%; height: 100%; }
+  @media screen {
+    body { display: grid; place-items: center; min-height: 100vh; background: #f6f7f9; }
+    .label { box-shadow: 0 8px 32px rgba(17, 18, 21, 0.16); }
+  }
+</style>
+</head>
+<body>
+<div class="label">
+${svg}
+</div>
+</body>
+</html>
+`;
 }

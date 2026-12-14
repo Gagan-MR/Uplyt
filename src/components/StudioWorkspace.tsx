@@ -73,6 +73,8 @@ import {
   labelOutlinePath,
 } from '../engine/kissCutExport';
 import {
+  LabelImageFormat,
+  exportLabelFormat,
   exportLabelPng,
   exportLabelSvg,
   exportLabelsToZip,
@@ -721,6 +723,31 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       await exportLabelSvg(preset, data);
     } catch {
       setExportNote('SVG export failed in this browser — please try again.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  /** Extra single-label formats (JPEG/WebP/AVIF/GIF/TIFF/HTML) at
+   * 300 DPI through the shared canvas renderer. A format this browser
+   * cannot encode fails with an honest note — never a renamed PNG. */
+  const handleExportFormat = async (format: LabelImageFormat) => {
+    setIsExporting(true);
+    setExportNote('');
+    try {
+      const result = await exportLabelFormat(preset, data, format);
+      const kb = Math.max(1, Math.round(result.bytes / 1024));
+      setExportNote(
+        format === 'html'
+          ? `HTML label downloaded (${preset.labelWidthMm}×${preset.labelHeightMm}mm, ${kb} KB) — opens offline in any browser and prints at true size.`
+          : `${format.toUpperCase()} label downloaded (${result.width}×${result.height}px at 300 DPI, ${kb} KB).`
+      );
+    } catch (err) {
+      setExportNote(
+        err instanceof Error && err.message.includes('not supported')
+          ? err.message
+          : `${format.toUpperCase()} export failed in this browser — please try again.`
+      );
     } finally {
       setIsExporting(false);
     }
@@ -2840,22 +2867,41 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               <section className="studio-panel-section" aria-label="Export files">
                 <div>
                   <h3>Export Files</h3>
-                  <p>PDF is the print-ready sheet. PNG, SVG and ZIP export the label artwork.</p>
+                  <p>PDF is the print-ready sheet. The formats below export the single label artwork at 300 DPI (SVG and HTML are vector, true millimetre size).</p>
                 </div>
                 <button type="button" className="btn-vermilion studio-panel-primary" onClick={() => void handleExportPdf()} disabled={isExporting}>
                   <Download size={15} /> {isExporting ? 'Rendering…' : `Export 100% PDF (${labelCount})`}
                 </button>
                 <div className="studio-action-grid studio-action-grid--three">
-                  <button type="button" className="btn-tactile" onClick={() => void handleExportPng()} disabled={isExporting}>
-                    <ImageIcon size={14} /> PNG 300 DPI
+                  <button type="button" className="btn-tactile" onClick={() => void handleExportPng()} disabled={isExporting} title="PNG at 300 DPI, transparent background">
+                    <ImageIcon size={14} /> PNG
                   </button>
-                  <button type="button" className="btn-tactile" onClick={() => void handleExportSvg()} disabled={isExporting}>
+                  <button type="button" className="btn-tactile" onClick={() => void handleExportFormat('jpeg')} disabled={isExporting} title="JPEG at 300 DPI, white background">
+                    <ImageIcon size={14} /> JPEG
+                  </button>
+                  <button type="button" className="btn-tactile" onClick={() => void handleExportFormat('webp')} disabled={isExporting} title="WebP at 300 DPI">
+                    <ImageIcon size={14} /> WebP
+                  </button>
+                  <button type="button" className="btn-tactile" onClick={() => void handleExportFormat('avif')} disabled={isExporting} title="AVIF at 300 DPI (where this browser can encode it)">
+                    <ImageIcon size={14} /> AVIF
+                  </button>
+                  <button type="button" className="btn-tactile" onClick={() => void handleExportFormat('gif')} disabled={isExporting} title="GIF at 300 DPI, 256 colours">
+                    <ImageIcon size={14} /> GIF
+                  </button>
+                  <button type="button" className="btn-tactile" onClick={() => void handleExportSvg()} disabled={isExporting} title="Vector SVG at true millimetre size">
                     <FileText size={14} /> SVG
                   </button>
-                  <button type="button" className="btn-tactile" onClick={() => void handleExportZip()} disabled={isExporting}>
+                  <button type="button" className="btn-tactile" onClick={() => void handleExportFormat('tiff')} disabled={isExporting} title="TIFF at 300 DPI, lossless uncompressed — the archival format">
+                    <ImageIcon size={14} /> TIFF
+                  </button>
+                  <button type="button" className="btn-tactile" onClick={() => void handleExportFormat('html')} disabled={isExporting} title="Standalone HTML label — opens offline, prints at true size">
+                    <FileText size={14} /> HTML
+                  </button>
+                  <button type="button" className="btn-tactile" onClick={() => void handleExportZip()} disabled={isExporting} title="All labels as 300 DPI PNGs in one .zip">
                     <Download size={14} /> ZIP
                   </button>
                 </div>
+                <p className="studio-panel-note">No RAW download: RAW is camera sensor data and a generated label has none — TIFF is the lossless archival equivalent.</p>
               </section>
 
               <section className="studio-panel-section" aria-label="Mini thermal printer">
