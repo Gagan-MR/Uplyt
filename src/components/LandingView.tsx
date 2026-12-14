@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { ArrowRight, ChevronDown, Crop, Dices, Printer, Search, Sparkles, Upload } from 'lucide-react';
+import { ArrowRight, ChevronDown, Crop, Dices, Lock, Printer, Search, Upload } from 'lucide-react';
 import { LabelData, SHEET_PRESETS, STARTER_TEMPLATES, StarterTemplate } from '../engine/sheetPresets';
 import { randomHeroSample, randomSampleChips, randomSampleForTemplate } from '../engine/randomSamples';
 import { LabelPreview } from './LabelPreview';
@@ -499,7 +499,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
           maxWidth: 1200,
           width: '100%',
           margin: '0 auto',
-          padding: '12px 24px',
+          padding: '8px 24px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -514,236 +514,232 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
             style={{
               fontFamily: 'var(--font-mono)',
               fontSize: 11,
-              color: 'var(--ink-secondary)',
-              background: 'var(--bg-surface-recessed)',
-              padding: '3px 8px',
-              borderRadius: 999,
+              letterSpacing: '0.04em',
+              color: 'var(--ink-muted)',
+              borderLeft: '1px solid var(--border-strong)',
+              paddingLeft: 12,
               whiteSpace: 'nowrap',
             }}
           >
-            {STARTER_TEMPLATES.length} templates · Local-First
+            {STARTER_TEMPLATES.length} templates · Local-first
           </span>
         </div>
         <nav style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <a href="#templates" className="header-nav-link" style={{ textDecoration: 'none', color: 'var(--ink-secondary)', fontSize: 14, fontWeight: 500, padding: '8px 12px' }}>
+          <a href="#templates" className="header-nav-link" style={{ textDecoration: 'none', color: 'var(--ink-secondary)', fontSize: 13.5, fontWeight: 500, padding: '8px 10px' }}>
             Templates
           </a>
-          <a href="#presets" className="header-nav-link" style={{ textDecoration: 'none', color: 'var(--ink-secondary)', fontSize: 14, fontWeight: 500, padding: '8px 12px' }}>
+          <a href="#presets" className="header-nav-link" style={{ textDecoration: 'none', color: 'var(--ink-secondary)', fontSize: 13.5, fontWeight: 500, padding: '8px 10px' }}>
             Presets
           </a>
-          <a href="#how-it-prints" className="header-nav-link" style={{ textDecoration: 'none', color: 'var(--ink-secondary)', fontSize: 14, fontWeight: 500, padding: '8px 12px' }}>
+          <a href="#how-it-prints" className="header-nav-link" style={{ textDecoration: 'none', color: 'var(--ink-secondary)', fontSize: 13.5, fontWeight: 500, padding: '8px 10px' }}>
             How It Prints
           </a>
-          <a href="#faq" className="header-nav-link" style={{ textDecoration: 'none', color: 'var(--ink-secondary)', fontSize: 14, fontWeight: 500, padding: '8px 12px' }}>
+          <a href="#faq" className="header-nav-link" style={{ textDecoration: 'none', color: 'var(--ink-secondary)', fontSize: 13.5, fontWeight: 500, padding: '8px 10px' }}>
             FAQ
           </a>
           {onOpenCropper && (
             <button
-              className="btn-tactile"
-              style={{ padding: '6px 12px', fontSize: 12 }}
+              className="hero-btn-quiet"
               onClick={onOpenCropper}
               title="Crop marketplace shipping PDFs to 4×6 thermal or 4-up A4 — 100% local"
             >
               <Crop size={15} /> Label Cropper
             </button>
           )}
-          <button className="btn-vermilion" onClick={() => onOpenStudio()}>
-            Open Studio <ArrowRight size={16} />
+          <button className="hero-btn-primary hero-btn-primary--nav" onClick={() => onOpenStudio()}>
+            Open Studio <ArrowRight size={15} />
           </button>
         </nav>
       </header>
 
-      <main style={{ maxWidth: 1200, width: '100%', margin: '0 auto', padding: '8px 24px 24px' }}>
-        {/* Hero — one job: make a label in seconds */}
+      <main style={{ maxWidth: 1200, width: '100%', margin: '0 auto', padding: '6px 24px 24px' }}>
+        {/* Hero — one job: make a label in seconds. Instrument-panel
+            layout: copy + generator left, live preview right, both
+            columns ending on the same line; quick-pick templates as a
+            divided spec strip under the grid (never orphaned chips). */}
         <section className="hero-grid">
-          <div>
-            <div
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 8,
-                padding: '5px 12px',
-                borderRadius: 999,
-                background: 'var(--bg-surface-primary)',
-                border: '1px solid var(--border-hairline)',
-                boxShadow: 'var(--shadow-tactile-raised)',
-                fontSize: 12,
-                fontFamily: 'var(--font-mono)',
-                color: 'var(--ink-secondary)',
-                marginBottom: 12,
-              }}
-            >
-              <Sparkles size={13} color="var(--accent-orange-solid)" />
-              MAKE IT · PRINT IT · PEEL IT
+          <div className="hero-copy-col">
+            <div className="hero-eyebrow">
+              <span className="hero-eyebrow-mark" aria-hidden="true" />
+              Make it · Print it · Peel it
             </div>
-            <h1
-              style={{
-                fontSize: 'clamp(34px, 3.4vw, 46px)',
-                fontWeight: 600,
-                letterSpacing: '-0.035em',
-                lineHeight: 1.05,
-                margin: '0 0 12px 0',
-              }}
-            >
-              Make a label. Print it at true size.
+            <h1 className="hero-title">
+              <span>Make a label.</span>
+              <span>Print it at true size.</span>
             </h1>
-            <p style={{ fontSize: 15, lineHeight: 1.5, color: 'var(--ink-secondary)', margin: '0 0 16px 0', maxWidth: 540 }}>
-              Uplyt turns a product name, an MRP and a barcode into exact-millimetre sheets — FSSAI
-              food labels, UPI and WhatsApp QR stickers, FNSKU tags and courier labels — all
-              rendered in your browser. Nothing uploads.
+            <p className="hero-sub">
+              Uplyt turns a product name, an MRP and a barcode into exact-millimetre sheets —
+              FSSAI labels, UPI &amp; WhatsApp QR stickers, FNSKU and courier labels.
             </p>
 
             {/* Instant generator — 3 fields, one button */}
-            <div className="tactile-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                <div style={{ fontWeight: 600, fontSize: 15 }}>Make a label right now</div>
-                <button type="button" className="btn-tactile" style={{ padding: '5px 11px', fontSize: 12, minHeight: 32 }} onClick={surpriseMe} aria-label="Surprise me — random sample">
+            <div className="hero-card hero-form">
+              <div className="hero-form-head">
+                <div className="hero-form-title">Make a label right now</div>
+                <button type="button" className="hero-text-btn" onClick={surpriseMe} aria-label="Surprise me — random sample">
                   <Dices size={15} /> Surprise me
                 </button>
               </div>
-              {/* 1-tap sample chips — random per load, never fixed names */}
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                <span style={{ fontSize: 12, color: 'var(--ink-secondary)', alignSelf: 'center' }}>1-tap sample:</span>
-                {sampleChips.map((c, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    className="btn-tactile"
-                    style={{ padding: '5px 10px', fontSize: 11.5, minHeight: 30 }}
-                    onClick={() => {
-                      setBrand(c.brand);
-                      setProduct(c.title);
-                      setMrp(c.mrp);
-                    }}
-                  >
-                    {c.title} · ₹{c.mrp}
-                  </button>
-                ))}
-              </div>
-              <div className="hero-fields">
-              <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)', minWidth: 0 }}>
-                Brand / Store Name
-                <input className="input-recessed-box" style={{ marginTop: 6 }} value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="e.g. Your Brand Co." />
-              </label>
-              <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)', minWidth: 0 }}>
-                Product
-                <input className="input-recessed-box" style={{ marginTop: 6 }} value={product} onChange={(e) => setProduct(e.target.value)} placeholder="e.g. Roasted Almond Butter" />
-              </label>
-              </div>
-              <div className="hero-fields">
-              <label style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)', minWidth: 0 }}>
-                MRP (Rs.) — optional
-                <input className="input-recessed-box" style={{ marginTop: 6 }} value={mrp} onChange={(e) => setMrp(e.target.value)} placeholder="e.g. 299" inputMode="numeric" />
-              </label>
-              {/* Logo upload — client-side only, same field the Studio uses */}
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)', marginBottom: 6 }}>Logo — optional</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <input
-                  ref={logoInputRef}
-                  type="file"
-                  accept="image/*"
-                  style={{ display: 'none' }}
-                  aria-label="Upload a logo for the label"
-                  onChange={(e) => {
-                    onLogoFile(e.target.files?.[0]);
-                    e.target.value = '';
-                  }}
-                />
-                <button type="button" className="btn-tactile" style={{ padding: '6px 12px', fontSize: 12, minHeight: 32 }} onClick={() => logoInputRef.current?.click()}>
-                  <Upload size={15} /> {logoDataUrl ? 'Change logo' : 'Upload logo'}
-                </button>
-                {logoDataUrl && (
-                  <>
-                    <img src={logoDataUrl} alt="Uploaded logo" style={{ height: 28, width: 'auto', maxWidth: 72, objectFit: 'contain' }} />
-                    <button type="button" className="btn-tactile" style={{ padding: '6px 12px', fontSize: 12, minHeight: 32 }} onClick={() => setLogoDataUrl(undefined)}>
-                      Remove
+              {/* 1-tap samples — random per load, never fixed names.
+                  Equal cells in a 2×2 grid: no ragged chip wrap. */}
+              <div className="hero-samples">
+                <span className="hero-label">1-tap sample</span>
+                <div className="hero-sample-grid">
+                  {sampleChips.map((c, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      className="hero-sample-btn"
+                      title={`${c.title} · ₹${c.mrp}`}
+                      onClick={() => {
+                        setBrand(c.brand);
+                        setProduct(c.title);
+                        setMrp(c.mrp);
+                      }}
+                    >
+                      <span className="hero-sample-name">{c.title}</span>
+                      <span className="hero-sample-price">₹{c.mrp}</span>
                     </button>
-                  </>
-                )}
-                <span style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>Stays on this device.</span>
+                  ))}
                 </div>
               </div>
+              <div className="hero-fields-wrap">
+                <div className="hero-fields">
+                  <label className="hero-field">
+                    <span className="hero-label">Brand / Store Name</span>
+                    <input className="hero-input" value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="e.g. Your Brand Co." />
+                  </label>
+                  <label className="hero-field">
+                    <span className="hero-label">Product</span>
+                    <input className="hero-input" value={product} onChange={(e) => setProduct(e.target.value)} placeholder="e.g. Roasted Almond Butter" />
+                  </label>
+                </div>
+                <div className="hero-fields">
+                  <label className="hero-field">
+                    <span className="hero-label">MRP (Rs.) — optional</span>
+                    <input className="hero-input" value={mrp} onChange={(e) => setMrp(e.target.value)} placeholder="e.g. 299" inputMode="numeric" />
+                  </label>
+                  {/* Logo upload — client-side only, same field the Studio uses */}
+                  <div className="hero-field">
+                    <span className="hero-label">Logo — optional</span>
+                    <div className="hero-logo-row">
+                      <input
+                        ref={logoInputRef}
+                        type="file"
+                        accept="image/*"
+                        style={{ display: 'none' }}
+                        aria-label="Upload a logo for the label"
+                        onChange={(e) => {
+                          onLogoFile(e.target.files?.[0]);
+                          e.target.value = '';
+                        }}
+                      />
+                      <button type="button" className="hero-btn-quiet hero-logo-btn" onClick={() => logoInputRef.current?.click()}>
+                        <Upload size={15} /> {logoDataUrl ? 'Change logo' : 'Upload logo'}
+                      </button>
+                      {logoDataUrl ? (
+                        <>
+                          <img src={logoDataUrl} alt="Uploaded logo" style={{ height: 28, width: 'auto', maxWidth: 72, objectFit: 'contain' }} />
+                          <button type="button" className="hero-text-btn" onClick={() => setLogoDataUrl(undefined)}>
+                            Remove
+                          </button>
+                        </>
+                      ) : (
+                        <span className="hero-logo-note">Stays on this device.</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
               </div>
-              <button className="btn-vermilion" style={{ width: '100%', minHeight: 36 }} onClick={openQuick}>
+              <button className="hero-btn-primary hero-cta" onClick={openQuick}>
                 Make my label <ArrowRight size={16} />
               </button>
             </div>
           </div>
 
           {/* Live preview — what you typed, as a real label */}
-          <div className="hero-preview-col">
-          <div className="tactile-card">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)' }}>
+          <div className="hero-card hero-preview-card">
+            <div className="hero-preview-head">
+              <span>
                 YOUR LABEL · {quickSheet.labelWidthMm} × {quickSheet.labelHeightMm} MM
               </span>
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: '#15803D', fontWeight: 600 }}>● TRUE SIZE · 1:1</span>
+              <span className="hero-preview-status">
+                <span className="hero-status-dot" aria-hidden="true" />
+                TRUE SIZE · 1:1
+              </span>
             </div>
-            <LabelPreview
-              variant="hero"
-              frameHeight={244}
-              data={{
-                ...quickSample,
-                ...heroData,
-              }}
-              preset={quickSheet}
-            />
-            {/* Format switcher — switches the hero preview to a representative
-                template of that sheet format (preview only, no Studio open) */}
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12, alignItems: 'center' }} role="group" aria-label="Switch hero preview sheet format">
-              <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--ink-secondary)' }}>FORMAT</span>
-              {formatTabs.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  className="btn-tactile"
-                  aria-pressed={quickTemplateId === t.id}
-                  style={{ padding: '5px 11px', fontSize: 12, minHeight: 32, background: quickTemplateId === t.id ? 'var(--bg-surface-recessed)' : undefined }}
-                  onClick={() => setQuickTemplateId(t.id)}
-                >
-                  {t.label}
-                </button>
-              ))}
+            <div className="hero-stage">
+              <LabelPreview
+                variant="hero"
+                frameHeight={228}
+                data={{
+                  ...quickSample,
+                  ...heroData,
+                }}
+                preset={quickSheet}
+              />
             </div>
-            <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-              <button className="btn-vermilion" style={{ flex: 1, minHeight: 36 }} onClick={openQuick}>
-                Open in Studio <ArrowRight size={15} />
-              </button>
-              <button
-                type="button"
-                className="btn-tactile"
-                style={{ minHeight: 32, padding: '6px 12px', flexShrink: 0 }}
-                title="Open the Studio with this label and send it straight to your printer"
-                onClick={directPrintHero}
-              >
-                <Printer size={15} /> Direct Print
-              </button>
-            </div>
-            <p style={{ fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.5, margin: '12px 0 0' }}>
-              Nothing uploads. Your brand, prices and addresses never leave this device unless
-              you sign in to sync presets.
-            </p>
-          </div>
-            {/* Quick-pick template tabs — tap one to open it in the Studio. Lives under the preview so the
-                input card stays in the first screen. */}
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', padding: '0 4px' }} role="group" aria-label="Quick-pick templates">
-              <span style={{ fontSize: 11, fontFamily: 'var(--font-mono)', letterSpacing: '0.04em', color: 'var(--ink-secondary)' }}>START FROM</span>
-              {quickTabs.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  className="btn-tactile"
-                  style={{ padding: '5px 11px', fontSize: 12, minHeight: 32, background: quickTemplateId === t.id ? 'var(--bg-surface-recessed)' : undefined }}
-                  onClick={() => {
-                    setQuickTemplateId(t.id);
-                    const tpl = STARTER_TEMPLATES.find((x) => x.id === t.id);
-                    if (tpl) onOpenStudio(tpl);
-                  }}
-                >
-                  {t.label}
-                </button>
-              ))}
+            <div className="hero-preview-foot">
+              <div className="hero-preview-actions">
+                {/* Format switcher — switches the hero preview to a representative
+                    template of that sheet format (preview only, no Studio open) */}
+                <div className="segmented-group hero-format" role="group" aria-label="Switch hero preview sheet format">
+                  {formatTabs.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      className={`segmented-option ${quickTemplateId === t.id ? 'selected' : ''}`}
+                      aria-pressed={quickTemplateId === t.id}
+                      onClick={() => setQuickTemplateId(t.id)}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="hero-preview-btns">
+                  <button
+                    type="button"
+                    className="hero-btn-quiet"
+                    title="Open the Studio with this label and send it straight to your printer"
+                    onClick={directPrintHero}
+                  >
+                    <Printer size={15} /> Direct Print
+                  </button>
+                  <button type="button" className="hero-btn-dark" onClick={openQuick}>
+                    Open in Studio <ArrowRight size={15} />
+                  </button>
+                </div>
+              </div>
+              <p className="hero-privacy">
+                <Lock size={13} aria-hidden="true" />
+                <span>
+                  Nothing uploads. Your brand, prices and addresses never leave this device unless
+                  you sign in to sync presets.
+                </span>
+              </p>
+              {/* Quick-pick templates — tap one to open it in the Studio.
+                  Divided equal cells inside the card: no orphaned chip
+                  hanging under one column. */}
+              <div className="hero-startfrom" role="group" aria-label="Quick-pick templates">
+                <span className="hero-label">Start from</span>
+                <div className="hero-startfrom-grid">
+                  {quickTabs.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      className="hero-startfrom-cell"
+                      aria-pressed={quickTemplateId === t.id}
+                      onClick={() => {
+                        setQuickTemplateId(t.id);
+                        const tpl = STARTER_TEMPLATES.find((x) => x.id === t.id);
+                        if (tpl) onOpenStudio(tpl);
+                      }}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
         </section>
@@ -763,7 +759,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
               { n: 'PDF · PNG · SVG', sub: '1-Click Browser Print, 300 DPI Cricut PNG & Batch ZIP' },
               { n: '0.5 mm', sub: 'Saved printer calibration profiles + multi-page CSV merge' },
             ].map((s) => (
-              <div key={s.n} className="tactile-card" style={{ padding: '10px 14px' }}>
+              <div key={s.n} className="tactile-card landing-stat" style={{ padding: '9px 16px' }}>
                 <div style={{ fontFamily: 'var(--font-serif)', fontWeight: 600, fontSize: 20, letterSpacing: '-0.01em', lineHeight: 1.15 }}>
                   {s.n}
                 </div>
@@ -1019,7 +1015,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
         </section>
       </main>
 
-      <footer style={{ maxWidth: 1200, width: '100%', margin: '0 auto', padding: '8px 24px 24px' }}>
+      <footer style={{ maxWidth: 1200, width: '100%', margin: '0 auto', padding: '6px 24px 24px' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 32, justifyContent: 'space-between', borderTop: '1px solid var(--border-hairline)', paddingTop: 28 }}>
           <div>
             <div style={{ fontWeight: 600, fontSize: 15, marginBottom: 10 }}>Start from a generator</div>

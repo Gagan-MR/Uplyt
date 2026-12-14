@@ -869,7 +869,12 @@ textarea:focus-visible,
   .dock-pill-btn,
   .preset-option,
   .segmented-option,
-  .progress-step {
+  .progress-step,
+  .hero-btn-primary,
+  .hero-btn-quiet,
+  .hero-btn-dark,
+  .hero-sample-btn,
+  .hero-input {
     min-height: 44px;
   }
 }
@@ -1104,32 +1109,444 @@ textarea:focus-visible,
   max-height: calc(6cqh * var(--lp-fill, 1));
 }
 
-/* --- Landing hero: fit the first screen ---
-   The hero used to run ~975px tall (input card below the fold on
-   laptop screens, preview card centred in a sea of peach). Two
-   balanced columns now: headline + input card left; preview card +
-   format/quick-pick chips right. The stats strip follows immediately
-   so the next section is visible without scrolling. */
+/* --- Landing hero: professional instrument panel ---
+   One clear idea, strict grid, hairline structure. Pills are reserved
+   for nothing here: controls are hardware keys (10–12px radii), the
+   eyebrow is a spec label, samples are equal cells, the format
+   switcher is a segmented track, quick-picks are a divided spec strip.
+   Both columns end on the same line; the stats strip follows inside
+   the first screen at laptop heights. All classes hero-/landing-
+   scoped so Studio styling is untouched. */
 .hero-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
-  gap: 28px;
-  align-items: start;
-  padding: 4px 0 12px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 32px;
+  align-items: stretch;
+  padding: 10px 0 0;
 }
-.hero-preview-col {
+.hero-copy-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.hero-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-secondary);
+  margin-bottom: 12px;
+}
+.hero-eyebrow-mark {
+  width: 7px;
+  height: 7px;
+  background: var(--accent-orange-solid);
+  flex-shrink: 0;
+}
+.hero-title {
+  font-size: clamp(32px, 3vw, 42px);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  margin: 0 0 10px;
+  color: var(--ink-primary);
+}
+.hero-title span {
+  display: block;
+}
+.hero-sub {
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--ink-secondary);
+  margin: 0 0 18px;
+  max-width: 540px;
+}
+
+/* Hero cards — crisper than the 22px tactile card: 16px radius,
+   hairline border, one soft shadow. */
+.hero-card {
+  background: var(--bg-surface-primary);
+  border: 1px solid var(--border-hairline);
+  border-radius: 16px;
+  box-shadow:
+    0 1px 2px rgba(17, 18, 21, 0.05),
+    0 16px 36px -16px rgba(17, 18, 21, 0.14),
+    var(--specular-top);
+}
+.landing-stat {
+  border-radius: 16px;
+}
+
+/* Hero buttons — hardware keys, not pills. One vermilion primary per
+   surface; quiet = white key; dark = obsidian key. */
+.hero-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 8px 18px;
+  border: none;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--accent-orange-start), var(--accent-orange-end));
+  color: var(--ink-inverse);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  box-shadow: var(--shadow-orange-pill);
+  cursor: pointer;
+  transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.16s ease;
+}
+.hero-btn-primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px rgba(255, 77, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+.hero-btn-primary:active {
+  transform: translateY(1px) scale(0.99);
+}
+.hero-btn-primary--nav {
+  min-height: 36px;
+  padding: 7px 16px;
+}
+.hero-btn-quiet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 7px 14px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  background: var(--bg-surface-primary);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(17, 18, 21, 0.05), var(--specular-top);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+.hero-btn-quiet:hover {
+  background: #FCFCFD;
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+.hero-btn-dark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 7px 16px;
+  border: 1px solid var(--step-1-obsidian);
+  border-radius: 10px;
+  background: var(--step-1-obsidian);
+  color: #FFFFFF;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(17, 18, 21, 0.22), var(--specular-dark-top);
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.15s ease;
+}
+.hero-btn-dark:hover {
+  background: var(--step-2-graphite);
+  transform: translateY(-1px);
+}
+.hero-text-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 5px 8px;
+  margin-right: -8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.hero-text-btn:hover {
+  background: var(--step-5-alabaster);
+  color: var(--ink-primary);
+}
+
+/* Generator form — hairline-separated sections, CTA pinned to the
+   card's bottom edge so both columns end together. */
+.hero-form {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 18px 16px;
+}
+.hero-form-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+.hero-form-title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.hero-label {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  margin-bottom: 7px;
+}
+.hero-samples {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-hairline);
+}
+.hero-sample-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.hero-sample-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  min-height: 46px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  background: var(--bg-surface-primary);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.hero-sample-btn:hover {
+  background: #FCFCFD;
+  border-color: var(--border-strong);
+}
+.hero-sample-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hero-sample-price {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-muted);
+  flex-shrink: 0;
+}
+.hero-fields-wrap {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  min-width: 0;
+  padding: 14px 0 14px;
 }
 .hero-fields {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.hero-field {
+  min-width: 0;
+}
+.hero-input {
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--bg-surface-recessed);
+  box-shadow: var(--shadow-tactile-recessed);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  color: var(--ink-primary);
+  outline: none;
+}
+.hero-input::placeholder {
+  color: var(--ink-muted);
+}
+.hero-input:focus {
+  box-shadow: 0 0 0 3px var(--accent-orange-glow), var(--shadow-tactile-recessed);
+}
+.hero-logo-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  flex-wrap: wrap;
+}
+.hero-logo-btn {
+  min-height: 38px;
+}
+.hero-logo-note {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+.hero-cta {
+  margin-top: auto;
+  width: 100%;
+  min-height: 42px;
+  font-size: 13.5px;
+}
+
+/* Preview — spec header, dotted bench stage, one footer row of
+   controls, one quiet privacy line. */
+.hero-preview-card {
+  display: flex;
+  flex-direction: column;
+  padding: 16px 18px 18px;
+  min-width: 0;
+}
+.hero-preview-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-hairline);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+.hero-preview-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  color: #15803D;
+}
+.hero-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #16A34A;
+  flex-shrink: 0;
+}
+.hero-stage {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  margin: 12px 0;
+  padding: 16px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 12px;
+  background-color: var(--step-5-alabaster);
+  background-image: radial-gradient(circle, rgba(17, 18, 21, 0.13) 1px, transparent 1.3px);
+  background-size: 14px 14px;
+  background-position: center;
+  min-width: 0;
+}
+.hero-stage > * {
+  width: 100%;
+  min-width: 0;
+}
+.hero-preview-foot {
+  border-top: 1px solid var(--border-hairline);
+  padding-top: 14px;
+  display: flex;
+  flex-direction: column;
   gap: 10px;
 }
+.hero-preview-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.hero-format {
+  flex-wrap: nowrap;
+  border-radius: 10px;
+  padding: 3px;
+  gap: 2px;
+}
+.hero-format .segmented-option {
+  flex: none;
+  min-height: 30px;
+  padding: 5px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.hero-preview-btns {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.hero-privacy {
+  display: flex;
+  gap: 7px;
+  align-items: flex-start;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
+.hero-privacy svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* Quick-pick spec strip — divided equal cells inside the preview
+   card; a template name can never orphan onto its own line. */
+.hero-startfrom {
+  border-top: 1px solid var(--border-hairline);
+  padding-top: 10px;
+}
+.hero-startfrom-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg-surface-primary);
+}
+.hero-startfrom-cell {
+  min-height: 40px;
+  padding: 7px 8px;
+  border: none;
+  border-left: 1px solid var(--border-hairline);
+  background: transparent;
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.hero-startfrom-cell:nth-child(3n + 1) {
+  border-left: none;
+}
+.hero-startfrom-cell:nth-child(n + 4) {
+  border-top: 1px solid var(--border-hairline);
+}
+.hero-startfrom-cell:hover {
+  background: var(--step-5-alabaster);
+}
 .hero-divider {
-  margin: 0 0 12px;
+  margin: 16px 0 12px;
 }
 .stats-grid {
   display: grid;
@@ -1141,9 +1558,54 @@ textarea:focus-visible,
     grid-template-columns: minmax(0, 1fr);
     gap: 20px;
   }
+  .hero-sub {
+    max-width: none;
+  }
 }
 @media (max-width: 560px) {
   .stats-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hero-form,
+  .hero-preview-card {
+    padding: 16px;
+  }
+  .hero-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hero-preview-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .hero-format {
+    width: 100%;
+  }
+  .hero-format .segmented-option {
+    flex: 1 1 0;
+  }
+  .hero-preview-btns {
+    margin-left: 0;
+  }
+  .hero-preview-btns > button {
+    flex: 1;
+  }
+  .hero-stage {
+    padding: 14px;
+  }
+  .hero-sample-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hero-startfrom-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hero-startfrom-cell {
+    border-left: 1px solid var(--border-hairline);
+    border-top: none;
+  }
+  .hero-startfrom-cell:nth-child(odd) {
+    border-left: none;
+  }
+  .hero-startfrom-cell:nth-child(n + 3) {
+    border-top: 1px solid var(--border-hairline);
   }
 }
