@@ -272,6 +272,13 @@ const FooterActionMenu: React.FC<{
   );
 };
 
+// Picker order is a product choice, not the data order in labelExtras:
+// English first, Kannada immediately after it (the owner's home language),
+// then the remaining languages in their existing order.
+const ORDERED_LANGUAGES = (['en', 'kn', 'hi', 'mr', 'gu', 'ta', 'bn'] as const)
+  .map((code) => LANGUAGES.find((l) => l.code === code))
+  .filter((l): l is (typeof LANGUAGES)[number] => Boolean(l));
+
 export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   initialTemplate,
   autoPrint = false,
@@ -730,17 +737,17 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         return;
       }
       if (data.codeType === 'code128') {
-        const url = generateBarcodeDataUrl(data.codeValue, 'CODE128', ink);
+        const url = generateBarcodeDataUrl(data.codeValue, 'CODE128', ink, { wide: data.layoutStyle === 'barcode-bottom' });
         if (active) setLiveCodeImg(url);
         return;
       }
       if (data.codeType === 'ean13') {
-        const url = generateBarcodeDataUrl(data.codeValue, 'EAN13', ink);
+        const url = generateBarcodeDataUrl(data.codeValue, 'EAN13', ink, { wide: data.layoutStyle === 'barcode-bottom' });
         if (active) setLiveCodeImg(url);
         return;
       }
       if (data.codeType === 'upc-a') {
-        const url = generateBarcodeDataUrl(data.codeValue, 'UPCA', ink);
+        const url = generateBarcodeDataUrl(data.codeValue, 'UPCA', ink, { wide: data.layoutStyle === 'barcode-bottom' });
         if (active) setLiveCodeImg(url);
         return;
       }
@@ -764,6 +771,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     data.brandName,
     data.monochromeThermal,
     data.textColor,
+    data.layoutStyle,
   ]);
 
   const toggleSlotSkip = (idx: number) => {
@@ -1876,13 +1884,24 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   <span className="content-field-heading-note">PDF-ready</span>
                 </div>
                 <div className="segmented-group language-picker" role="radiogroup" aria-labelledby="language-label">
-                  {LANGUAGES.map((l) => (
+                  {ORDERED_LANGUAGES.map((l) => {
+                    const selected = (data.language || 'en') === l.code;
+                    // Single-line picker: only the selected language shows
+                    // its full name; the rest show their first letter
+                    // (first written syllable for Indic scripts).
+                    const initial: Record<string, string> = {
+                      en: 'E', hi: 'हि', mr: 'म', gu: 'ગુ', ta: 'த', bn: 'বাং', kn: 'ಕ',
+                    };
+                    return (
                     <button
                       key={l.code}
                       type="button"
                       role="radio"
-                      aria-checked={(data.language || 'en') === l.code}
+                      aria-checked={selected}
+                      aria-label={l.label}
+                      title={l.label}
                       className="segmented-option"
+                      style={{ fontFamily: l.fontVar }}
                       onClick={() => {
                         const lang = l.code as LabelLanguage;
                         const fromLang = (data.language || 'en') as LabelLanguage | 'en';
@@ -1904,9 +1923,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                         setData(next);
                       }}
                     >
-                      {l.native}
+                      {selected ? l.native : initial[l.code]}
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
                 {(data.language || 'en') !== 'en' && (
                   <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 6 }}>

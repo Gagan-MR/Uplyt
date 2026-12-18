@@ -487,9 +487,9 @@ textarea:focus-visible,
   box-shadow: var(--shadow-tactile-raised);
 }
 
-/* Content-panel field headings + language picker. Seven languages use a
-   deliberate 4 + 3 grid: every cell is the same width, so the second row
-   cannot collapse into two widely separated orphans. */
+/* Content-panel field headings + language picker. The picker is a single
+   line: the selected language expands to show its full name, the other
+   six shrink to their first letter. */
 .content-field-heading {
   display: flex;
   align-items: baseline;
@@ -514,15 +514,89 @@ textarea:focus-visible,
   text-transform: uppercase;
 }
 .language-picker {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 3px;
   margin-top: 6px;
+  padding: 4px;
+  border-radius: 14px;
 }
 .language-picker .segmented-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* Every letter key gets an equal share of the line; the selected key
+     (below) takes a fixed larger share for its full name instead of
+     swallowing all the leftover width, which left a huge empty pill. */
+  flex: 1 1 0;
   min-width: 0;
-  padding-right: 4px;
-  padding-left: 4px;
+  min-height: 38px;
+  padding: 0 2px;
+  /* Transparent border on every key so the selected key's border fades
+     in without shifting the row (border-box sizing). */
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.2;
   white-space: nowrap;
+  /* Visible, not hidden: the separator pseudo-element sits in the gap
+     just outside the cell and must not be clipped by it. */
+  overflow: visible;
+  transition:
+    flex-grow 0.25s ease,
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+/* Hairline separator between unselected letter cells. The two hairlines
+   that would touch the selected key are removed — the selected key's own
+   border (below) divides it from its neighbours instead. */
+.language-picker .segmented-option:not(:first-child)::before {
+  content: '';
+  position: absolute;
+  left: -2px;
+  top: 50%;
+  width: 1px;
+  height: 22px;
+  transform: translateY(-50%);
+  background: rgba(17, 18, 21, 0.32);
+  pointer-events: none;
+}
+.language-picker .segmented-option[aria-checked='true']::before,
+.language-picker .segmented-option[aria-checked='true'] + .segmented-option::before {
+  content: none;
+}
+.language-picker .segmented-option:hover:not([aria-checked='true']) {
+  background: rgba(255, 255, 255, 0.35);
+  color: var(--ink-primary);
+}
+.language-picker .segmented-option:focus-visible {
+  outline: 2px solid var(--accent-orange-solid);
+  outline-offset: 1px;
+}
+.language-picker .segmented-option[aria-checked='true'] {
+  flex: 2.35 1 0;
+  min-width: 0;
+  padding-right: 8px;
+  padding-left: 8px;
+  /* Raised hardware key: crisp border + light, tight shadow (the wider
+     tactile-raised shadow spills inside the 4px-padded track). Radius
+     stays 10px — concentric with the 14px track at 4px padding. */
+  border: 1px solid var(--border-strong);
+  box-shadow:
+    0 1px 2px rgba(17, 18, 21, 0.08),
+    0 2px 6px rgba(17, 18, 21, 0.06),
+    var(--specular-top);
+  font-size: 13px;
+  font-weight: 700;
+}
+@media (prefers-reduced-motion: reduce) {
+  .language-picker .segmented-option {
+    transition: none;
+  }
 }
 
 /* Optional care/safety icons. The summary remains visible, while the

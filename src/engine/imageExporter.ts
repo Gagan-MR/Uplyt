@@ -45,12 +45,13 @@ function downloadBlob(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-async function codeImageFor(data: LabelData): Promise<string> {
+async function codeImageFor(data: LabelData, wideBarcode = false): Promise<string> {
   const ink = data.monochromeThermal || data.inkSaver ? '#000000' : data.textColor || '#111215';
   const value = effectiveCodeValue(data);
-  if (data.codeType === 'code128') return generateBarcodeDataUrl(value, 'CODE128', ink);
-  if (data.codeType === 'ean13') return generateBarcodeDataUrl(value, 'EAN13', ink);
-  if (data.codeType === 'upc-a') return generateBarcodeDataUrl(value, 'UPCA', ink);
+  const opts = { wide: wideBarcode && data.layoutStyle === 'barcode-bottom' };
+  if (data.codeType === 'code128') return generateBarcodeDataUrl(value, 'CODE128', ink, opts);
+  if (data.codeType === 'ean13') return generateBarcodeDataUrl(value, 'EAN13', ink, opts);
+  if (data.codeType === 'upc-a') return generateBarcodeDataUrl(value, 'UPCA', ink, opts);
   if (data.codeType.startsWith('qr-')) {
     return generateQrDataUrl(buildSmartQrPayload(data), ink);
   }
@@ -222,17 +223,28 @@ export async function renderLabelCanvas(
   const accent = inkSaver
     ? '#000000'
     : paletteColor(data.palette, data.paletteColor) || data.accentColor || '#FF4D00';
-  const pad = options.safePadPx ?? Math.round(w * 0.06);
+  const retailCompact = data.layoutStyle === 'barcode-bottom' && preset.labelHeightMm <= 32;
+  const retailLegalFooter = Boolean(
+    data.fssaiNumber || (data.dietaryMark && data.dietaryMark !== 'none')
+  );
+  const retailTopCode = retailCompact
+    ? (data.serialNumber || (data.codeType.startsWith('qr-') ? '' : effectiveCodeValue(data))).trim()
+    : '';
+  const pad = options.safePadPx ?? Math.round(w * (retailCompact ? 0.07 : 0.06));
+  const padY = options.safePadPx ?? Math.round(h * (retailCompact ? (retailLegalFooter ? 0.075 : 0.085) : 0.06));
   const bestBefore = computeBestBefore(data.mfgDate, data.shelfLifeMonths);
   const mfgFormatted = formatDisplayDate(data.mfgDate);
-  const codeImg = await codeImageFor(data);
+  // Wide retail geometry everywhere except mini-thermal, where the
+  // standard 2px modules + half-step scaling keep bars on whole dots.
+  const codeImg = await codeImageFor(data, !thermal);
   const codeImage = codeImg ? await loadImage(codeImg).catch(() => null) : null;
   const isQr = data.codeType.startsWith('qr-');
   const wideQr = Boolean(codeImg && isQr && w / h >= 1.25);
   // Match the screen renderer's alignment rule (LabelPreview centreAll).
   const centreAll =
-    data.alignment === 'center' ||
-    (data.layoutStyle === 'centred-serif' && data.alignment !== 'left');
+    !retailCompact &&
+    (data.alignment === 'center' ||
+      (data.layoutStyle === 'centred-serif' && data.alignment !== 'left'));
   const titleFont =
     data.typography === 'dawning'
       ? "'Dawning of a New Day', cursive"
@@ -250,25 +262,51 @@ export async function renderLabelCanvas(
   // type with aspect ratio (capped by width below) so 40×60 / 50×80 /
   // continuous labels fill instead of pooling a blank middle.
   const typeScale = thermal ? Math.min(1.8, Math.max(1, Math.sqrt(h / w / 0.6))) : 1;
-  const brandPx = Math.min(Math.round(Math.min(h * 0.055, w * 0.05) * typeScale), Math.round(w * 0.07));
-  const titlePx = Math.min(Math.round(Math.min(h * 0.085, w * 0.075) * typeScale), Math.round(w * 0.11));
-  const metaPx = Math.min(Math.round(Math.min(h * 0.055, w * 0.045) * typeScale), Math.round(w * 0.055));
+  const brandPx = retailCompact
+    ? Math.round(w * ((data.brandName || '').length > 15 ? 0.045 : 0.053))
+    : Math.min(Math.round(Math.min(h * 0.055, w * 0.05) * typeScale), Math.round(w * 0.07));
+  const titlePx = retailCompact
+    ? Math.round(w * (retailLegalFooter ? 0.078 : 0.082))
+    : Math.min(Math.round(Math.min(h * 0.085, w * 0.075) * typeScale), Math.round(w * 0.11));
+  const metaPx = retailCompact
+    ? Math.round(w * (retailLegalFooter ? 0.048 : 0.051))
+    : Math.min(Math.round(Math.min(h * 0.055, w * 0.045) * typeScale), Math.round(w * 0.055));
   const bodyPx = metaPx;
-  const footerPx = Math.min(Math.round(Math.min(h * 0.05, w * 0.04) * typeScale), Math.round(w * 0.045));
+  const footerPx = retailCompact
+    ? Math.round(w * (retailLegalFooter ? 0.035 : 0.042))
+    : Math.min(Math.round(Math.min(h * 0.05, w * 0.04) * typeScale), Math.round(w * 0.045));
 
-  const footer = [
-    mfgFormatted ? `Mfg: ${mfgFormatted}` : '',
-    bestBefore ? `Exp: ${bestBefore}` : '',
-    data.fssaiNumber ? `FSSAI: ${data.fssaiNumber}` : '',
-    data.serialNumber ? `Serial: ${data.serialNumber}` : '',
-  ]
-    .filter(Boolean)
-    .join(' · ') || data.footerNote;
-  ctx.font = `600 ${footerPx}px 'JetBrains Mono', monospace`;
-  const footerLines = footer ? wrapLines(ctx, footer, w - pad * 2).slice(0, 2) : [];
+  let footer = '';
+  if (retailCompact && !retailLegalFooter) {
+    const note = (data.footerNote || '').trim();
+    const withoutPrice = note.replace(/^MRP(?:\s+Rs\.?)?\s*[\d,.]+\s*(?:·|-)?\s*/i, '').trim();
+    footer = withoutPrice || (data.mrp && note.includes(data.mrp) ? '' : note);
+  } else {
+    footer =
+      [
+        mfgFormatted ? `Mfg: ${mfgFormatted}` : '',
+        bestBefore ? `Exp: ${bestBefore}` : '',
+        data.fssaiNumber ? `FSSAI: ${data.fssaiNumber}` : '',
+        retailCompact ? '' : data.serialNumber ? `Serial: ${data.serialNumber}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ') || data.footerNote;
+  }
+  ctx.font = `${retailCompact ? 400 : 500} ${footerPx}px 'JetBrains Mono', monospace`;
+  let footerLines = footer ? wrapLines(ctx, footer, w - pad * 2).slice(0, 2) : [];
+  if (retailCompact && retailLegalFooter && footerLines.length > 1) {
+    const dates = [
+      mfgFormatted ? `Mfg: ${mfgFormatted}` : '',
+      bestBefore ? `Exp: ${bestBefore}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    const rest = data.fssaiNumber ? `FSSAI: ${data.fssaiNumber}` : '';
+    footerLines = [dates, rest].filter(Boolean);
+  }
   const footerLineH = Math.round(footerPx * 1.3);
   const footerH = footerLines.length * footerLineH;
-  const footerY = h - pad - footerH;
+  const footerY = h - padY - footerH;
   const codeGap = Math.max(6, Math.round(h * 0.025));
   const qrSize = codeImg && isQr ? Math.min(Math.round(h * 0.42), Math.round(w * (thermal ? 0.5 : 0.32))) : 0;
   // Thermal barcode: JsBarcode renders 2px modules. Scale only by
@@ -283,12 +321,16 @@ export async function renderLabelCanvas(
     codeImg && !isQr
       ? thermal && codeImage
         ? Math.round(codeImage.naturalWidth * barcodeScale)
-        : Math.min(w - pad * 2, Math.round(w * 0.62))
+        : retailCompact
+          ? w - pad * 2
+          : Math.min(w - pad * 2, Math.round(w * 0.62))
       : 0;
   const barcodeH = barcodeW
     ? thermal && codeImage
       ? Math.min(Math.round(h * 0.24), Math.round(codeImage.naturalHeight * barcodeScale * 1.8))
-      : Math.min(Math.round(h * 0.3), Math.round(barcodeW * 0.3))
+      : retailCompact
+        ? Math.round(h * (retailLegalFooter ? 0.2 : 0.24))
+        : Math.min(Math.round(h * 0.3), Math.round(barcodeW * 0.3))
     : 0;
   const codeH = isQr ? qrSize : barcodeH;
   const codeY = footerY - codeGap - codeH;
@@ -299,7 +341,17 @@ export async function renderLabelCanvas(
   const gapExtra = thermal ? Math.min(88, Math.max(0, Math.round((h / w - 1) * 64))) : 0;
   const textX = centreAll ? pad + textW / 2 : pad;
 
-  let y = pad;
+  let y = padY;
+
+  if (retailCompact && !thermal) {
+    ctx.strokeStyle = inkSaver ? '#000000' : 'rgba(17,18,21,0.72)';
+    ctx.lineWidth = Math.max(2, Math.round(w * 0.004));
+    const inset = ctx.lineWidth;
+    const radius = Math.round(w * 0.035);
+    ctx.beginPath();
+    ctx.roundRect(inset, inset, w - inset * 2, h - inset * 2, radius);
+    ctx.stroke();
+  }
 
   // Handling strip (icon-shipping): solid band, reversed text. In thermal
   // mode it thresholds to a black band with white letters, as printed.
@@ -322,7 +374,7 @@ export async function renderLabelCanvas(
     try {
       const img = await loadImage(data.logoDataUrl);
       const maxW = Math.round(textW * 0.4);
-      const maxH = Math.round(h * 0.14);
+      const maxH = Math.round(h * (retailCompact ? 0.09 : 0.14));
       const s = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight);
       logoH = Math.round(img.naturalHeight * s);
       ctx.drawImage(img, pad, y, img.naturalWidth * s, logoH);
@@ -331,24 +383,49 @@ export async function renderLabelCanvas(
     }
   }
 
-  // Brand (leave room for the FSSAI mark at top-right).
-  const markSize = data.dietaryMark !== 'none' ? Math.round(Math.min(h * 0.11, w * 0.09)) : 0;
-  ctx.fillStyle = accent;
-  ctx.font = `600 ${brandPx}px 'JetBrains Mono', monospace`;
+  // Brand (leave room for the top code + FSSAI mark at top-right).
+  const markSize =
+    data.dietaryMark !== 'none'
+      ? Math.round(retailCompact ? h * 0.075 : Math.min(h * 0.11, w * 0.09))
+      : 0;
+  const topCodePx = Math.round(w * (retailTopCode.length > 9 ? 0.037 : 0.043));
+  ctx.font = `500 ${topCodePx}px 'JetBrains Mono', monospace`;
+  const topCodeW = retailTopCode ? ctx.measureText(retailTopCode).width + codeGap : 0;
+  ctx.fillStyle = retailCompact ? ink : accent;
+  ctx.font =
+    retailCompact && data.typography !== 'mono'
+      ? `600 ${brandPx}px Inter, sans-serif`
+      : `600 ${brandPx}px 'JetBrains Mono', monospace`;
   ctx.textBaseline = 'top';
   ctx.textAlign = centreAll ? 'center' : 'left';
   ctx.fillText(
     (data.brandName || '').toUpperCase(),
     centreAll ? w / 2 : pad,
     y + (logoH ? logoH + Math.round(h * 0.015) : 0),
-    Math.max(40, (centreAll ? w - pad * 2 : textW) - (markSize ? markSize + codeGap : 0))
+    Math.max(
+      40,
+      (centreAll ? w - pad * 2 : textW) -
+        (markSize ? markSize + codeGap : 0) -
+        topCodeW
+    )
   );
+  if (retailTopCode) {
+    ctx.fillStyle = thermal ? '#000000' : '#5C606B';
+    ctx.font = `500 ${topCodePx}px 'JetBrains Mono', monospace`;
+    ctx.textAlign = 'right';
+    ctx.fillText(
+      retailTopCode,
+      w - pad - (markSize ? markSize + codeGap : 0),
+      y + (logoH ? logoH + Math.round(h * 0.015) : 0)
+    );
+    ctx.textAlign = 'left';
+  }
 
   // FSSAI mark (top-right, solid black in monochrome mode)
   if (data.dietaryMark !== 'none') {
     const s = markSize;
     const bx = w - pad - s;
-    const by = pad;
+    const by = padY;
     const colour = inkSaver ? '#000000' : data.dietaryMark === 'veg' ? '#15803D' : '#9A3412';
     ctx.strokeStyle = colour;
     ctx.lineWidth = Math.max(2, s * 0.08);
@@ -372,10 +449,10 @@ export async function renderLabelCanvas(
 
   // Title
   ctx.fillStyle = ink;
-  ctx.font = `600 ${titlePx}px ${titleFont}`;
+  ctx.font = `${retailCompact ? 700 : 600} ${titlePx}px ${titleFont}`;
   ctx.textAlign = centreAll ? 'center' : 'left';
   const titleW = wideQr ? w - pad * 2 : textW;
-  for (const line of wrapLines(ctx, data.title || '', titleW).slice(0, 2)) {
+  for (const line of wrapLines(ctx, data.title || '', titleW).slice(0, retailCompact ? 1 : 2)) {
     if (y + titlePx > contentBottom) break;
     ctx.fillText(line, centreAll ? w / 2 : pad, y, titleW);
     y += Math.round(titlePx * 1.16);
@@ -384,16 +461,25 @@ export async function renderLabelCanvas(
 
   // Subtitle / Net / MRP (drop Net when the subtitle already states it,
   // matching the on-screen meta line).
+  const genericNet = /^(1\s*(n|pc|pcs|piece|pair)|one)$/i.test((data.netWeight || '').trim());
   const netPart =
-    data.netWeight && !(data.subtitle || '').includes(data.netWeight) ? `Net: ${data.netWeight}` : '';
-  const meta = [data.subtitle, netPart, data.mrp ? `MRP Rs. ${data.mrp}` : '']
+    data.netWeight &&
+    !(retailCompact && genericNet) &&
+    !(data.subtitle || '').includes(data.netWeight)
+      ? `Net: ${data.netWeight}`
+      : '';
+  const meta = (
+    retailCompact
+      ? [data.mrp ? `MRP Rs. ${data.mrp}` : '', data.subtitle, netPart]
+      : [data.subtitle, netPart, data.mrp ? `MRP Rs. ${data.mrp}` : '']
+  )
     .filter(Boolean)
     .join(' · ');
   if (meta) {
-    ctx.font = `${metaPx}px Inter, sans-serif`;
+    ctx.font = `${retailCompact ? 500 : 400} ${metaPx}px Inter, sans-serif`;
     ctx.fillStyle = thermal ? '#000000' : '#5C606B';
     ctx.textAlign = centreAll ? 'center' : 'left';
-    for (const line of wrapLines(ctx, meta, textW).slice(0, 2)) {
+    for (const line of wrapLines(ctx, meta, textW).slice(0, retailCompact ? 1 : 2)) {
       if (y + metaPx > contentBottom) break;
       ctx.fillText(line, textX, y, textW);
       y += Math.round(metaPx * 1.3);
@@ -402,7 +488,7 @@ export async function renderLabelCanvas(
   }
 
   // Big stat (ruled-grid / stamp layouts).
-  if (data.statValue && (data.layoutStyle === 'ruled-grid' || data.layoutStyle === 'stamp')) {
+  if (!retailCompact && data.statValue && (data.layoutStyle === 'ruled-grid' || data.layoutStyle === 'stamp')) {
     const statPx = Math.min(Math.round(titlePx * 1.5), Math.round(w * 0.14));
     if (y + statPx <= contentBottom) {
       ctx.font = `700 ${statPx}px Inter, sans-serif`;
@@ -416,7 +502,7 @@ export async function renderLabelCanvas(
 
   // Body + care-symbol text, only as many lines as truly fit above the
   // code/footer — never paint over either.
-  const bodyParts = [data.bodyText?.replace(/\n/g, ' '), careSymbolsText(data.careSymbols)].filter(Boolean);
+  const bodyParts = retailCompact ? [] : [data.bodyText?.replace(/\n/g, ' '), careSymbolsText(data.careSymbols)].filter(Boolean);
   if (bodyParts.length > 0) {
     y += Math.round(h * 0.015);
     ctx.font = `${bodyPx}px Inter, sans-serif`;
@@ -446,8 +532,8 @@ export async function renderLabelCanvas(
 
   // Footer line(s), pinned above the bottom safe inset.
   if (footerLines.length > 0) {
-    ctx.font = `600 ${footerPx}px 'JetBrains Mono', monospace`;
-    ctx.fillStyle = ink;
+    ctx.font = `${retailCompact ? 400 : 500} ${footerPx}px 'JetBrains Mono', monospace`;
+    ctx.fillStyle = thermal ? '#000000' : '#5C606B';
     ctx.textAlign = centreAll ? 'center' : 'left';
     footerLines.forEach((line, i) => {
       ctx.fillText(line, centreAll ? w / 2 : pad, footerY + i * footerLineH, w - pad * 2);
@@ -691,51 +777,134 @@ export async function exportLabelsToZip(
 export async function buildLabelSvg(preset: SheetPreset, data: LabelData): Promise<string> {
   const w = preset.labelWidthMm;
   const h = preset.labelHeightMm;
-  const ink = data.monochromeThermal ? '#000000' : data.textColor || '#111215';
-  const accent = data.monochromeThermal ? '#000000' : data.accentColor || '#FF4D00';
-  const pad = Math.min(3, w * 0.06);
+  const inkSaver = data.monochromeThermal || data.inkSaver;
+  const ink = inkSaver ? '#000000' : data.textColor || '#111215';
+  const accent = inkSaver ? '#000000' : paletteColor(data.palette, data.paletteColor) || data.accentColor || '#FF4D00';
+  const secondary = inkSaver ? ink : '#5C606B';
+  const retailCompact = data.layoutStyle === 'barcode-bottom' && h <= 32;
+  const retailLegalFooter = Boolean(
+    data.fssaiNumber || (data.dietaryMark && data.dietaryMark !== 'none')
+  );
+  const retailTopCode = retailCompact
+    ? (data.serialNumber || (data.codeType.startsWith('qr-') ? '' : effectiveCodeValue(data))).trim()
+    : '';
+  const pad = retailCompact ? w * 0.07 : Math.min(3, w * 0.06);
+  const padY = retailCompact ? h * (retailLegalFooter ? 0.075 : 0.085) : pad;
   const bestBefore = computeBestBefore(data.mfgDate, data.shelfLifeMonths);
   const mfgFormatted = formatDisplayDate(data.mfgDate);
-  const codeImg = await codeImageFor(data);
-  const meta = [data.subtitle, data.netWeight ? `Net: ${data.netWeight}` : '', data.mrp ? `MRP Rs. ${data.mrp}` : '']
+  const codeImg = await codeImageFor(data, true);
+  const genericNet = /^(1\s*(n|pc|pcs|piece|pair)|one)$/i.test((data.netWeight || '').trim());
+  const netPart =
+    data.netWeight &&
+    !(retailCompact && genericNet) &&
+    !(data.subtitle || '').includes(data.netWeight)
+      ? `Net: ${data.netWeight}`
+      : '';
+  const meta = (
+    retailCompact
+      ? [data.mrp ? `MRP Rs. ${data.mrp}` : '', data.subtitle, netPart]
+      : [data.subtitle, netPart, data.mrp ? `MRP Rs. ${data.mrp}` : '']
+  )
     .filter(Boolean)
     .join(' · ');
-  const footer = [
-    mfgFormatted ? `Mfg: ${mfgFormatted}` : '',
-    bestBefore ? `Exp: ${bestBefore}` : '',
-    data.fssaiNumber ? `FSSAI: ${data.fssaiNumber}` : '',
-    data.serialNumber ? `Serial: ${data.serialNumber}` : '',
-  ]
-    .filter(Boolean)
-    .join(' · ') || data.footerNote;
+  let footerLines: string[] = [];
+  if (retailCompact && !retailLegalFooter) {
+    const note = (data.footerNote || '').trim();
+    const withoutPrice = note.replace(/^MRP(?:\s+Rs\.?)?\s*[\d,.]+\s*(?:·|-)?\s*/i, '').trim();
+    const retailNote = withoutPrice || (data.mrp && note.includes(data.mrp) ? '' : note);
+    if (retailNote) footerLines = [retailNote];
+  } else if (retailCompact && retailLegalFooter) {
+    const dates = [
+      mfgFormatted ? `Mfg: ${mfgFormatted}` : '',
+      bestBefore ? `Exp: ${bestBefore}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    const rest = data.fssaiNumber ? `FSSAI: ${data.fssaiNumber}` : '';
+    footerLines = [dates, rest].filter(Boolean);
+    if (footerLines.length === 0 && data.footerNote) footerLines = [data.footerNote];
+  } else {
+    const footer =
+      [
+        mfgFormatted ? `Mfg: ${mfgFormatted}` : '',
+        bestBefore ? `Exp: ${bestBefore}` : '',
+        data.fssaiNumber ? `FSSAI: ${data.fssaiNumber}` : '',
+        data.serialNumber ? `Serial: ${data.serialNumber}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ') || data.footerNote;
+    if (footer) footerLines = [footer];
+  }
+
+  // Font sizes are in viewBox units = millimetres. (The old values
+  // were point sizes — 6.5/8/10.5 — which rendered as 6.5–10.5mm
+  // type and overflowed small labels.)
+  const brandSize = retailCompact
+    ? w * ((data.brandName || '').length > 15 ? 0.045 : 0.053)
+    : Math.min(2.6, w * 0.04);
+  const titleSize = retailCompact
+    ? w * (retailLegalFooter ? 0.078 : 0.082)
+    : Math.min(3.8, w * 0.058);
+  const metaSize = retailCompact
+    ? w * (retailLegalFooter ? 0.048 : 0.051)
+    : Math.min(2.5, w * 0.038);
+  const footerSize = retailCompact
+    ? w * (retailLegalFooter ? 0.035 : 0.042)
+    : Math.min(2.1, w * 0.032);
+  const topCodeSize = w * (retailTopCode.length > 9 ? 0.037 : 0.043);
+  const markSize = retailCompact ? h * 0.075 : 3.6;
 
   let fssai = '';
   if (data.dietaryMark !== 'none') {
-    const s = 3.6;
+    const s = markSize;
     const bx = w - pad - s;
-    const colour = data.monochromeThermal ? '#000000' : data.dietaryMark === 'veg' ? '#15803D' : '#9A3412';
+    const colour = inkSaver ? '#000000' : data.dietaryMark === 'veg' ? '#15803D' : '#9A3412';
     const inner =
       data.dietaryMark === 'veg'
-        ? `<circle cx="${bx + s / 2}" cy="${pad + s / 2}" r="1" fill="${colour}"/>`
-        : `<polygon points="${bx + s / 2},${pad + 0.7} ${bx + s - 0.7},${pad + s - 0.7} ${bx + 0.7},${pad + s - 0.7}" fill="${colour}"/>`;
-    fssai = `<rect x="${bx}" y="${pad}" width="${s}" height="${s}" fill="none" stroke="${colour}" stroke-width="0.35"/>${inner}`;
+        ? `<circle cx="${bx + s / 2}" cy="${padY + s / 2}" r="${s * 0.28}" fill="${colour}"/>`
+        : `<polygon points="${bx + s / 2},${padY + s * 0.18} ${bx + s * 0.82},${padY + s * 0.82} ${bx + s * 0.18},${padY + s * 0.82}" fill="${colour}"/>`;
+    fssai = `<rect x="${bx}" y="${padY}" width="${s}" height="${s}" fill="none" stroke="${colour}" stroke-width="0.3"/>${inner}`;
   }
 
-  const codeEl = codeImg
-    ? data.codeType.startsWith('qr-')
-      ? `<image href="${codeImg}" x="${w - pad - Math.min(14, h * 0.42)}" y="${h - pad - Math.min(14, h * 0.42) - 2}" width="${Math.min(14, h * 0.42)}" height="${Math.min(14, h * 0.42)}"/>`
-      : `<image href="${codeImg}" x="${pad}" y="${h - pad - Math.min(11, h * 0.36) - 2.5}" width="${Math.min(w - pad * 2, 46)}" height="${Math.min(11, h * 0.36)}"/>`
+  const footerH = footerLines.length * footerSize * 1.3;
+  const footerTop = h - padY - footerH;
+  const codeGap = h * 0.025;
+  let codeEl = '';
+  if (codeImg && data.codeType.startsWith('qr-')) {
+    const qs = Math.min(14, h * 0.42);
+    codeEl = `<image href="${codeImg}" x="${w - pad - qs}" y="${footerTop - codeGap - qs}" width="${qs}" height="${qs}"/>`;
+  } else if (codeImg) {
+    const bcW = retailCompact ? w - pad * 2 : Math.min(w - pad * 2, 46);
+    const bcH = retailCompact ? h * (retailLegalFooter ? 0.2 : 0.24) : Math.min(11, h * 0.36);
+    codeEl = `<image href="${codeImg}" x="${pad}" y="${footerTop - codeGap - bcH}" width="${bcW}" height="${bcH}" preserveAspectRatio="none"/>`;
+  }
+
+  const brandY = padY + brandSize;
+  const titleY = brandY + h * 0.035 + titleSize;
+  const metaY = titleY + h * 0.025 + metaSize;
+  const borderEl = retailCompact
+    ? `<rect x="0.18" y="0.18" width="${w - 0.36}" height="${h - 0.36}" rx="${w * 0.035}" fill="none" stroke="${inkSaver ? '#000000' : '#3A3D45'}" stroke-width="0.35"/>`
+    : `<rect x="0" y="0" width="${w}" height="${h}" fill="none"/>`;
+  const topCodeEl = retailTopCode
+    ? `<text x="${w - pad - (data.dietaryMark !== 'none' ? markSize + 1 : 0)}" y="${brandY}" text-anchor="end" font-family="'JetBrains Mono', monospace" font-size="${topCodeSize}" font-weight="500" fill="${secondary}">${escapeXml(retailTopCode)}</text>`
     : '';
+  const footerEl = footerLines
+    .map(
+      (line, i) =>
+        `<text x="${pad}" y="${footerTop + footerSize + i * footerSize * 1.3}" font-family="'JetBrains Mono', monospace" font-size="${footerSize}" font-weight="${retailCompact ? 400 : 500}" fill="${secondary}">${escapeXml(line)}</text>`
+    )
+    .join('\n');
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}" font-family="Inter, sans-serif">
-<rect x="0" y="0" width="${w}" height="${h}" fill="none"/>
-<text x="${pad}" y="${pad + 2.5}" font-family="'JetBrains Mono', monospace" font-size="${w < 60 ? 6.5 : 8}" font-weight="600" fill="${accent}">${escapeXml((data.brandName || '').toUpperCase())}</text>
+${borderEl}
+<text x="${pad}" y="${brandY}" font-family="${retailCompact && data.typography !== 'mono' ? 'Inter, sans-serif' : "'JetBrains Mono', monospace"}" font-size="${brandSize}" font-weight="600" fill="${retailCompact ? ink : accent}">${escapeXml((data.brandName || '').toUpperCase())}</text>
+${topCodeEl}
 ${fssai}
-<text x="${pad}" y="${pad + 7}" font-size="${w < 60 ? 8 : 10.5}" font-weight="600" fill="${ink}">${escapeXml(data.title || '')}</text>
-${meta ? `<text x="${pad}" y="${pad + 11}" font-size="${w < 60 ? 6 : 7.5}" fill="#5C606B">${escapeXml(meta)}</text>` : ''}
-${data.bodyText && h >= 32 ? `<text x="${pad}" y="${pad + 15}" font-size="6.5" fill="${ink}">${escapeXml(data.bodyText.replace(/\n/g, ' ').slice(0, 120))}</text>` : ''}
+<text x="${pad}" y="${titleY}" font-size="${titleSize}" font-weight="700" fill="${ink}">${escapeXml(data.title || '')}</text>
+${meta ? `<text x="${pad}" y="${metaY}" font-size="${metaSize}" font-weight="${retailCompact ? 500 : 400}" fill="${secondary}">${escapeXml(meta)}</text>` : ''}
+${!retailCompact && data.bodyText && h >= 32 ? `<text x="${pad}" y="${metaY + metaSize * 1.5}" font-size="${metaSize}" fill="${ink}">${escapeXml(data.bodyText.replace(/\n/g, ' ').slice(0, 120))}</text>` : ''}
 ${codeEl}
-${footer ? `<text x="${pad}" y="${h - pad}" font-family="'JetBrains Mono', monospace" font-size="5.8" font-weight="600" fill="${ink}">${escapeXml(footer)}</text>` : ''}
+${footerEl}
 </svg>`;
   return svg;
 }

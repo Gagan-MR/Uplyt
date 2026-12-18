@@ -326,7 +326,7 @@ function drawSafetyIcon(doc: jsPDF, id: string, x: number, yTop: number, size: n
 async function codeImageForItem(item: LabelData, cache: Map<string, CodeImage>): Promise<CodeImage> {
   const ink = item.monochromeThermal || item.inkSaver ? '#000000' : item.textColor || '#111215';
   const value = effectiveCodeValue(item);
-  const key = `${item.codeType}|${value}|${item.qrAction || ''}|${item.upiPayeeName}|${item.upiAmount}|${item.whatsappMessage}|${item.whatsappNumber || ''}|${item.instagramHandle || ''}|${item.wifiSsid || ''}|${item.wifiPassword || ''}|${item.wifiAuth || ''}|${ink}`;
+  const key = `${item.codeType}|${item.layoutStyle || ''}|${value}|${item.qrAction || ''}|${item.upiPayeeName}|${item.upiAmount}|${item.whatsappMessage}|${item.whatsappNumber || ''}|${item.instagramHandle || ''}|${item.wifiSsid || ''}|${item.wifiPassword || ''}|${item.wifiAuth || ''}|${ink}`;
   const hit = cache.get(key);
   if (hit !== undefined) return hit;
   let out: CodeImage = { img: '', width: 0, height: 0 };
@@ -334,7 +334,8 @@ async function codeImageForItem(item: LabelData, cache: Map<string, CodeImage>):
     const sized = generateBarcodeDataUrlWithSize(
       value,
       item.codeType === 'ean13' ? 'EAN13' : item.codeType === 'upc-a' ? 'UPCA' : 'CODE128',
-      ink
+      ink,
+      { wide: item.layoutStyle === 'barcode-bottom' }
     );
     out = { img: sized.url, width: sized.width, height: sized.height };
   } else if (item.codeType.startsWith('qr-')) {
@@ -373,6 +374,9 @@ const lh = (pt: number): number => pt * 1.15 * 0.3528;
 interface PdfBlock {
   h: number;
   draw: (yTop: number) => void;
+  /** Wide side-by-side distribution: head = full-width brand row,
+   *  text = left column beside the code, cta/footer = full-width below. */
+  kind?: 'head' | 'text' | 'cta' | 'footer' | 'code';
 }
 
 /**
@@ -403,11 +407,26 @@ function drawLabel(
 ): void {
   const w = preset.labelWidthMm;
   const h = preset.labelHeightMm;
-  const pad = Math.min(4, w * 0.08); // 8% inset, 4mm cap — tracks the screen 10% padding (was 5%/3mm, print read tighter than screen)
+  const pad =
+    item.layoutStyle === 'barcode-bottom' && h <= 32
+      ? w * 0.07
+      : Math.min(4, w * 0.08); // retail 7% side inset; otherwise 8% inset, 4mm cap
   // Effective ink / accent: Ink-Saver forces pure black; a palette
   // override wins over the category accent.
   const inkSaver = item.inkSaver || item.monochromeThermal;
   const inkHex = inkSaver ? '#000000' : item.textColor || '#111215';
+  // Screen parity: meta/care render in --ink-secondary, brand and footer
+  // in the mono face (brand semibold, footer medium) — the PDF used
+  // black Helvetica bold for all three, which read much heavier than
+  // the preview. Courier is jsPDF's mono; an embedded Indic font wins
+  // so Indic brand/footer text never turns into Latin garbage.
+  const secondaryHex = inkSaver ? inkHex : '#5C606B';
+  const brandFont =
+    indicFont ||
+    (item.layoutStyle === 'barcode-bottom' && h <= 32 && item.typography !== 'mono'
+      ? 'helvetica'
+      : 'courier');
+  const footerFont = indicFont || 'courier';
   const bestBefore = computeBestBefore(item.mfgDate, item.shelfLifeMonths);
   const mfgFormatted = formatDisplayDate(item.mfgDate);
   // --- Pinterest layout style (V1.1) — jsPDF built-in fonts only:
@@ -419,6 +438,17 @@ function drawLabel(
   // so their style is always 'normal' — never bold/italic (jsPDF has no
   // such variant registered for them).
   const layout = item.layoutStyle || 'standard';
+  // Compact retail/SKU hierarchy (screen parity): brand/code, title,
+  // one MRP-first meta line, full-width barcode, quiet footer. Legal
+  // food retail keeps dates/FSSAI, so its type/barcode step down a
+  // fraction instead of the fit loop hiding the price or footer.
+  const retailCompact = layout === 'barcode-bottom' && h <= 32;
+  const retailLegalFooter = Boolean(
+    item.fssaiNumber || (item.dietaryMark && item.dietaryMark !== 'none')
+  );
+  const retailTopCode = retailCompact
+    ? (item.serialNumber || (item.codeType.startsWith('qr-') ? '' : effectiveCodeValue(item))).trim()
+    : '';
   const titleFont = indicFont
     ? indicFont
     : scriptFont
@@ -432,7 +462,7 @@ function drawLabel(
   const titleStyle = scriptFont ? 'normal' : layout === 'script-rules' || layout === 'qr-script' ? 'italic' : 'bold';
   const centreAll = item.alignment === 'center' || (layout === 'centred-serif' && item.alignment !== 'left');
   const ruled = layout === 'ruled-grid' || layout === 'script-rules';
-  const showStat = (layout === 'ruled-grid' || layout === 'stamp') && Boolean(item.statValue) && h >= 32;
+  const showStat = !retailCompact && (layout === 'ruled-grid' || layout === 'stamp') && Boolean(item.statValue) && h >= 32;
   const accentHex = inkSaver
     ? '#000000'
     : paletteColor(item.palette, item.paletteColor) || item.accentColor || '#FF4D00';
@@ -453,19 +483,47 @@ function drawLabel(
   // fraction of the label height (no effect at h >= ~38mm, where the
   // caps exceed the bases).
   const smallCap = (base: number, frac: number): number => Math.min(base, Math.max(4.2, h * frac));
-  const baseBrand = smallCap(w < 60 ? 6.5 : 8, 0.24);
-  const baseTitle = smallCap(w < 60 ? 8 : 10.5, 0.3);
-  const baseMeta = smallCap(w < 60 ? 6 : 7.5, 0.24);
-  const baseBody = smallCap(6.5, 0.24);
-  const baseCare = smallCap(6, 0.22);
-  const baseFooter = smallCap(5.8, 0.22);
+  // Hierarchy: title dominates; brand/meta/body step back; footer is
+  // quietest. Compact retail uses reference proportions, with the
+  // legal-footer variant a fraction smaller so dates/FSSAI still fit.
+  const baseBrand = retailCompact
+    ? retailLegalFooter
+      ? 5.8
+      : 6.2
+    : smallCap(w < 60 ? 6 : 7.4, 0.22);
+  const baseTitle = retailCompact
+    ? retailLegalFooter
+      ? 8.8
+      : 9.4
+    : smallCap(w < 60 ? 8.8 : 11, 0.32);
+  const baseMeta = retailCompact
+    ? retailLegalFooter
+      ? 5.9
+      : 6.2
+    : smallCap(w < 60 ? 5.8 : 7.1, 0.22);
+  const baseBody = smallCap(6.1, 0.22);
+  const baseCare = smallCap(5.8, 0.2);
+  const baseFooter = retailCompact
+    ? retailLegalFooter
+      ? 4.7
+      : 5.2
+    : smallCap(5.3, 0.2);
   // Vertical padding: the horizontal pad (8% of width, 4mm cap) is far
   // too much of a short label's height — on the ST-40 it ate 7.3mm of
   // 25.4mm before any content. Short labels get a height-proportional
   // vertical pad; tall labels keep the old pad exactly.
-  const padV = h < 38 ? Math.min(pad, Math.max(1.5, h * 0.07)) : pad;
+  const padV = retailCompact
+    ? h * (retailLegalFooter ? 0.075 : 0.085)
+    : h < 38
+      ? Math.min(pad, Math.max(1.5, h * 0.07))
+      : pad;
   // FSSAI mark box, scaled down on short labels (screen: ~6cqw).
-  const markBox = item.dietaryMark !== 'none' ? Math.min(foodLabel ? 4.4 : 3.6, Math.max(2.6, h * 0.14)) : 0;
+  const markBox =
+    item.dietaryMark !== 'none'
+      ? retailCompact
+        ? h * 0.075
+        : Math.min(foodLabel ? 4.4 : 3.6, Math.max(2.2, w * (foodLabel ? 0.06 : 0.05)))
+      : 0;
   const markReserve = markBox > 0 ? markBox + 1.6 : 0;
   // The icon-shipping strip sits at the top of the label; the stack
   // starts below it. The old code started the stack at the same y as
@@ -486,7 +544,7 @@ function drawLabel(
       doc.setFontSize(size);
       return Math.min(2, doc.splitTextToSize(text, maxW).length);
     };
-    const bLines = Math.max(1, countLines((item.brandName || '').toUpperCase(), baseBrand * textScale, 'helvetica', 'bold', availW - markReserve));
+    const bLines = Math.max(1, countLines((item.brandName || '').toUpperCase(), baseBrand * textScale, brandFont, 'bold', availW - markReserve));
     const tLines = Math.max(1, countLines(item.title || '', baseTitle * textScale, titleFont, titleStyle, availW));
     bandH =
       padV +
@@ -579,6 +637,14 @@ function drawLabel(
     borderRect(x + 0.5, y + 0.5, w - 1, h - 1);
     doc.setLineDashPattern([], 0);
   }
+  if (retailCompact && !item.borderStyle) {
+    // Reference retail labels carry a clear dark rounded border; the
+    // generic PDF only drew the faint cut guide, so print looked
+    // unfinished beside the preview.
+    doc.setDrawColor(inkSaver ? '#000000' : '#3A3D45');
+    doc.setLineWidth(0.35);
+    borderRect(x + 0.25, y + 0.25, w - 0.5, h - 0.5);
+  }
   if (showCutGuides) {
     doc.setDrawColor(210, 210, 210);
     doc.setLineWidth(0.15);
@@ -601,11 +667,16 @@ function drawLabel(
     const boxSize = markBox;
     const bx = x + w - pad - boxSize;
     const by = y + padV + stripH;
-    const markColor = item.monochromeThermal
-      ? '#000000'
-      : item.dietaryMark === 'veg'
-        ? '#15803D'
-        : '#9A3412';
+    // On the colour band the screen renders the mark white (FssaiMark
+    // light) — brown/green on the orange band was a visible mismatch.
+    const markColor =
+      bandH > 0
+        ? '#FFFFFF'
+        : item.monochromeThermal
+          ? '#000000'
+          : item.dietaryMark === 'veg'
+            ? '#15803D'
+            : '#9A3412';
     doc.setDrawColor(markColor);
     doc.setFillColor(markColor);
     doc.setLineWidth(0.35);
@@ -660,16 +731,70 @@ function drawLabel(
     return { lines: lines.slice(0, maxLines), size: sz };
   };
 
-  // Wide + QR: text in a left column, QR beside it (like the screen
-  // layout). Everything else stacks full-width.
+  // Wide labels (aspect >= 1.4, the screen's `wide` rule): text in a
+  // left column, code beside it on the right, footer full-width below
+  // — for barcodes as well as QR. The PDF used to side-by-side only
+  // QR at aspect >= 1.8 and stack barcodes centred under a full-width
+  // meta line, so an ST-40 preview (meta left, barcode right) exported
+  // as a different layout entirely. barcode-bottom keeps its stacked
+  // full-width code, exactly as on screen.
   // Fill scale (see the fill block before the fit loop): type + code
   // sizes are `let` so applyFill can grow them on tall labels and
   // re-measure. At fill 1 these are exactly the old base sizes.
   let fillScale = 1;
   const FILL_MAX = 2.5;
   let qrSize = isQr ? Math.min(aspect >= 1.8 ? 20 : 16, h * 0.45) : 0;
-  const qrWide = isQr && aspect >= 1.8;
-  let textW = qrWide ? availW - qrSize - 3 : availW;
+  const wideCode =
+    aspect >= 1.4 && layout !== 'barcode-bottom' && Boolean(code.img) && (isBarcode || isQr);
+  const qrWide = wideCode && isQr;
+  const colGap = w * 0.03; // screen wide-row gap: 3cqw
+  // Barcode geometry at its NATURAL aspect, height-capped by the label
+  // height. The old width-first sizing made a 38mm-wide EAN 14mm tall
+  // on a 25.4mm label; the fit loop then squashed bcH alone (aspect
+  // destroyed, digits unreadable) and it still overlapped the footer.
+  // Cap the height like the screen does (compact barcode ~5.6mm) and
+  // derive the width, so bars and digits stay true. Side-by-side the
+  // height cap tightens to 27% of the label (the screen compact code
+  // height in mm) so the code fits the meta row instead of towering
+  // over it, and the width caps at 45% of the content width so the
+  // text column keeps its share.
+  let bcW = 0;
+  let bcH = 0;
+  const setBarcode = (scale: number): void => {
+    if (!isBarcode || !code.img || code.width <= 0) {
+      bcW = 0;
+      bcH = 0;
+      return;
+    }
+    const ratio = code.height / code.width;
+    if (retailCompact) {
+      // Full content width at a fixed fraction of label height — the
+      // same box as the screen (24cqh, 20cqh with a legal footer).
+      // Wide native geometry keeps digit distortion small; module
+      // width ratios are preserved, so the code still decodes.
+      bcW = availW;
+      bcH = h * (retailLegalFooter ? 0.2 : 0.24) * Math.min(1, scale);
+      return;
+    }
+    const maxH =
+      (layout === 'barcode-bottom'
+        ? Math.max(5, Math.min(14, h * 0.3))
+        : wideCode
+          ? Math.max(4.5, Math.min(15, h * 0.27))
+          : Math.max(5.5, Math.min(15, h * 0.34))) * Math.min(1, scale);
+    const widthCap =
+      layout === 'barcode-bottom'
+        ? availW
+        : wideCode
+          ? availW * 0.45
+          : Math.min(availW, 46 * Math.max(1, scale));
+    bcW = Math.min(widthCap, maxH / ratio);
+    bcH = bcW * ratio;
+  };
+  setBarcode(1);
+  const codeW = (): number => (isQr ? qrSize : bcW);
+  const codeH = (): number => (isQr ? qrSize : bcH);
+  let textW = wideCode ? Math.max(availW * 0.35, availW - codeW() - colGap) : availW;
   let brandSize = baseBrand * textScale;
   let brandLines: string[] = [];
   let titleSize = baseTitle * textScale;
@@ -680,18 +805,28 @@ function drawLabel(
   let bandTitleLines: string[] = [];
   let bandBrandLines: string[] = [];
   const measureBrandTitle = (brandSz: number, titleSz: number): void => {
+    // Compact retail reserves the right of the brand row for the
+    // serial/code (and dietary mark), exactly as on screen.
+    let topCodeReserve = 0;
+    if (retailCompact && retailTopCode) {
+      doc.setFont(indicFont || 'courier', 'normal');
+      doc.setFontSize(brandSz * 0.84);
+      topCodeReserve = doc.getTextWidth(retailTopCode) + 1.2;
+    }
     const b = fitMeasure(
       (item.brandName || '').toUpperCase(),
       brandSz,
-      'helvetica',
+      brandFont,
       'bold',
-      textW - markReserve,
-      bandH > 0 ? 1 : 2,
+      // Brand row is full-width on screen (above the wide text/code
+      // row), so it measures against availW, not the text column.
+      Math.max(8, availW - markReserve - topCodeReserve),
+      retailCompact || bandH > 0 ? 1 : 2,
       4.5
     );
     brandSize = b.size;
     brandLines = b.lines;
-    const t = fitMeasure(item.title || '', titleSz, titleFont, titleStyle, textW, 2, 5);
+    const t = fitMeasure(item.title || '', titleSz, titleFont, titleStyle, textW, retailCompact ? 1 : 2, 5);
     titleSize = t.size;
     titleLines = t.lines;
     if (bandH > 0) {
@@ -701,10 +836,24 @@ function drawLabel(
   };
   measureBrandTitle(brandSize, titleSize);
   const metaParts: string[] = [];
-  if (item.subtitle) metaParts.push(item.subtitle);
-  // Never print the weight twice ("250g · … · Net: 250g").
-  if (item.netWeight && !(item.subtitle || '').includes(item.netWeight)) metaParts.push(`Net: ${item.netWeight}`);
-  if (item.mrp) metaParts.push(`MRP Rs. ${item.mrp}`);
+  const genericNet = /^(1\s*(n|pc|pcs|piece|pair)|one)$/i.test((item.netWeight || '').trim());
+  const netPart =
+    item.netWeight &&
+    !(retailCompact && genericNet) &&
+    !(item.subtitle || '').includes(item.netWeight)
+      ? `Net: ${item.netWeight}`
+      : '';
+  if (retailCompact) {
+    // Price first: it must never be the part lost to wrapping.
+    if (item.mrp) metaParts.push(`MRP Rs. ${item.mrp}`);
+    if (item.subtitle) metaParts.push(item.subtitle);
+    if (netPart) metaParts.push(netPart);
+  } else {
+    if (item.subtitle) metaParts.push(item.subtitle);
+    // Never print the weight twice ("250g · … · Net: 250g").
+    if (netPart) metaParts.push(netPart);
+    if (item.mrp) metaParts.push(`MRP Rs. ${item.mrp}`);
+  }
   let metaSize = baseMeta * textScale;
   let metaLines: string[] = [];
   // Meta: shrink to fit 2 lines; if it still wraps past 2, drop the
@@ -716,11 +865,15 @@ function drawLabel(
       return;
     }
     const font = ruled && !indicFont ? 'courier' : bodyFont;
-    let r = fitMeasure(metaParts.join(' · '), sz, font, 'normal', textW, 2);
-    if (r.lines.length >= 2 && measure(metaParts.join(' · '), r.size, font, 'normal', textW).length > 2) {
+    const maxMetaLines = retailCompact ? 1 : 2;
+    let r = fitMeasure(metaParts.join(' · '), sz, font, 'normal', textW, maxMetaLines, retailCompact ? 4.8 : 4.2);
+    if (
+      r.lines.length >= maxMetaLines &&
+      measure(metaParts.join(' · '), r.size, font, 'normal', textW).length > maxMetaLines
+    ) {
       const essential = metaParts.filter((part) => part.startsWith('Net:') || part.startsWith('MRP'));
       if (essential.length > 0 && essential.length < metaParts.length) {
-        r = fitMeasure(essential.join(' · '), sz, font, 'normal', textW, 2);
+        r = fitMeasure(essential.join(' · '), sz, font, 'normal', textW, maxMetaLines, retailCompact ? 4.8 : 4.2);
       }
     }
     metaSize = r.size;
@@ -730,7 +883,7 @@ function drawLabel(
   let bodySize = baseBody * textScale;
   let bodyLines: string[] = [];
   const measureBody = (sz: number): void => {
-    if (!item.bodyText || h < 32) {
+    if (retailCompact || !item.bodyText || h < 32) {
       bodyLines = [];
       return;
     }
@@ -744,7 +897,7 @@ function drawLabel(
   let careSize = baseCare * textScale;
   let careLines: string[] = [];
   const measureCare = (sz: number): void => {
-    if (!careText) {
+    if (retailCompact || !careText) {
       careLines = [];
       return;
     }
@@ -761,11 +914,23 @@ function drawLabel(
   const chipText = foodLabel && bestBefore ? `BEST BEFORE ${bestBefore}` : '';
   let showChip = Boolean(chipText);
   const footerParts: string[] = [];
-  if (mfgFormatted) footerParts.push(`Mfg: ${mfgFormatted}`);
-  if (!showChip && bestBefore) footerParts.push(`Exp: ${bestBefore}`);
-  if (item.fssaiNumber) footerParts.push(`FSSAI: ${item.fssaiNumber}`);
-  if (item.serialNumber) footerParts.push(`Serial: ${item.serialNumber}`);
-  if (footerParts.length === 0 && item.footerNote) footerParts.push(item.footerNote);
+  if (retailCompact && !retailLegalFooter) {
+    // Non-food retail: no isolated Mfg date just because the template
+    // carries one. Show the tax/origin note, without repeating MRP.
+    const note = (item.footerNote || '').trim();
+    const withoutPrice = note
+      .replace(/^MRP(?:\s+Rs\.?)?\s*[\d,.]+\s*(?:·|-)?\s*/i, '')
+      .trim();
+    const retailNote = withoutPrice || (item.mrp && note.includes(item.mrp) ? '' : note);
+    if (retailNote) footerParts.push(retailNote);
+  } else {
+    if (mfgFormatted) footerParts.push(`Mfg: ${mfgFormatted}`);
+    if (!showChip && bestBefore) footerParts.push(`Exp: ${bestBefore}`);
+    if (item.fssaiNumber) footerParts.push(`FSSAI: ${item.fssaiNumber}`);
+    // Compact retail puts serial/code in the brand row; do not repeat.
+    if (!retailCompact && item.serialNumber) footerParts.push(`Serial: ${item.serialNumber}`);
+    if (footerParts.length === 0 && item.footerNote) footerParts.push(item.footerNote);
+  }
   let footerSize = baseFooter * textScale;
   let footerLines: string[] = [];
   // Footer: shrink to fit 2 lines; if the joined line still wraps past
@@ -777,8 +942,15 @@ function drawLabel(
       return;
     }
     const joined = footerParts.join(' · ');
-    let r = fitMeasure(joined, sz, 'helvetica', 'bold', availW, 2);
-    if (measure(joined, r.size, 'helvetica', 'bold', availW).length > 2 && footerParts.length > 1) {
+    let r = fitMeasure(joined, sz, footerFont, 'normal', availW, 2);
+    // Small wide labels: the screen footer wraps after the Exp date
+    // (dates line, then FSSAI line). Prefer that deliberate split over
+    // an arbitrary mid-phrase wrap ("… · FSSAI:" / number alone).
+    const wantSplit =
+      footerParts.length > 1 &&
+      measure(joined, r.size, footerFont, 'normal', availW).length >
+        (retailCompact || (wideCode && h < 38) ? 1 : 2);
+    if (wantSplit) {
       const dates = footerParts.filter((part) => part.startsWith('Mfg:') || part.startsWith('Exp:'));
       const rest = footerParts.filter((part) => !dates.includes(part));
       const lineA = (dates.length > 0 ? dates : footerParts.slice(0, 1)).join(' · ');
@@ -786,8 +958,8 @@ function drawLabel(
       let s2 = sz;
       while (
         s2 > 4.2 &&
-        (measure(lineA, s2, 'helvetica', 'bold', availW).length > 1 ||
-          (lineB && measure(lineB, s2, 'helvetica', 'bold', availW).length > 1))
+        (measure(lineA, s2, footerFont, 'normal', availW).length > 1 ||
+          (lineB && measure(lineB, s2, footerFont, 'normal', availW).length > 1))
       ) {
         s2 = Math.max(4.2, Math.round((s2 - 0.25) * 100) / 100);
       }
@@ -802,30 +974,8 @@ function drawLabel(
     (layout === 'qr-script' || layout === 'centred-serif') && item.footerNote && footerParts.length > 0
       ? item.footerNote
       : '';
-  // Barcode geometry at its NATURAL aspect, height-capped by the label
-  // height. The old width-first sizing made a 38mm-wide EAN 14mm tall
-  // on a 25.4mm label; the fit loop then squashed bcH alone (aspect
-  // destroyed, digits unreadable) and it still overlapped the footer.
-  // Cap the height like the screen does (compact barcode ~5.6mm) and
-  // derive the width, so bars and digits stay true.
-  let bcW = 0;
-  let bcH = 0;
-  const setBarcode = (scale: number): void => {
-    if (!isBarcode || !code.img || code.width <= 0) {
-      bcW = 0;
-      bcH = 0;
-      return;
-    }
-    const ratio = code.height / code.width;
-    const maxH =
-      (layout === 'barcode-bottom'
-        ? Math.max(5, Math.min(14, h * 0.3))
-        : Math.max(5.5, Math.min(15, h * 0.34))) * Math.min(1, scale);
-    const widthCap = layout === 'barcode-bottom' ? availW : Math.min(availW, 46 * Math.max(1, scale));
-    bcW = Math.min(widthCap, maxH / ratio);
-    bcH = bcW * ratio;
-  };
-  setBarcode(1);
+  // Barcode geometry (bcW/bcH/setBarcode) is defined with wideCode
+  // above, before the text column width is measured.
 
   const textX = (alignCenter: boolean, lineWidth: number): number =>
     alignCenter ? x + w / 2 : x + pad;
@@ -870,38 +1020,59 @@ function drawLabel(
     // emblem size); at fill 1 these are the old fixed caps.
     if (logo && logo.img && logo.width > 0) {
       const maxW = Math.min(20 * fillScale, availW * 0.6);
-      const maxH = 6 * fillScale;
+      const maxH = retailCompact ? h * 0.09 : 6 * fillScale;
       const s = Math.min(maxW / logo.width, maxH / logo.height);
       const lw = logo.width * s;
       const lhgt = logo.height * s;
       blocks.push({
+        kind: 'head',
         h: lhgt,
         draw: (yTop) => {
           const fmt = logo.img.startsWith('data:image/jpeg') ? 'JPEG' : 'PNG';
           doc.addImage(logo.img, fmt, centreAll ? x + (w - lw) / 2 : x + pad, yTop, lw, lhgt);
         },
       });
-    } else if (item.emblem) {
+    } else if (item.emblem && !retailCompact) {
       blocks.push({
+        kind: 'head',
         h: 7 * fillScale,
         draw: (yTop) => drawEmblem(doc, item.emblem || '', centreAll ? x + w / 2 : x + pad + 3, yTop + 3.5 * fillScale, 6 * fillScale, accentHex),
       });
     }
     if (bandH === 0) {
       blocks.push({
+        kind: 'head',
         h: brandLines.length * lh(brandSize),
         draw: (yTop) => {
-          drawLines(brandLines, brandSize, 'helvetica', 'bold', accentHex, yTop, centreAll);
+          drawLines(
+            brandLines,
+            brandSize,
+            brandFont,
+            'bold',
+            retailCompact ? inkHex : accentHex,
+            yTop,
+            centreAll && !retailCompact
+          );
+          if (retailCompact && retailTopCode) {
+            doc.setTextColor(secondaryHex);
+            doc.setFont(indicFont || 'courier', 'normal');
+            doc.setFontSize(brandSize * 0.84);
+            doc.text(retailTopCode, x + w - pad - markReserve, yTop + brandSize * 0.3528, {
+              align: 'right',
+            });
+          }
           if (ruled) hairlineAt(yTop + brandLines.length * lh(brandSize) + 0.8);
         },
       });
       blocks.push({
+        kind: 'text',
         h: titleLines.length * lhI(titleSize),
-        draw: (yTop) => drawLines(titleLines, titleSize, titleFont, titleStyle, inkHex, yTop, centreAll),
+        draw: (yTop) => drawLines(titleLines, titleSize, titleFont, titleStyle, inkHex, yTop, centreAll && !retailCompact),
       });
     }
     if (metaLines.length > 0) {
       blocks.push({
+        kind: 'text',
         h: metaLines.length * lhI(metaSize),
         draw: (yTop) =>
           /* Meta was MEASURED with bodyFont but DRAWN with helvetica — for
@@ -909,11 +1080,12 @@ function drawLabel(
              out as Latin garbage. Draw with the same font it was
              measured with; the ruled courier face is English-only, so
              Indic always uses bodyFont. */
-          drawLines(metaLines, metaSize, ruled && !indicFont ? 'courier' : bodyFont, 'normal', inkHex, yTop, centreAll),
+          drawLines(metaLines, metaSize, ruled && !indicFont ? 'courier' : bodyFont, 'normal', secondaryHex, yTop, centreAll && !retailCompact),
       });
     }
     if (showStat && !statHidden) {
       blocks.push({
+        kind: 'text',
         h: lh(statSize) + 1,
         draw: (yTop) => {
           doc.setTextColor(accentHex);
@@ -938,6 +1110,7 @@ function drawLabel(
     }
     if (bodyLines.length > 0) {
       blocks.push({
+        kind: 'text',
         h: bodyLines.length * lhI(bodySize),
         /* Same measure/draw font mismatch as meta: body was measured
            with bodyFont (the Indic font) but drawn with helvetica, so
@@ -951,17 +1124,19 @@ function drawLabel(
     }
     if (careLines.length > 0) {
       blocks.push({
+        kind: 'text',
         h: careLines.length * lhI(careSize),
-        draw: (yTop) => drawLines(careLines, careSize, bodyFont, 'normal', inkHex, yTop, centreAll),
+        draw: (yTop) => drawLines(careLines, careSize, bodyFont, 'normal', secondaryHex, yTop, centreAll),
       });
     }
     // Safety icons (≥38 mm tall only — the same rule as on screen):
     // vector shapes matching the Lucide concepts (text badge only as
     // the fallback for an unknown id).
     const safetyIds = (item.safetyIcons || []).filter((id) => SAFETY_ICONS.some((s) => s.id === id)).slice(0, 4);
-    if (h >= SAFETY_ICON_MIN_HEIGHT_MM && safetyIds.length > 0) {
+    if (!retailCompact && h >= SAFETY_ICON_MIN_HEIGHT_MM && safetyIds.length > 0) {
       const iconSize = 4.5 * Math.min(1, fillScale);
       blocks.push({
+        kind: 'text',
         h: iconSize + 1,
         draw: (yTop) => {
           let ix = centreAll ? x + w / 2 - (safetyIds.length * (iconSize + 1.5)) / 2 : x + pad;
@@ -974,6 +1149,7 @@ function drawLabel(
     if (ctaText) {
       const ctaSize = 6.5 * Math.min(1, fillScale);
       blocks.push({
+        kind: 'cta',
         h: lh(ctaSize) + 1,
         draw: (yTop) => drawLines([ctaText.toUpperCase()], ctaSize, 'helvetica', 'bold', accentHex, yTop, true),
       });
@@ -981,6 +1157,7 @@ function drawLabel(
     if (showChip) {
       const chipScale = Math.min(1, fillScale);
       blocks.push({
+        kind: 'text',
         h: 4.5 * chipScale,
         draw: (yTop) => {
           doc.setFont('helvetica', 'bold');
@@ -997,19 +1174,28 @@ function drawLabel(
         },
       });
     }
-    if (code.img && isBarcode) {
+    if (code.img && isBarcode && !wideCode) {
       blocks.push({
+        kind: retailCompact ? 'code' : 'text',
         h: bcH,
         draw: (yTop) => {
-          doc.addImage(code.img, 'PNG', x + (w - bcW) / 2, yTop, bcW, bcH);
+          doc.addImage(
+            code.img,
+            'PNG',
+            retailCompact ? x + pad : x + (w - bcW) / 2,
+            yTop,
+            bcW,
+            bcH
+          );
         },
       });
     }
-    if (code.img && isQr && !qrWide) {
+    if (code.img && isQr && !wideCode) {
       const qrCaption =
         item.qrCaption ||
         (item.qrAction === 'upi' ? 'Scan to pay via UPI' : item.qrAction === 'whatsapp' ? 'WhatsApp to reorder' : item.qrAction === 'instagram' ? 'Follow on Instagram' : '');
       blocks.push({
+        kind: 'text',
         h: qrSize + (qrCaption ? lh(5) : 0),
         draw: (yTop) => {
           const qx = x + (w - qrSize) / 2;
@@ -1030,8 +1216,9 @@ function drawLabel(
     }
     if (footerLines.length > 0) {
       blocks.push({
+        kind: 'footer',
         h: footerLines.length * lh(footerSize),
-        draw: (yTop) => drawLines(footerLines, footerSize, 'helvetica', 'bold', inkHex, yTop, centreAll),
+        draw: (yTop) => drawLines(footerLines, footerSize, footerFont, 'normal', secondaryHex, yTop, centreAll && !retailCompact),
       });
     }
     return blocks;
@@ -1061,20 +1248,33 @@ function drawLabel(
     statSize = 15 * ff;
     qrSize = isQr ? Math.min(aspect >= 1.8 ? 20 : 16, h * 0.45) * ff : 0;
     if (qrSize > h * 0.45) qrSize = h * 0.45;
-    textW = qrWide ? availW - qrSize - 3 : availW;
     setBarcode(ff);
+    textW = wideCode ? Math.max(availW * 0.35, availW - codeW() - colGap) : availW;
     measureBrandTitle(baseBrand * textScale * bandF, baseTitle * textScale * bandF);
     measureMeta(baseMeta * textScale * ff);
     measureBody(baseBody * textScale * ff);
     measureCare(baseCare * textScale * ff);
     measureFooter(baseFooter * textScale * ff);
   };
+  // Effective stack height: side-by-side, the row is as tall as the
+  // taller of the text column and the code — not their sum.
+  const effectiveStackH = (bs: PdfBlock[]): number => {
+    if (!wideCode) return bs.reduce((sum, b) => sum + b.h, 0);
+    const sumKind = (k: PdfBlock['kind']): number =>
+      bs.filter((b) => b.kind === k).reduce((sum, b) => sum + b.h, 0);
+    return (
+      sumKind('head') +
+      Math.max(sumKind('text'), codeH()) +
+      sumKind('cta') +
+      sumKind('footer')
+    );
+  };
   {
-    const stackOf = (bs: PdfBlock[]): number => bs.reduce((sum, b) => sum + b.h, 0);
+    const stackOf = effectiveStackH;
     const blocks0 = buildBlocks();
     const total0 = stackOf(blocks0);
     const gaps0 = Math.max(0, blocks0.length - 1);
-    if (total0 + gaps0 * GAP_CAP_MM < availH) {
+    if (!retailCompact && total0 + gaps0 * GAP_CAP_MM < availH) {
       // Target fill if the stack grew linearly: the fill where the
       // grown stack + max gaps exactly equals availH. (The screen's
       // availH/(natural+G*cap) form undershoots here because the PDF
@@ -1111,7 +1311,7 @@ function drawLabel(
   // drop a meta/title line. The loop cannot exit with an over-tall
   // stack except at the 0.5 scale floor.
   let blocks = buildBlocks();
-  const stackH = (): number => blocks.reduce((sum, b) => sum + b.h, 0);
+  const stackH = (): number => effectiveStackH(blocks);
   const MIN_GAP = 0.35;
   const stackFits = (): boolean =>
     stackH() + Math.max(0, blocks.length - 1) * MIN_GAP <= availH + 0.01;
@@ -1176,7 +1376,7 @@ function drawLabel(
     const bandContentH = bandBrandLines.length * lh(brandSize) + 0.5 + bandTitleLines.length * lh(titleSize);
     const bandTop = y + Math.max(padV * 0.7, (bandH - bandContentH) / 2);
     doc.setTextColor('#FFFFFF');
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(brandFont, 'bold');
     doc.setFontSize(brandSize);
     doc.text(bandBrandLines, x + pad, bandTop + brandSize * 0.3528);
     doc.setFont(titleFont, titleStyle);
@@ -1188,30 +1388,66 @@ function drawLabel(
     );
   }
   let cy = top;
-  // Wide + QR: the text group (all blocks except footer) sits in the left
-  // column; the QR centres vertically against it.
-  const textBlocks = qrWide ? blocks.slice(0, -1) : blocks;
-  const footerBlock = qrWide ? blocks[blocks.length - 1] : null;
-  if (qrWide) {
-    const groupH = textBlocks.reduce((s, b) => s + b.h, 0) + (textBlocks.length - 1) * gap;
-    const footerH = footerBlock ? footerBlock.h : 0;
-    const groupTop = top + Math.max(0, (availH - groupH - gap - footerH) / 2);
-    let ty = groupTop;
-    for (const b of textBlocks) {
+  // Wide side-by-side (screen parity): head (brand row) full-width,
+  // then the text column left with the code right, CTA and footer
+  // full-width below, footer pinned at the bottom. Barcodes top-align
+  // with the text column (the ST-40 preview: meta left, barcode right,
+  // tops level); QR keeps its centred-against-the-group placement.
+  if (wideCode) {
+    const headBlocks = blocks.filter((b) => b.kind === 'head');
+    const textBlocks = blocks.filter((b) => b.kind === 'text');
+    const ctaBlocks = blocks.filter((b) => b.kind === 'cta');
+    const footerBlock = blocks.find((b) => b.kind === 'footer') ?? null;
+    let ty = top;
+    for (const b of headBlocks) {
       b.draw(ty);
       ty += b.h + gap;
     }
+    const textGroupH =
+      textBlocks.reduce((sum, b) => sum + b.h, 0) +
+      Math.max(0, textBlocks.length - 1) * gap;
+    const rowH = Math.max(textGroupH, codeH());
+    const slack = Math.max(0, availH - total - Math.max(0, blocks.length - 1) * gap);
+    const rowTop = ty + (isQr ? slack / 2 : 0);
+    let textY = rowTop;
+    for (const b of textBlocks) {
+      b.draw(textY);
+      textY += b.h + gap;
+    }
     if (code.img) {
-      const qx = x + w - pad - qrSize;
-      const qy = groupTop + (groupH - qrSize) / 2;
-      if (qrForwardFrame()) {
+      const cx = x + w - pad - codeW();
+      const codeY = rowTop + Math.max(0, (rowH - codeH()) / 2);
+      if (isQr && qrForwardFrame()) {
         doc.setDrawColor(qrFrameColor());
         doc.setLineWidth(0.4);
-        doc.rect(qx - 1, qy - 1, qrSize + 2, qrSize + 2);
+        doc.rect(cx - 1, codeY - 1, qrSize + 2, qrSize + 2);
       }
-      doc.addImage(code.img, 'PNG', qx, qy, qrSize, qrSize);
+      doc.addImage(code.img, 'PNG', cx, codeY, codeW(), codeH());
     }
-    if (footerBlock) footerBlock.draw(stackFitsFinal ? top + availH - footerH : ty);
+    let belowY = rowTop + rowH + gap;
+    for (const b of ctaBlocks) {
+      b.draw(belowY);
+      belowY += b.h + gap;
+    }
+    if (footerBlock) {
+      footerBlock.draw(stackFitsFinal ? top + availH - footerBlock.h : belowY);
+    }
+  } else if (retailCompact) {
+    // Retail: even bounded gaps, any remaining slack goes above the
+    // barcode (screen margin-top:auto model) so barcode + footer stay
+    // anchored to the bottom and no void opens under the footer.
+    const retailGap =
+      blocks.length > 1
+        ? Math.min(h * 0.045, Math.max(MIN_GAP, (availH - total) / (blocks.length - 1)))
+        : 0;
+    const extraAboveCode = stackFitsFinal
+      ? Math.max(0, availH - total - Math.max(0, blocks.length - 1) * retailGap)
+      : 0;
+    for (const b of blocks) {
+      if (b.kind === 'code') cy += extraAboveCode;
+      b.draw(cy);
+      cy += b.h + retailGap;
+    }
   } else {
     // The footer is the last block whenever footerLines exist
     // (buildBlocks pushes it last); pin it at the bottom so the pooled
@@ -1258,12 +1494,19 @@ function drawBackLabel(
   const padV = h < 38 ? Math.min(pad, Math.max(1.5, h * 0.07)) : pad;
   const smallCap = (base: number, frac: number): number => Math.min(base, Math.max(4.2, h * frac));
   let brandSize = smallCap(w < 60 ? 6.5 : 8, 0.24);
-  const measureBack = (text: string, size: number, style: string, maxW: number): string[] => {
+  const measureBack = (
+    text: string,
+    size: number,
+    style: string,
+    maxW: number,
+    font?: string
+  ): string[] => {
     // Indic back text (title/body) must measure AND draw in the embedded
     // font — helvetica turns Devanagari into Latin garbage (same bug as
     // the front meta/body). Noto Sans Indic fonts include Latin glyphs,
-    // so brand/footer stay correct under the same font.
-    doc.setFont(indicFont || 'helvetica', style);
+    // so brand/footer stay correct under the same font. Brand/footer
+    // are mono on screen, like the front.
+    doc.setFont(font || indicFont || 'helvetica', style);
     doc.setFontSize(size);
     return doc.splitTextToSize(text, maxW);
   };
@@ -1274,17 +1517,18 @@ function drawBackLabel(
     size: number,
     style: string,
     maxLines: number,
-    minSize = 4.2
+    minSize = 4.2,
+    font?: string
   ): { lines: string[]; size: number } => {
     let sz = size;
-    let lines = measureBack(text, sz, style, w - pad * 2);
+    let lines = measureBack(text, sz, style, w - pad * 2, font);
     while (lines.length > maxLines && sz > minSize) {
       sz = Math.max(minSize, Math.round((sz - 0.25) * 100) / 100);
-      lines = measureBack(text, sz, style, w - pad * 2);
+      lines = measureBack(text, sz, style, w - pad * 2, font);
     }
     return { lines: lines.slice(0, maxLines), size: sz };
   };
-  const brandFit = fitBack((item.brandName || '').toUpperCase(), brandSize, 'bold', 2, 4.5);
+  const brandFit = fitBack((item.brandName || '').toUpperCase(), brandSize, 'bold', 2, 4.5, indicFont || 'courier');
   brandSize = brandFit.size;
   const brandLines = brandFit.lines;
   let titleSize = smallCap(w < 60 ? 8 : 10.5, 0.3);
@@ -1303,7 +1547,7 @@ function drawBackLabel(
   if (item.footerNote) footerParts.push(item.footerNote);
   let footerSize = smallCap(5.8, 0.22);
   const footerFit = footerParts.length > 0
-    ? fitBack(footerParts.join(' · '), footerSize, 'bold', 2)
+    ? fitBack(footerParts.join(' · '), footerSize, 'normal', 2, 4.2, indicFont || 'courier')
     : { lines: [] as string[], size: footerSize };
   footerSize = footerFit.size;
   const footerLines = footerFit.lines;
@@ -1315,8 +1559,12 @@ function drawBackLabel(
     {
       h: brandLines.length * lh(brandSize),
       draw: (yTop) => {
-        doc.setTextColor(inkHex);
-        doc.setFont(indicFont || 'helvetica', 'bold');
+        doc.setTextColor(
+          item.inkSaver || item.monochromeThermal
+            ? '#000000'
+            : paletteColor(item.palette, item.paletteColor) || item.accentColor || '#FF4D00'
+        );
+        doc.setFont(indicFont || 'courier', 'bold');
         doc.setFontSize(brandSize);
         doc.text(brandLines, x + pad, yTop + brandSize * 0.3528);
       },
@@ -1347,7 +1595,7 @@ function drawBackLabel(
       h: footerLines.length * lh(footerSize),
       draw: (yTop) => {
         doc.setTextColor(inkHex);
-        doc.setFont(indicFont || 'helvetica', 'bold');
+        doc.setFont(indicFont || 'courier', 'normal');
         doc.setFontSize(footerSize);
         doc.text(footerLines, x + pad, yTop + footerSize * 0.3528);
       },
