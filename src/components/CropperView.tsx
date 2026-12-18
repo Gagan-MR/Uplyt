@@ -262,7 +262,7 @@ export const CropperView: React.FC<CropperViewProps> = ({ onBackHome, onOpenStud
             {/* Step 2 — marketplace preset */}
             <div className="tactile-card" style={{ padding: 18 }}>
               <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 8 }}>2. Marketplace preset</div>
-              <div className="segmented-group" style={{ flexWrap: 'wrap' }}>
+              <div className="segmented-group segmented-group--cols-3">
                 {(Object.keys(MARKETPLACE_CROPS) as CropperMarketplace[]).map((m) => (
                   <button
                     key={m}
@@ -303,11 +303,9 @@ export const CropperView: React.FC<CropperViewProps> = ({ onBackHome, onOpenStud
                     key={o.id}
                     type="button"
                     onClick={() => setOutput(o.id)}
-                    style={{
-                      textAlign: 'left', padding: '10px 12px', borderRadius: 12, cursor: 'pointer',
-                      border: `1.5px solid ${output === o.id ? 'var(--accent-orange-solid)' : 'rgba(17,18,21,0.12)'}`,
-                      background: output === o.id ? '#FFF4ED' : '#FFFFFF',
-                    }}
+                    className={`choice-card ${output === o.id ? 'selected' : ''}`}
+                    aria-pressed={output === o.id}
+                    style={{ textAlign: 'left', padding: '10px 12px' }}
                   >
                     <div style={{ fontWeight: 600, fontSize: 13 }}>{o.name}</div>
                     <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>{o.blurb}</div>

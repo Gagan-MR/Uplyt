@@ -14,6 +14,13 @@ export interface SheetPreset {
   gapXMm: number;
   gapYMm: number;
   cornerRadiusMm: number;
+  /** Mini/Bluetooth thermal stock: one die-cut label per page, exported
+   * for the printer app at the head's native dot pitch (203 dpi). */
+  miniThermal?: boolean;
+  /** Native thermal-head resolution. Mini printers are 8 dots/mm. */
+  thermalDotsPerMm?: number;
+  /** Continuous roll rather than gap-sensed die-cut labels. */
+  continuousRoll?: boolean;
 }
 
 /** Label layout style — Pinterest-inspired visual hierarchy, mapped onto
@@ -576,6 +583,138 @@ export const SHEET_PRESETS: SheetPreset[] = [
     gapXMm: 0,
     gapYMm: 0,
     cornerRadiusMm: 0,
+  },
+  // Mini/Bluetooth thermal printers (NIIMBOT / Phomemo / Nelko-style
+  // minis and 58mm label printers): 203 dpi heads, one label per page.
+  // The page is the die-cut label itself; the renderer/exporter keeps a
+  // 2mm safe inset inside it, clear of the ~48mm print width on 50mm
+  // stock and of the gap sensor's edge. Exact dot sizes at 8 dots/mm:
+  // 50×30→400×240, 40×30→320×240, 50×40→400×320, 40×60→320×480,
+  // 50×80→400×640, 57 continuous→456×800 for a 100mm length.
+  {
+    id: 'mini-thermal-50x30',
+    name: 'Mini Thermal 50 × 30mm (203 dpi)',
+    code: 'MT-50X30',
+    category: 'Direct Thermal',
+    pageWidthMm: 50,
+    pageHeightMm: 30,
+    cols: 1,
+    rows: 1,
+    labelWidthMm: 50,
+    labelHeightMm: 30,
+    marginTopMm: 0,
+    marginLeftMm: 0,
+    gapXMm: 0,
+    // Die-cut roll gap between labels; the page itself is one label, so
+    // this does not consume space inside the exported label.
+    gapYMm: 3,
+    cornerRadiusMm: 2,
+    miniThermal: true,
+    thermalDotsPerMm: 8,
+  },
+  {
+    id: 'mini-thermal-40x30',
+    name: 'Mini Thermal 40 × 30mm (203 dpi)',
+    code: 'MT-40X30',
+    category: 'Direct Thermal',
+    pageWidthMm: 40,
+    pageHeightMm: 30,
+    cols: 1,
+    rows: 1,
+    labelWidthMm: 40,
+    labelHeightMm: 30,
+    marginTopMm: 0,
+    marginLeftMm: 0,
+    gapXMm: 0,
+    // Die-cut roll gap between labels; the page itself is one label, so
+    // this does not consume space inside the exported label.
+    gapYMm: 3,
+    cornerRadiusMm: 2,
+    miniThermal: true,
+    thermalDotsPerMm: 8,
+  },
+  {
+    id: 'mini-thermal-50x40',
+    name: 'Mini Thermal 50 × 40mm (203 dpi)',
+    code: 'MT-50X40',
+    category: 'Direct Thermal',
+    pageWidthMm: 50,
+    pageHeightMm: 40,
+    cols: 1,
+    rows: 1,
+    labelWidthMm: 50,
+    labelHeightMm: 40,
+    marginTopMm: 0,
+    marginLeftMm: 0,
+    gapXMm: 0,
+    // Die-cut roll gap between labels; the page itself is one label, so
+    // this does not consume space inside the exported label.
+    gapYMm: 3,
+    cornerRadiusMm: 2,
+    miniThermal: true,
+    thermalDotsPerMm: 8,
+  },
+  {
+    id: 'mini-thermal-40x60',
+    name: 'Mini Thermal 40 × 60mm (203 dpi)',
+    code: 'MT-40X60',
+    category: 'Direct Thermal',
+    pageWidthMm: 40,
+    pageHeightMm: 60,
+    cols: 1,
+    rows: 1,
+    labelWidthMm: 40,
+    labelHeightMm: 60,
+    marginTopMm: 0,
+    marginLeftMm: 0,
+    gapXMm: 0,
+    // Die-cut roll gap between labels; the page itself is one label, so
+    // this does not consume space inside the exported label.
+    gapYMm: 3,
+    cornerRadiusMm: 2,
+    miniThermal: true,
+    thermalDotsPerMm: 8,
+  },
+  {
+    id: 'mini-thermal-50x80',
+    name: 'Mini Thermal 50 × 80mm (203 dpi)',
+    code: 'MT-50X80',
+    category: 'Direct Thermal',
+    pageWidthMm: 50,
+    pageHeightMm: 80,
+    cols: 1,
+    rows: 1,
+    labelWidthMm: 50,
+    labelHeightMm: 80,
+    marginTopMm: 0,
+    marginLeftMm: 0,
+    gapXMm: 0,
+    // Die-cut roll gap between labels; the page itself is one label, so
+    // this does not consume space inside the exported label.
+    gapYMm: 3,
+    cornerRadiusMm: 2,
+    miniThermal: true,
+    thermalDotsPerMm: 8,
+  },
+  {
+    id: 'mini-thermal-57-continuous',
+    name: 'Mini Thermal 57mm Continuous Roll (100mm length)',
+    code: 'MT-57-CONT',
+    category: 'Direct Thermal',
+    pageWidthMm: 57,
+    pageHeightMm: 100,
+    cols: 1,
+    rows: 1,
+    labelWidthMm: 57,
+    labelHeightMm: 100,
+    marginTopMm: 0,
+    marginLeftMm: 0,
+    gapXMm: 0,
+    gapYMm: 0,
+    cornerRadiusMm: 0,
+    miniThermal: true,
+    thermalDotsPerMm: 8,
+    continuousRoll: true,
   },
 ];
 

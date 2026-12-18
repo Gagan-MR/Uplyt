@@ -11,9 +11,7 @@ import {
   ChevronUp,
   Cloud,
   Copy,
-  Crop,
   Download,
-  Eye,
   FileText,
   Grid,
   Image as ImageIcon,
@@ -22,6 +20,7 @@ import {
   LogIn,
   LogOut,
   MessageCircle,
+  MoreHorizontal,
   Plus,
   Printer,
   RotateCcw,
@@ -72,8 +71,18 @@ import {
   exportKissCutSvg,
   labelOutlinePath,
 } from '../engine/kissCutExport';
-import { exportLabelPng, exportLabelSvg, exportLabelsToZip, renderLabelPngBlob } from '../engine/imageExporter';
+import {
+  LabelImageFormat,
+  exportLabelFormat,
+  exportLabelPng,
+  exportLabelSvg,
+  exportLabelsToZip,
+  exportMiniThermalPng,
+  miniThermalDotSize,
+  renderLabelPngBlob,
+} from '../engine/imageExporter';
 import { randomSampleForTemplate, randomSampleChips } from '../engine/randomSamples';
+import { translateText } from '../engine/translations';
 import { Rulers } from './Rulers';
 import {
   AUTO_NUMBER_PRESETS,
@@ -97,7 +106,7 @@ import {
 import type { EmblemId, LabelLanguage } from '../engine/labelExtras';
 import { SafetyIcon } from './SafetyIcons';
 import { Emblem } from './Emblems';
-import { LabelPreview } from './LabelPreview';
+import { LabelPreview, InlineEditField, InlineEditHandlers } from './LabelPreview';
 import { BatchModal } from './BatchModal';
 import type { BatchTableRow } from '../engine/batchParse';
 import { ShareModal } from './ShareModal';
@@ -134,6 +143,164 @@ interface CustomGridForm {
   labelH: number;
   autoLabel: boolean;
 }
+
+
+/**
+ * Truthful page/format name for the 100%-scale badge. Width alone cannot
+ * distinguish A4 from US Letter, and it mislabels every thermal preset
+ * as Letter, so derive the label from the preset's category, stock type
+ * and exact page dimensions (with dimensions as the custom-size fallback).
+ */
+function presetFormatLabel(preset: SheetPreset): string {
+  const trim = (value: number) => String(Math.round(value * 100) / 100);
+  const near = (value: number, target: number) => Math.abs(value - target) < 0.25;
+
+  if (preset.miniThermal) {
+    return preset.continuousRoll
+      ? `${trim(preset.pageWidthMm)}mm Roll`
+      : `${trim(preset.pageWidthMm)}×${trim(preset.pageHeightMm)}mm Mini Thermal`;
+  }
+  if (preset.category === 'Direct Thermal') {
+    return `${trim(preset.pageWidthMm / 25.4)}×${trim(preset.pageHeightMm / 25.4)} Thermal`;
+  }
+  if (near(preset.pageWidthMm, 215.9) && near(preset.pageHeightMm, 279.4)) return 'Letter';
+  if (near(preset.pageWidthMm, 210) && near(preset.pageHeightMm, 297)) return 'A4';
+  return `${trim(preset.pageWidthMm)}×${trim(preset.pageHeightMm)}mm`;
+}
+
+interface FooterMenuItem {
+  label: string;
+  description: string;
+  icon: React.ReactNode;
+  onClick: () => void;
+  disabled?: boolean;
+}
+
+interface FooterMenuGroup {
+  label: string;
+  items: FooterMenuItem[];
+}
+
+/**
+ * One compact footer dropdown. This replaces the old wall of export
+ * pills (and their copies in the header, toolbar and Print panel):
+ * every file format lives in Download, every secondary action in More.
+ */
+const FooterActionMenu: React.FC<{
+  label: string;
+  icon: React.ReactNode;
+  groups: FooterMenuGroup[];
+  note?: string;
+  disabled?: boolean;
+  className?: string;
+  /** Footer menus open up; the header overflow menu opens down. */
+  placement?: 'up' | 'down';
+  /** Icon-only trigger (label becomes the accessible name). */
+  iconOnly?: boolean;
+}> = ({ label, icon, groups, note, disabled = false, className = '', placement = 'up', iconOnly = false }) => {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  const onMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const items = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>('.footer-menu-item:not(:disabled)')
+    );
+    if (items.length === 0) return;
+    event.preventDefault();
+    const current = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next =
+      event.key === 'Home'
+        ? 0
+        : event.key === 'End'
+          ? items.length - 1
+          : event.key === 'ArrowDown'
+            ? (current + 1) % items.length
+            : (current - 1 + items.length) % items.length;
+    items[next].focus();
+  };
+
+  return (
+    <div className={`footer-action-menu ${className}`} ref={rootRef}>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="btn-tactile footer-menu-trigger"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={iconOnly ? label : undefined}
+        title={iconOnly ? label : undefined}
+        disabled={disabled}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {icon}
+        {!iconOnly && label}
+        {!iconOnly && <ChevronDown size={14} className="footer-menu-chevron" aria-hidden="true" />}
+      </button>
+      {open && (
+        <div
+          className={`footer-menu-popover${placement === 'down' ? ' footer-menu-popover--down' : ''}`}
+          role="menu"
+          aria-label={label}
+          onKeyDown={onMenuKeyDown}
+        >
+          {groups.map((group) => (
+            <div className="footer-menu-group" key={group.label}>
+              <div className="footer-menu-heading">{group.label}</div>
+              {group.items.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  role="menuitem"
+                  className="footer-menu-item"
+                  disabled={item.disabled}
+                  onClick={() => {
+                    setOpen(false);
+                    item.onClick();
+                  }}
+                >
+                  <span className="footer-menu-item-icon">{item.icon}</span>
+                  <span className="footer-menu-item-copy">
+                    <strong>{item.label}</strong>
+                    <small>{item.description}</small>
+                  </span>
+                </button>
+              ))}
+            </div>
+          ))}
+          {note && <p className="footer-menu-note">{note}</p>}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// Picker order is a product choice, not the data order in labelExtras:
+// English first, Kannada immediately after it (the owner's home language),
+// then the remaining languages in their existing order.
+const ORDERED_LANGUAGES = (['en', 'kn', 'hi', 'mr', 'gu', 'ta', 'bn'] as const)
+  .map((code) => LANGUAGES.find((l) => l.code === code))
+  .filter((l): l is (typeof LANGUAGES)[number] => Boolean(l));
 
 export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   initialTemplate,
@@ -209,6 +376,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const [undoStack, setUndoStack] = useState<LabelData[]>([]);
   const [redoStack, setRedoStack] = useState<LabelData[]>([]);
   const [customized, setCustomized] = useState(false);
+  // True when the last language switch left some text untranslated
+  // (custom text with no table entry — kept exactly as-is, see picker).
+  const [langUntranslated, setLangUntranslated] = useState(false);
+  // On labels too short to display safety icons, keep their optional
+  // picker collapsed until the user explicitly asks to add/edit icons.
+  const [safetyIconsOpen, setSafetyIconsOpen] = useState(false);
   const setData = (next: LabelData) => {
     setUndoStack((prev) => [...prev.slice(-19), data]);
     setRedoStack([]);
@@ -229,9 +402,46 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     setRedoStack((r) => r.slice(1));
     setDataRaw(next);
   };
-  // Inspector tabs: Content / Style / Sheet & Grid (the old code/batch
-  // tabs live inside Content and in the Batch modal now).
-  const [activeTab, setActiveTab] = useState<'content' | 'style' | 'sheet'>('content');
+  // Click-to-edit on the label (single view): one transaction per
+  // in-place edit. Start snapshots the data, typing streams live
+  // (panel fields stay in sync, no undo flood), commit pushes ONE
+  // undo entry, Esc restores the snapshot.
+  const dataRef = useRef(data);
+  useEffect(() => {
+    dataRef.current = data;
+  }, [data]);
+  const inlineOriginalRef = useRef<LabelData | null>(null);
+  const inlineEdit: InlineEditHandlers = {
+    onStart: () => {
+      if (!inlineOriginalRef.current) inlineOriginalRef.current = dataRef.current;
+    },
+    onChange: (field: InlineEditField, value: string) => {
+      setCustomized(true);
+      dataRef.current = { ...dataRef.current, [field]: value };
+      setDataRaw((prev) => (prev[field] === value ? prev : { ...prev, [field]: value }));
+    },
+    onCommit: () => {
+      const orig = inlineOriginalRef.current;
+      inlineOriginalRef.current = null;
+      if (orig && JSON.stringify(orig) !== JSON.stringify(dataRef.current)) {
+        setUndoStack((prev) => [...prev.slice(-19), orig]);
+        setRedoStack([]);
+      }
+    },
+    onCancel: () => {
+      const orig = inlineOriginalRef.current;
+      inlineOriginalRef.current = null;
+      if (orig) {
+        dataRef.current = orig;
+        setDataRaw(orig);
+      }
+    },
+  };
+  // Inspector steps: Sheet / Content / Style / Print. Print is a real
+  // inspector panel (not a scroll to the always-visible footer), and
+  // Sheet contains the Layout chooser (ready-made vs custom layout).
+  const [activeTab, setActiveTab] = useState<'content' | 'style' | 'sheet' | 'print'>('content');
+  const [layoutMode, setLayoutMode] = useState<'ready' | 'custom'>('ready');
   const [units, setUnits] = useState<DisplayUnits>('mm');
   const [exactQty, setExactQty] = useState<number | null>(null);
   const [exactQtyInput, setExactQtyInput] = useState('');
@@ -399,6 +609,31 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, preset, viewMode, side, liveCodeImg]);
+  // Single-label inspector: fit the card to the preview panel's width.
+  // The card's width budget was a fixed 576px — on a 390px phone the
+  // panel is ~324px wide, so the 576px card overflowed both sides and
+  // the left edge (brand start, title start, barcode) sat unreachable
+  // behind overflow:auto at scrollLeft 0 (measured: card x -93, w 576).
+  // Measure the panel's content width and cap the budget at it; desktop
+  // panels are wider than 576px, so the desktop render is unchanged.
+  const previewSectionRef = useRef<HTMLElement>(null);
+  const [previewW, setPreviewW] = useState(576);
+  useLayoutEffect(() => {
+    const el = previewSectionRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const measure = () => {
+      const cs = getComputedStyle(el);
+      const w = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      if (w > 0) setPreviewW(w);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  // Width budget for the single-label card: 576px on desktop, the panel's
+  // content width on narrow screens.
+  const singleFitW = Math.min(576, previewW);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [exportNote, setExportNote] = useState<string>('');
 
@@ -495,7 +730,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     setCurrentPage((p) => Math.min(p, totalPages - 2));
   };
 
-  // --- Custom Grid Builder ---
+  // --- Custom Layout builder ---
   const [customForm, setCustomForm] = useState<CustomGridForm>({
     pageW: 210,
     pageH: 297,
@@ -560,17 +795,17 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         return;
       }
       if (data.codeType === 'code128') {
-        const url = generateBarcodeDataUrl(data.codeValue, 'CODE128', ink);
+        const url = generateBarcodeDataUrl(data.codeValue, 'CODE128', ink, { wide: data.layoutStyle === 'barcode-bottom' });
         if (active) setLiveCodeImg(url);
         return;
       }
       if (data.codeType === 'ean13') {
-        const url = generateBarcodeDataUrl(data.codeValue, 'EAN13', ink);
+        const url = generateBarcodeDataUrl(data.codeValue, 'EAN13', ink, { wide: data.layoutStyle === 'barcode-bottom' });
         if (active) setLiveCodeImg(url);
         return;
       }
       if (data.codeType === 'upc-a') {
-        const url = generateBarcodeDataUrl(data.codeValue, 'UPCA', ink);
+        const url = generateBarcodeDataUrl(data.codeValue, 'UPCA', ink, { wide: data.layoutStyle === 'barcode-bottom' });
         if (active) setLiveCodeImg(url);
         return;
       }
@@ -594,6 +829,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     data.brandName,
     data.monochromeThermal,
     data.textColor,
+    data.layoutStyle,
   ]);
 
   const toggleSlotSkip = (idx: number) => {
@@ -615,6 +851,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         duplex: duplexEnabled,
         bleedMm: data.bleedMm ?? (duplexEnabled ? 2 : 0),
         cropMarks: data.cropMarks ?? showCutGuides,
+        registrationMarks: showKissCut,
         exactQty: exactQty || undefined,
         removedSlots,
         addedSlots,
@@ -639,6 +876,42 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     }
   };
 
+  /** Mini thermal: exact 203-dpi dot-size PNG for the printer's phone
+   * app (NIIMBOT / Phomemo / Nelko-style minis, 58mm Bluetooth). Web
+   * Share where available, download elsewhere — the note says exactly
+   * which happened; a download is never reported as sent. */
+  const handleExportMiniThermalPng = async () => {
+    if (!preset.miniThermal) {
+      setPaperFilter('Thermal');
+      setLayoutMode('ready');
+      setActiveTab('sheet');
+      setExportNote(
+        'Choose a Mini Thermal size first (50×30, 40×30, 50×40, 40×60, 50×80 or 57mm continuous), then tap Mini Thermal PNG.'
+      );
+      return;
+    }
+    setIsExporting(true);
+    setExportNote('');
+    try {
+      const result = await exportMiniThermalPng(preset, data);
+      if (result.status === 'shared') {
+        setExportNote(
+          `Mini Thermal PNG shared (${result.width}×${result.height}px, 203 dpi, pure black/white) — in your printer app, print it at 100% / actual size.`
+        );
+      } else if (result.status === 'downloaded') {
+        setExportNote(
+          `Mini Thermal PNG downloaded (${result.width}×${result.height}px, 203 dpi, pure black/white) — open or share it in your printer app. It was not sent automatically.`
+        );
+      } else {
+        setExportNote('Mini Thermal PNG share was cancelled — nothing was sent or downloaded.');
+      }
+    } catch {
+      setExportNote('Mini Thermal PNG export failed in this browser — please try again.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   const handleExportSvg = async () => {
     setIsExporting(true);
     setExportNote('');
@@ -646,6 +919,31 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       await exportLabelSvg(preset, data);
     } catch {
       setExportNote('SVG export failed in this browser — please try again.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  /** Extra single-label formats (JPEG/WebP/AVIF/GIF/TIFF/HTML) at
+   * 300 DPI through the shared canvas renderer. A format this browser
+   * cannot encode fails with an honest note — never a renamed PNG. */
+  const handleExportFormat = async (format: LabelImageFormat) => {
+    setIsExporting(true);
+    setExportNote('');
+    try {
+      const result = await exportLabelFormat(preset, data, format);
+      const kb = Math.max(1, Math.round(result.bytes / 1024));
+      setExportNote(
+        format === 'html'
+          ? `HTML label downloaded (${preset.labelWidthMm}×${preset.labelHeightMm}mm, ${kb} KB) — opens offline in any browser and prints at true size.`
+          : `${format.toUpperCase()} label downloaded (${result.width}×${result.height}px at 300 DPI, ${kb} KB).`
+      );
+    } catch (err) {
+      setExportNote(
+        err instanceof Error && err.message.includes('not supported')
+          ? err.message
+          : `${format.toUpperCase()} export failed in this browser — please try again.`
+      );
     } finally {
       setIsExporting(false);
     }
@@ -809,7 +1107,12 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   const handleMixFlavors = () => {
     const seed = (Math.random() * 0xffffffff) >>> 0;
     setMixSeed(seed);
-    setData(randomSampleForTemplate(initialTemplate, seed, data.language));
+    // Re-rolling sample content should not silently add or remove icons
+    // the user deliberately chose; generated samples start with none.
+    setData({
+      ...randomSampleForTemplate(initialTemplate, seed, data.language),
+      safetyIcons: data.safetyIcons || [],
+    });
     setExportNote('Mixed — every label on the sheet has a fresh random sample. Press again to re-mix.');
   };
 
@@ -877,7 +1180,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     const labelH = customForm.autoLabel ? Math.round(computedLabelH * 10) / 10 : customForm.labelH;
     const custom: SheetPreset = {
       id: 'custom-grid',
-      name: `Custom Grid ${customForm.cols}×${customForm.rows} (${labelW}×${labelH}mm)`,
+      name: `Custom Layout ${customForm.cols}×${customForm.rows} (${labelW}×${labelH}mm)`,
       code: 'CUSTOM',
       category: 'A4 Standard',
       pageWidthMm: customForm.pageW,
@@ -895,6 +1198,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     setCustomPreset(custom);
     setPreset(custom);
     setSkippedSlots(new Set());
+    setLayoutMode('custom');
+    setExportNote(`Custom layout applied — ${custom.cols}×${custom.rows}, ${labelW}×${labelH} mm labels. Sheet preview, PDF and print update live.`);
   };
 
   const loadCloudPresets = async () => {
@@ -953,6 +1258,15 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
   }, [allPresets]);
   const calibrationDone = calibration.xMm !== 0 || calibration.yMm !== 0;
   const handlePrint = () => printWhenReady();
+  const applyExactQuantity = () => {
+    const n = parseInt(exactQtyInput, 10);
+    if (n > 0) {
+      setExactQty(n);
+      setExportNote(`Exact quantity set: ${n} label(s). The sheet + PDF contain exactly ${n} — last page partial, no duplicates.`);
+    } else {
+      setExportNote('Enter a quantity greater than 0, or use full sheets.');
+    }
+  };
   const bestBefore = computeBestBefore(data.mfgDate, data.shelfLifeMonths);
   const mfgFormatted = formatDisplayDate(data.mfgDate);
 
@@ -975,6 +1289,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
      transform geometry and clipped text in print). */
   const singleCardScale = Math.min(576 / preset.labelWidthMm, 486.4 / preset.labelHeightMm);
   const singlePrintZoom = (preset.labelWidthMm * 96) / 25.4 / (preset.labelWidthMm * singleCardScale);
+  const selectedSafetyIcons = data.safetyIcons || [];
+  const safetyIconsVisible = preset.labelHeightMm >= SAFETY_ICON_MIN_HEIGHT_MM;
+  const safetyPickerOpen = safetyIconsVisible || safetyIconsOpen;
 
   return (
     <div className="tactile-shell" style={{ paddingLeft: 24, paddingBottom: 26 }}>
@@ -990,110 +1307,107 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         label={`LABEL ${preset.labelWidthMm} × ${preset.labelHeightMm} MM`}
         units={units}
       />
-      <header
-        style={{
-          padding: '5px 16px',
-          borderBottom: '1px solid var(--border-hairline)',
-          background: 'rgba(255,255,255,0.75)',
-          backdropFilter: 'blur(12px)',
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: 8,
-          alignItems: 'center',
-          justifyContent: 'space-between',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <button className="btn-tactile" style={{ padding: '6px 12px' }} onClick={onBackHome}>
+      {/* ONE header line: identity, the 4 steps, the view dock and the
+          secondary actions (overflow menu) share a single sticky bar.
+          The dock is one recessed segmented control — Single/Sheet,
+          Front/Back, Guides — no icons, no orange outlines. */}
+      <header className="studio-header">
+        <div className="studio-header-id">
+          <button className="btn-tactile studio-header-key" onClick={onBackHome} aria-label="Back to templates">
             <ArrowLeft size={15} /> Back
           </button>
-          <div>
-            {/* Template name first — this is the design the user opened,
-                not just the sheet preset. (Opening any template used to
-                show only the preset name here, so every open read the
-                same.) */}
-            <div style={{ fontWeight: 600, fontSize: 14 }}>{initialTemplate.title}</div>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)' }}>
-              {preset.name} · {preset.pageWidthMm}×{preset.pageHeightMm}mm · {activeCount}/{totalSlots} active slots
-              {batchActive ? ` · Batch ${serializedBatch.length} rows` : ''}
+          <div
+            className="studio-title-wrap"
+            title={`${initialTemplate.title} — ${preset.name} · ${preset.pageWidthMm}×${preset.pageHeightMm}mm · ${activeCount}/${totalSlots} active slots`}
+          >
+            <span className="studio-title">{initialTemplate.title}</span>
+            <span className="studio-subtitle">
+              {preset.name} · {activeCount}/{totalSlots} slots
+              {batchActive ? ` · Batch ${serializedBatch.length}` : ''}
               {duplexEnabled ? ' · Duplex' : ''}
-            </div>
+            </span>
           </div>
         </div>
 
-        <div className="hardware-dock">
+        <nav className="studio-steps" aria-label="Studio steps">
+          {(
+            [
+              ['1', 'Sheet', 'sheet'],
+              ['2', 'Content', 'content'],
+              ['3', 'Style', 'style'],
+              ['4', 'Print', 'print'],
+            ] as const
+          ).map(([num, label, tab]) => (
+            <button
+              key={num}
+              type="button"
+              className="studio-step"
+              aria-current={activeTab === tab ? 'step' : undefined}
+              onClick={() => setActiveTab(tab)}
+            >
+              <span className="step-num">{num}</span>
+              {label}
+            </button>
+          ))}
+        </nav>
+
+        <div className="hardware-dock" role="group" aria-label="Preview view">
+          <div className="dock-group" role="group" aria-label="Single label or full sheet">
+            <button
+              type="button"
+              className={`dock-btn ${viewMode === 'single' ? 'selected' : ''}`}
+              aria-pressed={viewMode === 'single'}
+              onClick={() => setViewMode('single')}
+              title="Single label zoom view"
+            >
+              Single
+            </button>
+            <button
+              type="button"
+              className={`dock-btn ${viewMode === 'sheet' ? 'selected' : ''}`}
+              aria-pressed={viewMode === 'sheet'}
+              onClick={() => setViewMode('sheet')}
+              title="Full sheet view"
+            >
+              Sheet
+            </button>
+          </div>
+          <span className="dock-divider" aria-hidden="true" />
+          <div className="dock-group" role="group" aria-label="Front or back side">
+            <button
+              type="button"
+              className={`dock-btn ${side === 'front' ? 'selected' : ''}`}
+              aria-pressed={side === 'front'}
+              onClick={() => setSide('front')}
+              title="Front side"
+            >
+              Front
+            </button>
+            <button
+              type="button"
+              className={`dock-btn ${side === 'back' ? 'selected' : ''}`}
+              aria-pressed={side === 'back'}
+              onClick={() => setSide('back')}
+              title="Back side (duplex)"
+            >
+              Back
+            </button>
+          </div>
+          <span className="dock-divider" aria-hidden="true" />
           <button
-            className={`dock-pill-btn ${viewMode === 'single' ? 'selected' : ''}`}
-            onClick={() => setViewMode('single')}
-            title="Single Label Zoom View"
-          >
-            <Eye size={14} /> Single
-          </button>
-          <button
-            className={`dock-pill-btn ${viewMode === 'sheet' ? 'selected' : ''}`}
-            onClick={() => setViewMode('sheet')}
-            title="Full Sheet Imposition View"
-          >
-            <Grid size={14} /> Sheet
-          </button>
-          <button
-            className={`dock-pill-btn ${side === 'front' ? 'selected' : ''}`}
-            onClick={() => setSide('front')}
-            title="Front side"
-          >
-            Front
-          </button>
-          <button
-            className={`dock-pill-btn ${side === 'back' ? 'selected' : ''}`}
-            onClick={() => setSide('back')}
-            title="Back side (duplex)"
-          >
-            Back
-          </button>
-          <button
-            className={`dock-pill-btn ${showCutGuides ? 'selected' : ''}`}
-            onClick={() => setShowCutGuides((v) => !v)}
-            title="Toggle Cut Guidelines"
+            type="button"
+            className={`dock-btn ${showCutGuides ? 'selected' : ''}`}
             aria-pressed={showCutGuides}
+            onClick={() => setShowCutGuides((v) => !v)}
+            title="Toggle cut guidelines"
           >
-            <Crop size={14} /> Guides
+            Guides
           </button>
         </div>
 
-      </header>
-
-      {/* The Studio's ONE navigation layer — Sheet → Content → Style →
-          Print. The old second layer (Content / Style / Sheet & Grid tabs
-          in the inspector) is gone: these four steps set the same
-          inspector panel, so there is no second set of tabs to disagree
-          with. Print scrolls to the export footer. */}
-      <nav className="progress-strip" aria-label="Studio steps">
-        {(
-          [
-            ['1', 'Sheet', 'sheet'],
-            ['2', 'Content', 'content'],
-            ['3', 'Style', 'style'],
-            ['4', 'Print', null],
-          ] as const
-        ).map(([num, label, tab]) => (
+        <div className="studio-header-actions">
           <button
-            key={num}
-            type="button"
-            className="progress-step"
-            aria-current={tab !== null && activeTab === tab ? 'step' : undefined}
-            onClick={() => {
-              if (tab) setActiveTab(tab);
-              else document.getElementById('export-bar')?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-            }}
-          >
-            <span className="step-num">{num}</span>
-            {label}
-          </button>
-        ))}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginLeft: 'auto' }}>
-          <button
-            className="btn-tactile"
-            style={{ padding: '6px 12px' }}
+            className="btn-tactile studio-header-key studio-header-icon"
             onClick={undo}
             disabled={undoStack.length === 0}
             title="Undo last edit"
@@ -1102,8 +1416,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             <Undo2 size={15} />
           </button>
           <button
-            className="btn-tactile"
-            style={{ padding: '6px 12px' }}
+            className="btn-tactile studio-header-key studio-header-icon"
             onClick={redo}
             disabled={redoStack.length === 0}
             title="Redo"
@@ -1112,101 +1425,74 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             <Redo2 size={15} />
           </button>
           <button
-            className="btn-tactile"
-            style={{ padding: '6px 13px' }}
+            className="btn-tactile studio-header-key"
             onClick={() => setShowBatchModal(true)}
-            title="CSV Batch Mail-Merge, Mix & Match & Auto-Sequence"
+            title="CSV batch mail-merge, mix & match and auto-sequence"
           >
             <FileText size={15} /> Batch{batchActive ? ` (${serializedBatch.length})` : ''}
           </button>
-          <button
-            className="btn-tactile"
-            style={{ padding: '6px 13px' }}
-            onClick={() => setShowPrintGuide(true)}
-            title="How printing works — 100% scale, AirPrint & portable printers"
-          >
-            <BookOpen size={15} /> Print Guide
-          </button>
-          <button
-            className="btn-tactile"
-            style={{ padding: '6px 13px' }}
-            onClick={() => setData(randomSampleForTemplate(initialTemplate, (Math.random() * 0xffffffff) >>> 0, data.language))}
-            title="Shuffle sample — fill this label with new random sample content"
-          >
-            <Shuffle size={15} /> Shuffle sample
-          </button>
-          {authUser ? (
-            <button
-              className="btn-tactile"
-              style={{ padding: '6px 13px' }}
-              onClick={() => {
-                setShowCloud((v) => !v);
-                if (!showCloud) void loadCloudPresets();
-              }}
-              title={authUser.email || 'Signed in'}
-            >
-              <Cloud size={15} />
-              <span
-                style={{
-                  width: 22,
-                  height: 22,
-                  aspectRatio: '1 / 1',
-                  flexShrink: 0,
-                  borderRadius: '50%',
-                  background: 'var(--step-1-obsidian)',
-                  color: '#FFFFFF',
-                  display: 'inline-grid',
-                  placeItems: 'center',
-                  fontSize: 11,
-                  fontWeight: 600,
-                }}
-              >
-                {(authUser.displayName || authUser.email || 'U').charAt(0).toUpperCase()}
-              </span>
-              {authUser.displayName ? authUser.displayName.split(' ')[0] : 'Cloud'}
-            </button>
-          ) : (
-            <button
-              className="btn-tactile"
-              style={{ padding: '6px 13px' }}
-              onClick={() => void handleSignIn()}
-              title={isFirebaseConfigured ? 'Sign in with Google to sync presets' : 'Sign in is not set up yet'}
-            >
-              <LogIn size={15} /> Sign in
-            </button>
-          )}
-          <button
-            className="btn-tactile"
-            style={{ padding: '6px 13px' }}
-            onClick={() => {
-              setShowCloud((v) => !v);
-              if (!showCloud) void loadCloudPresets();
-            }}
-          >
-            <Cloud size={15} /> Library{cloudPresets.length > 0 ? ` (${cloudPresets.length})` : ''}
-          </button>
-          <button
-            className="btn-tactile"
-            style={{ padding: '6px 13px' }}
-            onClick={() => setShowCalibration((v) => !v)}
-          >
-            <Sliders size={15} />
-            {calibration.xMm !== 0 || calibration.yMm !== 0
-              ? `Offset (${calibration.xMm}, ${calibration.yMm}mm)`
-              : 'Calibrate'}
-          </button>
-          <button className="btn-tactile" style={{ padding: '6px 13px' }} onClick={() => void handleExportPng()} disabled={isExporting}>
-            <ImageIcon size={15} /> PNG 300 DPI
-          </button>
-          <button className="btn-tactile" style={{ padding: '6px 13px' }} onClick={() => void handleExportSvg()} disabled={isExporting}>
-            <FileText size={15} /> SVG
-          </button>
-          <button className="btn-vermilion" onClick={() => void handleExportPdf()} disabled={isExporting}>
-            <Download size={16} />
-            {isExporting ? 'Rendering…' : 'Export 100% PDF'}
-          </button>
+          <FooterActionMenu
+            label="More studio actions"
+            icon={<MoreHorizontal size={16} />}
+            iconOnly
+            placement="down"
+            className="studio-header-menu"
+            groups={[
+              {
+                label: 'Studio',
+                items: [
+                  {
+                    label: 'Shuffle sample',
+                    description: 'Fill this label with new random sample content',
+                    icon: <Shuffle size={16} />,
+                    onClick: () =>
+                      setData({
+                        ...randomSampleForTemplate(
+                          initialTemplate,
+                          (Math.random() * 0xffffffff) >>> 0,
+                          data.language,
+                        ),
+                        safetyIcons: data.safetyIcons || [],
+                      }),
+                  },
+                  ...(authUser
+                    ? []
+                    : [
+                        {
+                          label: 'Sign in',
+                          description: isFirebaseConfigured
+                            ? 'Sign in with Google to sync presets'
+                            : 'Sign in is not set up yet',
+                          icon: <LogIn size={16} />,
+                          onClick: () => void handleSignIn(),
+                        },
+                      ]),
+                  {
+                    label: `Library${cloudPresets.length > 0 ? ` (${cloudPresets.length})` : ''}`,
+                    description: authUser
+                      ? `Saved presets · ${authUser.email || 'signed in'}`
+                      : 'Saved cloud presets',
+                    icon: <Cloud size={16} />,
+                    onClick: () => {
+                      setShowCloud((v) => !v);
+                      if (!showCloud) void loadCloudPresets();
+                    },
+                  },
+                  {
+                    label:
+                      calibration.xMm !== 0 || calibration.yMm !== 0
+                        ? `Calibrate · offset (${calibration.xMm}, ${calibration.yMm}mm)`
+                        : 'Calibrate',
+                    description: 'Printer alignment offset',
+                    icon: <Sliders size={16} />,
+                    onClick: () => setShowCalibration((v) => !v),
+                  },
+                ],
+              },
+            ]}
+          />
         </div>
-      </nav>
+      </header>
 
       {firebaseNote && (
         <div className="studio-note" style={{ background: 'var(--bg-surface-primary)', borderBottom: '1px solid var(--border-hairline)', padding: '6px 20px', fontSize: 13, color: 'var(--ink-secondary)', display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between' }}>
@@ -1249,12 +1535,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={handleScanTest} title="Validate every barcode checksum + QR payload on this sheet">
             <ScanLine size={13} /> Scan-Test
           </button>
-          <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={handleTestGridPdf} title="Download the 1-page alignment test grid">
-            <Grid size={13} /> Test Grid PDF
-          </button>
-          <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => setShowCalibration((v) => !v)} title="Open printer calibration (nudge X/Y)">
-            <Sliders size={13} /> Fix Drift ±mm
-          </button>
           <button
             className="btn-tactile"
             style={{ padding: '5px 10px', fontSize: 12, background: data.cropMarks ? 'var(--bg-surface-recessed)' : undefined }}
@@ -1278,9 +1558,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             title="Skip already-used stickers on page 1"
           >
             Skip Used Slots{skippedSlots.size > 0 ? ` (${skippedSlots.size})` : ''}
-          </button>
-          <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => setShowShareModal(true)} title="Open this exact sheet on your PC or phone — no login">
-            <Share2 size={13} /> Open on PC
           </button>
           <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => void handleWhatsAppProof()} title="Share a proof PNG of this label on WhatsApp">
             <MessageCircle size={13} /> WhatsApp Proof
@@ -1312,13 +1589,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             <button
               className="btn-tactile"
               style={{ padding: '5px 10px', fontSize: 12 }}
-              onClick={() => {
-                const n = parseInt(exactQtyInput, 10);
-                if (n > 0) {
-                  setExactQty(n);
-                  setExportNote(`Exact quantity set: ${n} label(s). The sheet + PDF contain exactly ${n} — last page partial, no duplicates.`);
-                }
-              }}
+              onClick={applyExactQuantity}
             >
               Set
             </button>
@@ -1548,7 +1819,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }} id="dietary-label">
                     FSSAI Dietary Mark
                   </span>
-                  <div className="segmented-group" role="radiogroup" aria-labelledby="dietary-label" style={{ marginTop: 6, flexWrap: 'nowrap' }}>
+                  <div className="segmented-group" role="radiogroup" aria-labelledby="dietary-label" style={{ marginTop: 6 }}>
                     {(
                       [
                         ['none', 'None'],
@@ -1600,7 +1871,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     </div>
                     <div>
                       <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Best Before / Shelf Life — auto-computes Exp from Mfg</span>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                      <div className="segmented-group" style={{ marginTop: 6 }}>
                         {([
                           ['+7d', 7 / 30],
                           ['+15d', 0.5],
@@ -1617,12 +1888,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                               setShelfChip(label);
                               setData({ ...data, shelfLifeMonths: months });
                             }}
-                            style={{
-                              fontSize: 12, fontWeight: 600, padding: '5px 10px', borderRadius: 9999,
-                              border: `1px solid ${shelfChip === label ? 'var(--accent-orange-solid)' : 'rgba(17,18,21,0.12)'}`,
-                              background: shelfChip === label ? 'var(--accent-orange-solid)' : '#FFFFFF',
-                              color: shelfChip === label ? '#FFFFFF' : 'var(--ink-primary)', cursor: 'pointer',
-                            }}
+                            className={`segmented-option ${shelfChip === label ? 'selected' : ''}`}
                           >
                             {label}
                           </button>
@@ -1664,36 +1930,63 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               </div>
               {/* Language picker */}
               <div>
-                <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }} id="language-label">
-                  <Languages size={12} style={{ verticalAlign: -2, marginRight: 4 }} /> Label Language — हिंदी · मराठी · ગુજરાતી · தமிழ் · বাংলা · ಕನ್ನಡ in PDF
-                </span>
-                <div className="segmented-group" role="radiogroup" aria-labelledby="language-label" style={{ marginTop: 6, flexWrap: 'wrap' }}>
-                  {LANGUAGES.map((l) => (
+                <div className="content-field-heading">
+                  <span id="language-label">
+                    <Languages size={12} aria-hidden="true" /> Label Language
+                  </span>
+                  <span className="content-field-heading-note">PDF-ready</span>
+                </div>
+                <div className="segmented-group language-picker" role="radiogroup" aria-labelledby="language-label">
+                  {ORDERED_LANGUAGES.map((l) => {
+                    const selected = (data.language || 'en') === l.code;
+                    // Single-line picker: only the selected language shows
+                    // its full name; the rest show their first letter
+                    // (first written syllable for Indic scripts).
+                    const initial: Record<string, string> = {
+                      en: 'E', hi: 'हि', mr: 'म', gu: 'ગુ', ta: 'த', bn: 'বাং', kn: 'ಕ',
+                    };
+                    return (
                     <button
                       key={l.code}
                       type="button"
                       role="radio"
-                      aria-checked={(data.language || 'en') === l.code}
+                      aria-checked={selected}
+                      aria-label={l.label}
+                      title={l.label}
                       className="segmented-option"
+                      style={{ fontFamily: l.fontVar }}
                       onClick={() => {
                         const lang = l.code as LabelLanguage;
+                        const fromLang = (data.language || 'en') as LabelLanguage | 'en';
+                        if (lang === fromLang) return;
+                        // Translate the label's CURRENT words into the new
+                        // language (English as the pivot) — the product
+                        // stays the same, only the script changes. Brand,
+                        // MRP, dates, FSSAI and codes are untouched.
+                        // Text with no translation (e.g. user-typed custom
+                        // text) is kept exactly as-is, never re-sampled.
                         const next = { ...data, language: lang };
-                        // Switch the samples to the seeded generic text for
-                        // the new language (title/body in that script).
-                        const sampled = randomSampleForTemplate(initialTemplate, (Math.random() * 0xffffffff) >>> 0, lang);
-                        next.title = sampled.title;
-                        next.subtitle = sampled.subtitle;
-                        next.bodyText = sampled.bodyText;
+                        const title = translateText(data.title || '', fromLang, lang);
+                        const subtitle = translateText(data.subtitle || '', fromLang, lang);
+                        const body = translateText(data.bodyText || '', fromLang, lang);
+                        next.title = title.text;
+                        next.subtitle = subtitle.text;
+                        next.bodyText = body.text;
+                        setLangUntranslated(title.untranslated || subtitle.untranslated || body.untranslated);
                         setData(next);
                       }}
                     >
-                      {l.native}
+                      {selected ? l.native : initial[l.code]}
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
                 {(data.language || 'en') !== 'en' && (
                   <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 6 }}>
                     {languageDef(data.language).label} — on-screen uses {languageDef(data.language).googleFont} (OFL); the PDF embeds the same font so glyphs render, not boxes.
+                    {langUntranslated && (
+                      <> Some text has no translation yet, so it stays in its original language — edit it to translate it yourself.</>
+                    )}
                   </div>
                 )}
               </div>
@@ -1721,17 +2014,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                               careSymbols: on ? cur.filter((k) => k !== opt.key) : [...cur, opt.key],
                             });
                           }}
-                          style={{
-                            fontSize: 12,
-                            fontWeight: 600,
-                            padding: '5px 10px',
-                            borderRadius: 9999,
-                            border: `1px solid ${on ? 'var(--accent-orange-solid)' : 'rgba(17,18,21,0.12)'}`,
-                            background: on ? 'var(--accent-orange-solid)' : '#FFFFFF',
-                            color: on ? '#FFFFFF' : 'var(--ink-primary)',
-                            cursor: 'pointer',
-                            flexShrink: 0,
-                          }}
+                          className={`chip-option${on ? ' is-selected' : ''}`}
+                          style={{ flexShrink: 0 }}
                         >
                           {on ? '✓ ' : ''}{opt.label}
                         </button>
@@ -1751,52 +2035,92 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   onChange={(e) => setData({ ...data, backText: e.target.value })}
                 />
               </div>
-              {/* Safety icons picker — separate from the text care picker */}
-              <div>
-                <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>
-                  Vector Care &amp; Safety Icons — select up to 4 ({(data.safetyIcons || []).length}/{MAX_SAFETY_ICONS})
-                </span>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
-                  {SAFETY_ICONS.map((icon) => {
-                    const on = (data.safetyIcons || []).includes(icon.id);
-                    const full = (data.safetyIcons || []).length >= MAX_SAFETY_ICONS;
-                    return (
-                      <button
-                        key={icon.id}
-                        type="button"
-                        aria-pressed={on}
-                        disabled={!on && full}
-                        title={full && !on ? 'Maximum 4 safety icons — remove one to add another' : icon.label}
-                        onClick={() => {
-                          const cur = data.safetyIcons || [];
-                          setData({
-                            ...data,
-                            safetyIcons: on ? cur.filter((k) => k !== icon.id) : [...cur, icon.id].slice(0, MAX_SAFETY_ICONS),
-                          });
-                        }}
-                        style={{
-                          display: 'inline-flex', alignItems: 'center', gap: 6,
-                          fontSize: 12, fontWeight: 600, padding: '5px 10px', borderRadius: 9999,
-                          border: `1px solid ${on ? 'var(--accent-orange-solid)' : 'rgba(17,18,21,0.12)'}`,
-                          background: on ? 'var(--accent-orange-solid)' : '#FFFFFF',
-                          color: on ? '#FFFFFF' : 'var(--ink-primary)',
-                          cursor: !on && full ? 'not-allowed' : 'pointer', opacity: !on && full ? 0.45 : 1,
-                        }}
-                      >
-                        <SafetyIcon id={icon.id} size={16} />
-                        {icon.label}
-                      </button>
-                    );
-                  })}
+              {/* Safety icons are opt-in only: generated samples start with
+                  none. On short labels the picker stays collapsed because
+                  selected icons cannot appear in preview or PDF. */}
+              <div className="safety-icons-field">
+                <div className="content-field-heading">
+                  <span id="safety-icons-label">Vector Care &amp; Safety Icons</span>
+                  <span className="content-field-heading-note">
+                    Optional · {selectedSafetyIcons.length}/{MAX_SAFETY_ICONS}
+                  </span>
                 </div>
-                {(data.safetyIcons || []).length >= MAX_SAFETY_ICONS && (
-                  <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 6 }}>
-                    4 selected — remove one to add another.
+                <div className="safety-icons-summary">
+                  <span>
+                    {safetyIconsVisible
+                      ? 'None are added unless you select them.'
+                      : selectedSafetyIcons.length > 0
+                        ? `${selectedSafetyIcons.length} selected, but hidden on labels under ${SAFETY_ICON_MIN_HEIGHT_MM} mm tall.`
+                        : `Not shown on labels under ${SAFETY_ICON_MIN_HEIGHT_MM} mm tall.`}
+                  </span>
+                  <span className="safety-icons-actions">
+                    {selectedSafetyIcons.length > 0 && (
+                      <button
+                        type="button"
+                        className="safety-icons-text-button"
+                        onClick={() => setData({ ...data, safetyIcons: [] })}
+                      >
+                        Clear
+                      </button>
+                    )}
+                    {!safetyIconsVisible && (
+                      <button
+                        type="button"
+                        className="safety-icons-text-button"
+                        aria-expanded={safetyIconsOpen}
+                        aria-controls="safety-icons-picker"
+                        onClick={() => setSafetyIconsOpen((open) => !open)}
+                      >
+                        {safetyIconsOpen ? 'Hide' : selectedSafetyIcons.length > 0 ? 'Edit' : 'Add'}
+                      </button>
+                    )}
+                  </span>
+                </div>
+                {safetyPickerOpen && (
+                  <div id="safety-icons-picker" className="safety-icons-picker" role="group" aria-labelledby="safety-icons-label">
+                    {SAFETY_ICONS.map((icon) => {
+                      const on = selectedSafetyIcons.includes(icon.id);
+                      const replacesDietaryMark =
+                        (icon.id === 'veg' && selectedSafetyIcons.includes('non-veg')) ||
+                        (icon.id === 'non-veg' && selectedSafetyIcons.includes('veg'));
+                      const full = selectedSafetyIcons.length >= MAX_SAFETY_ICONS && !replacesDietaryMark;
+                      return (
+                        <button
+                          key={icon.id}
+                          type="button"
+                          aria-pressed={on}
+                          disabled={!on && full}
+                          title={!on && full ? 'Maximum 4 safety icons — remove one to add another' : icon.label}
+                          onClick={() => {
+                            let next: string[];
+                            if (on) {
+                              next = selectedSafetyIcons.filter((k) => k !== icon.id);
+                            } else {
+                              // Veg and Non-Veg are mutually exclusive.
+                              const withoutOpposite = selectedSafetyIcons.filter(
+                                (k) =>
+                                  !(icon.id === 'veg' && k === 'non-veg') &&
+                                  !(icon.id === 'non-veg' && k === 'veg'),
+                              );
+                              next = [...withoutOpposite, icon.id].slice(0, MAX_SAFETY_ICONS);
+                            }
+                            setData({ ...data, safetyIcons: next });
+                          }}
+                          className={`safety-icon-option${on ? ' is-selected' : ''}`}
+                        >
+                          <SafetyIcon id={icon.id} size={16} />
+                          {icon.label}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
-                {preset.labelHeightMm < SAFETY_ICON_MIN_HEIGHT_MM && (
-                  <div style={{ fontSize: 12, color: '#B45309', marginTop: 6 }}>
-                    Safety icons appear on labels ≥ 38 mm tall. Switch to a taller sheet preset to display selected icons.
+                {safetyPickerOpen && selectedSafetyIcons.length >= MAX_SAFETY_ICONS && (
+                  <div className="safety-icons-note">4 selected — remove one to add another.</div>
+                )}
+                {safetyPickerOpen && !safetyIconsVisible && (
+                  <div className="safety-icons-note safety-icons-note--warning">
+                    Selections stay hidden on this label. They will appear only if you switch to a layout at least {SAFETY_ICON_MIN_HEIGHT_MM} mm tall.
                   </div>
                 )}
               </div>
@@ -1832,12 +2156,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                         type="button"
                         aria-pressed={data.emblem === em.id}
                         onClick={() => setData({ ...data, emblem: data.emblem === em.id ? '' : (em.id as EmblemId), logoDataUrl: '' })}
+                        className={`choice-card ${data.emblem === em.id ? 'selected' : ''}`}
                         style={{
                           display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4,
-                          padding: '10px 12px', borderRadius: 12, cursor: 'pointer',
-                          border: `1.5px solid ${data.emblem === em.id ? 'var(--accent-orange-solid)' : 'rgba(17,18,21,0.12)'}`,
-                          background: data.emblem === em.id ? '#FFF4ED' : '#FFFFFF',
-                          color: 'var(--ink-primary)',
+                          padding: '10px 12px',
                         }}
                       >
                         <span style={{ color: 'var(--accent-orange-solid)' }}>
@@ -1857,7 +2179,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     Sample QR — this still points to demo data, so a scan won&apos;t reach your shop. Enter your own link / WhatsApp number below.
                   </div>
                 )}
-                <div className="segmented-group" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+                <div className="segmented-group" style={{ marginTop: 8 }}>
                   {([
                     ['link', 'Link'],
                     ['whatsapp', 'WhatsApp'],
@@ -2082,11 +2404,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                         type="button"
                         aria-pressed={data.palette === p.id}
                         onClick={() => setData({ ...data, palette: data.palette === p.id ? undefined : p.id })}
-                        style={{
-                          display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 10px', borderRadius: 9999,
-                          border: `1.5px solid ${data.palette === p.id ? p.color : 'rgba(17,18,21,0.12)'}`,
-                          background: '#FFFFFF', cursor: 'pointer', fontSize: 12, fontWeight: 600,
-                        }}
+                        className="chip-option palette-option"
+                        style={{ '--chip-accent': p.color } as React.CSSProperties}
                       >
                         <span style={{ width: 14, height: 14, borderRadius: '50%', background: p.color, display: 'inline-block' }} />
                         {p.name}
@@ -2112,7 +2431,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 </div>
                 <div>
                   <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Typography Style</span>
-                  <div className="segmented-group" style={{ marginTop: 6 }}>
+                  <div className="segmented-group segmented-group--cols-3" style={{ marginTop: 6 }}>
                     {([
                       ['editorial', 'Editorial (Serif)'],
                       ['modern', 'Modern (Inter)'],
@@ -2177,7 +2496,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 <div style={{ fontWeight: 600, fontSize: 14 }}>Finish</div>
                 <div>
                   <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Full-Bleed Pattern &amp; Watermark</span>
-                  <div className="segmented-group" style={{ marginTop: 6, flexWrap: 'wrap' }}>
+                  <div className="segmented-group segmented-group--cols-3" style={{ marginTop: 6 }}>
                     {PATTERNS.map((p) => (
                       <button
                         key={p.id}
@@ -2201,7 +2520,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 </div>
                 <div>
                   <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Border, Bleed &amp; Cut Marks</span>
-                  <div className="segmented-group" style={{ marginTop: 6, flexWrap: 'wrap' }}>
+                  <div className="segmented-group" style={{ marginTop: 6 }}>
                     {BORDER_STYLES.map((b) => (
                       <button
                         key={b.id}
@@ -2240,10 +2559,64 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
 
           {activeTab === 'sheet' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div className="studio-panel-heading">
+                <div>
+                  <h2>Layout</h2>
+                  <p>Choose a ready-made sheet layout, or build a custom layout for your exact paper, label size and grid.</p>
+                </div>
+                <div className="layout-choice-grid" role="group" aria-label="Layout type">
+                  <button
+                    type="button"
+                    className={`layout-choice ${layoutMode === 'ready' ? 'selected' : ''}`}
+                    aria-pressed={layoutMode === 'ready'}
+                    onClick={() => setLayoutMode('ready')}
+                  >
+                    <strong>Ready-made Layout</strong>
+                    <span>A4, Letter and thermal presets</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`layout-choice ${layoutMode === 'custom' ? 'selected' : ''}`}
+                    aria-pressed={layoutMode === 'custom'}
+                    onClick={() => setLayoutMode('custom')}
+                  >
+                    <strong>Custom Layout</strong>
+                    <span>Your page, grid, gaps and margins</span>
+                  </button>
+                </div>
+                <div className="studio-current-layout" aria-live="polite">
+                  <span>Current layout</span>
+                  <strong>{preset.name}</strong>
+                  <span>{preset.cols} × {preset.rows} · {formatDim(preset.labelWidthMm, units)} × {formatDim(preset.labelHeightMm, units)} labels</span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Display Units</span>
+                  <div className="segmented-group" style={{ flex: 1 }}>
+                    {(['mm', 'in'] as const).map((u) => (
+                      <button
+                        key={u}
+                        type="button"
+                        className={`segmented-option ${units === u ? 'selected' : ''}`}
+                        aria-pressed={units === u}
+                        onClick={() => setUnits(u)}
+                      >
+                        {u === 'mm' ? 'Millimetres' : 'Inches'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {layoutMode === 'ready' && (
+                <section className="studio-panel-section" aria-label="Ready-made layout">
+                  <div>
+                    <h3>Ready-made Layout</h3>
+                    <p>Pick the physical sheet or roll you are printing on.</p>
+                  </div>
               <div>
                 <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Paper / Roll Format</span>
-                <div className="segmented-group" style={{ marginTop: 6, flexWrap: 'wrap' }}>
-                  {(['Letter', 'A4', 'Thermal', 'Custom'] as const).map((f) => (
+                <div className="segmented-group" style={{ marginTop: 6 }}>
+                  {(['Letter', 'A4', 'Thermal'] as const).map((f) => (
                     <button
                       key={f}
                       type="button"
@@ -2254,25 +2627,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     </button>
                   ))}
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
-                  <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Display Units</span>
-                  <div className="segmented-group">
-                    {(['mm', 'in'] as const).map((u) => (
-                      <button key={u} type="button" className={`segmented-option ${units === u ? 'selected' : ''}`} onClick={() => setUnits(u)}>
-                        {u === 'mm' ? 'Millimetres' : 'Inches'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div style={{ fontSize: 12, marginTop: 8 }}>
-                  <button type="button" className="btn-tactile" style={{ padding: '6px 12px', fontSize: 12 }} onClick={() => document.getElementById('custom-grid-builder')?.scrollIntoView({ behavior: 'smooth' })}>
-                    Custom Sheet Builder ↓
-                  </button>
-                </div>
               </div>
               <div>
                 <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }} id="preset-label">
-                  Physical Paper / Thermal Preset
+                  Layout presets
                 </span>
                 <div className="preset-listbox" role="listbox" aria-labelledby="preset-label" style={{ marginTop: 6 }}>
                   {presetGroups
@@ -2301,7 +2659,9 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                         >
                           <span>{s.name}</span>
                           <span className="preset-size">
-                            {formatDim(s.labelWidthMm, units)}×{formatDim(s.labelHeightMm, units)} · {s.cols * s.rows} per sheet · {s.code}
+                            {s.miniThermal
+                              ? `${formatDim(s.labelWidthMm, units)}×${formatDim(s.labelHeightMm, units)} · ${miniThermalDotSize(s).width}×${miniThermalDotSize(s).height}px @203dpi · 1 label/page · ${s.code}`
+                              : `${formatDim(s.labelWidthMm, units)}×${formatDim(s.labelHeightMm, units)} · ${s.cols * s.rows} per sheet · ${s.code}`}
                           </span>
                         </button>
                       ))}
@@ -2314,6 +2674,13 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 <div>Grid: {preset.cols} cols × {preset.rows} rows ({totalSlots}/sheet)</div>
                 <div>Slot: {formatDim(preset.labelWidthMm, units)} × {formatDim(preset.labelHeightMm, units)}</div>
                 <div>Margins: T {formatDim(preset.marginTopMm, units)} · L {formatDim(preset.marginLeftMm, units)}</div>
+                {preset.miniThermal && (
+                  <div>
+                    Mini thermal: {miniThermalDotSize(preset).width}×{miniThermalDotSize(preset).height}px
+                    at 203 dpi (8 dots/mm), pure black/white. Tap “Mini Thermal PNG” in Print or the footer to share it
+                    into your printer app.
+                  </div>
+                )}
               </div>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
                 <input type="checkbox" checked={duplexEnabled} onChange={(e) => setDuplexEnabled(e.target.checked)} />
@@ -2324,9 +2691,17 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   <RotateCcw size={14} /> Restore {skippedSlots.size} Skipped Slot(s)
                 </button>
               )}
-              <hr className="dotted-divider" />
+                </section>
+              )}
+
+              {layoutMode === 'custom' && (
+                <section id="custom-layout" className="studio-panel-section" aria-label="Custom layout">
+                  <div>
+                    <h3>Custom Layout</h3>
+                    <p>Set the page size, columns, rows, label size, gaps and margins. Apply it and the sheet preview, PDF and print layout update together.</p>
+                  </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div style={{ fontWeight: 600, fontSize: 13 }}>Custom Grid Builder</div>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>Page &amp; Grid</div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                   {(
                     [
@@ -2374,14 +2749,17 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     </div>
                   </div>
                 )}
-                <button className="btn-tactile" onClick={applyCustomGrid}>
-                  Apply Custom Grid
+                <button type="button" className="btn-vermilion studio-panel-primary" onClick={applyCustomGrid}>
+                  Apply Custom Layout
                 </button>
               </div>
               <hr className="dotted-divider" />
               {/* Grid Dimensions editor (in current display units) */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div style={{ fontWeight: 600, fontSize: 13 }}>Grid Dimensions — {units === 'in' ? 'inches' : 'mm'}</div>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>Adjust Current Layout — {units === 'in' ? 'inches' : 'mm'}</div>
+                <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
+                  Fine-tune the active layout without rebuilding the page. Leave a field blank to keep its current value.
+                </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                   {(
                     [
@@ -2446,7 +2824,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                       const custom: SheetPreset = {
                         ...preset,
                         id: `custom-grid-${Date.now()}`,
-                        name: `Custom Grid ${cols}×${rows}`,
+                        name: `Custom Layout ${cols}×${rows}`,
                         code: 'CUSTOM',
                         cols, rows, labelWidthMm: labelW, labelHeightMm: labelH,
                         gapXMm: Math.round(gapX * 10) / 10, gapYMm: Math.round(gapY * 10) / 10,
@@ -2471,7 +2849,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                       const custom: SheetPreset = {
                         ...preset,
                         id: `custom-grid-${Date.now()}`,
-                        name: `Custom Grid ${preset.cols}×${preset.rows} (centred)`,
+                        name: `Custom Layout ${preset.cols}×${preset.rows} (centred)`,
                         code: 'CUSTOM',
                         marginLeftMm: Math.round(ml * 10) / 10,
                         marginTopMm: Math.round(mt * 10) / 10,
@@ -2488,18 +2866,15 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 {/* Die-Cut Shape: Sharp / Rounded / Circle + radius slider (mm). */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8, background: 'var(--bg-surface-recessed)', borderRadius: 14, padding: 12 }}>
                   <div style={{ fontWeight: 600, fontSize: 13 }}>Die-Cut Shape</div>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} role="group" aria-label="Die-cut shape">
+                  <div className="segmented-group" role="group" aria-label="Die-cut shape">
                     {(['sharp', 'rounded', 'circle'] as const).map((s) => (
                       <button
                         key={s}
                         type="button"
                         aria-pressed={(data.dieCutShape || 'rounded') === s}
                         onClick={() => setData({ ...data, dieCutShape: s, dieCutRadiusMm: s === 'rounded' ? data.dieCutRadiusMm ?? 3 : data.dieCutRadiusMm })}
-                        style={{
-                          minHeight: 36, padding: '6px 12px', borderRadius: 999, border: '1px solid #ccc', cursor: 'pointer', textTransform: 'capitalize',
-                          background: (data.dieCutShape || 'rounded') === s ? 'var(--ink-primary)' : '#FFFFFF',
-                          color: (data.dieCutShape || 'rounded') === s ? '#FFFFFF' : 'var(--ink-primary)',
-                        }}
+                        className={`segmented-option ${(data.dieCutShape || 'rounded') === s ? 'selected' : ''}`}
+                        style={{ textTransform: 'capitalize' }}
                       >
                         {s}
                       </button>
@@ -2529,6 +2904,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   </div>
                 </div>
               </div>
+                </section>
+              )}
               <hr className="dotted-divider" />
               {/* Printer Calibration & Pages */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -2557,9 +2934,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--ink-secondary)' }}>
                     Pages (PDF): {pagesCount}
                   </span>
-                  <button className="btn-tactile" style={{ padding: '5px 10px', fontSize: 12 }} onClick={handleTestGridPdf}>
-                    <Printer size={14} /> Test Sheet PDF
-                  </button>
                 </div>
                 <div>
                   <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Saved Printer Profiles</span>
@@ -2613,6 +2987,163 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             </div>
           )}
 
+          {activeTab === 'print' && (
+            <div className="studio-print-panel">
+              <div className="studio-panel-heading">
+                <div>
+                  <h2>Print</h2>
+                  <p>Set quantity, duplex, marks and calibration here. Use Print, Download and More in the footer for every action — no duplicate buttons.</p>
+                </div>
+                <div className="print-summary-grid" aria-label="Print summary">
+                  <div><span>Layout</span><strong>{preset.name}</strong></div>
+                  <div><span>Labels</span><strong>{labelCount}</strong></div>
+                  <div><span>Pages</span><strong>{pagesCount}</strong></div>
+                  <div><span>Label size</span><strong>{formatDim(preset.labelWidthMm, units)} × {formatDim(preset.labelHeightMm, units)}</strong></div>
+                </div>
+                <div className={`print-status ${marginsSafe ? 'is-safe' : 'is-warning'}`}>
+                  {marginsSafe ? '✓ Margins safe — this layout fits the page.' : '! Grid exceeds the page — adjust the layout before printing.'}
+                </div>
+              </div>
+
+              <section className="studio-panel-section" aria-label="Print now">
+                <div>
+                  <h3>Print Now</h3>
+                  <p>Print opens your device dialog at true size. Choose 100% / Actual Size, never “Fit to page”.</p>
+                </div>
+                <p className="studio-panel-note">Use the orange <strong>Print</strong> button in the footer. Test Row 1 and the Print Guide are under footer <strong>More</strong>.</p>
+                <label className="studio-check-row">
+                  <input type="checkbox" checked={duplexEnabled} onChange={(e) => setDuplexEnabled(e.target.checked)} />
+                  <span><strong>Double-sided (Duplex)</strong><small>Paired front + mirrored back pages for Flip on Long Edge.</small></span>
+                </label>
+              </section>
+
+              <section className="studio-panel-section" aria-label="Quantity and copies">
+                <div>
+                  <h3>Quantity &amp; Copies</h3>
+                  <p>{exactQty ? `Exact quantity is on: ${exactQty} label(s), with a partial final page and no duplicates.` : `Full-sheet mode: ${labelCount} label(s) across ${totalPages} sheet(s).`}</p>
+                </div>
+                <label className="studio-field-label" htmlFor="print-exact-qty">Exact label quantity</label>
+                <div className="studio-inline-controls">
+                  <input
+                    id="print-exact-qty"
+                    type="number"
+                    min={1}
+                    max={9999}
+                    value={exactQtyInput}
+                    placeholder={String(exactQty || totalSlots)}
+                    onChange={(e) => setExactQtyInput(e.target.value)}
+                    className="input-recessed-box"
+                  />
+                  <button type="button" className="btn-tactile" onClick={applyExactQuantity}>Set Quantity</button>
+                  {exactQty && (
+                    <button type="button" className="btn-tactile" onClick={() => { setExactQty(null); setExactQtyInput(''); }}>
+                      Use Full Sheets
+                    </button>
+                  )}
+                </div>
+                <div className="studio-inline-controls">
+                  <span className="studio-inline-summary">{totalPages} sheet{totalPages === 1 ? '' : 's'} · {pagesCount} PDF page{pagesCount === 1 ? '' : 's'}</span>
+                  <button type="button" className="btn-tactile" onClick={addSheet}>
+                    <Plus size={14} /> Add Sheet
+                  </button>
+                  <button type="button" className="btn-tactile" onClick={removeLastSheet} disabled={extraSheets === 0}>
+                    Remove Added Sheet
+                  </button>
+                </div>
+                {exactQty && <p className="studio-panel-note">Exact quantity wins over added sheets, so extra sheets will not add labels beyond {exactQty}.</p>}
+              </section>
+
+              <section className="studio-panel-section" aria-label="Export files">
+                <div>
+                  <h3>Export Files</h3>
+                  <p>PDF is the print-ready sheet. Image formats export the single label artwork at 300 DPI; SVG and HTML are vector at true millimetre size.</p>
+                </div>
+                <p className="studio-panel-note">Open <strong>Download</strong> in the footer for PDF, PNG, JPEG, WebP, AVIF, GIF, SVG, TIFF, HTML, ZIP, Mini Thermal PNG, Kiss SVG and Kiss DXF.</p>
+                <p className="studio-panel-note">No RAW download: RAW is camera sensor data and a generated label has none — TIFF is the lossless archival equivalent.</p>
+              </section>
+
+              <section className="studio-panel-section" aria-label="Mini thermal printer">
+                <div>
+                  <h3>Mini Thermal Printer</h3>
+                  <p>
+                    {preset.miniThermal
+                      ? `${miniThermalDotSize(preset).width}×${miniThermalDotSize(preset).height}px at 203 dpi, pure black/white — ready to share into your printer app.`
+                      : 'Choose a Mini Thermal size in Sheet → Layout → Ready-made Layout → Thermal, then export the exact dot-size PNG from the footer Download menu.'}
+                  </p>
+                </div>
+                <p className="studio-panel-note">Export it from footer <strong>Download → Mini Thermal PNG</strong>.</p>
+              </section>
+
+              <section className="studio-panel-section" aria-label="Crop marks and kiss cut">
+                <div>
+                  <h3>Crop Marks &amp; Kiss Cut</h3>
+                  <p>Control the marks printed in the PDF and export true-millimetre cut outlines for a plotter.</p>
+                </div>
+                <label className="studio-check-row">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(data.cropMarks ?? showCutGuides)}
+                    onChange={(e) => setData({ ...data, cropMarks: e.target.checked })}
+                  />
+                  <span><strong>Crop marks</strong><small>Corner marks in the PDF{showKissCut ? '; registration circles added while Kiss Cut is on' : ''}.</small></span>
+                </label>
+                <label className="studio-check-row">
+                  <input type="checkbox" checked={showCutGuides} onChange={(e) => setShowCutGuides(e.target.checked)} />
+                  <span><strong>Cut guides</strong><small>Dashed slot guides on screen and in the PDF.</small></span>
+                </label>
+                <label className="studio-check-row">
+                  <input type="checkbox" checked={showKissCut} onChange={(e) => setShowKissCut(e.target.checked)} />
+                  <span><strong>Kiss Cut outlines</strong><small>Red plotter cut outlines over the sheet preview.</small></span>
+                </label>
+                <p className="studio-panel-note">Export outlines from footer <strong>Download → Kiss SVG / Kiss DXF</strong>.</p>
+                <p className="studio-panel-note">Kiss-cut files cover page 1 at true mm scale. Cut only the red outlines / CUT layer; green registration marks are for alignment.</p>
+              </section>
+
+              <section className="studio-panel-section" aria-label="Printer calibration">
+                <div>
+                  <h3>Printer Calibration</h3>
+                  <p>
+                    {calibrationDone
+                      ? `Current offset: X ${calibration.xMm} mm, Y ${calibration.yMm} mm${activeProfile ? ` (${activeProfile})` : ''}.`
+                      : 'Offsets are 0, 0 mm. Use the test files if prints drift on your sheet.'}
+                  </p>
+                </div>
+                <div className="studio-action-grid">
+                  <label className="studio-number-field">
+                    <span>Nudge X (mm)</span>
+                    <input
+                      type="number"
+                      step={0.5}
+                      value={calibration.xMm}
+                      onChange={(e) => setCalibration({ ...calibration, xMm: parseFloat(e.target.value) || 0 })}
+                      className="input-recessed-box"
+                    />
+                  </label>
+                  <label className="studio-number-field">
+                    <span>Nudge Y (mm)</span>
+                    <input
+                      type="number"
+                      step={0.5}
+                      value={calibration.yMm}
+                      onChange={(e) => setCalibration({ ...calibration, yMm: parseFloat(e.target.value) || 0 })}
+                      className="input-recessed-box"
+                    />
+                  </label>
+                </div>
+                <div className="studio-action-grid">
+                  <button type="button" className="btn-tactile" onClick={() => setShowCalibrationModal(true)}>
+                    <Sliders size={14} /> Guided Calibration
+                  </button>
+                  <button type="button" className="btn-tactile" onClick={exportCalibrationTestPdf}>
+                    <Printer size={14} /> 20mm Ruler Test
+                  </button>
+                </div>
+              </section>
+
+              <p className="studio-panel-note">Alignment Test Grid is under footer <strong>More</strong>. The footer stays visible in every step.</p>
+            </div>
+          )}
+
           {batchActive && (
             <div style={{ background: 'var(--bg-surface-recessed)', borderRadius: 14, padding: 12, fontSize: 12, color: 'var(--ink-secondary)' }}>
               Batch active: {serializedBatch.length} row(s) — fills sequential slots across multi-page PDFs. CSV rows win over auto-number; skipped slots stay skipped on every page, removed slots print as empty.
@@ -2624,6 +3155,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         </aside>
 
         <section
+          ref={previewSectionRef}
           className="tactile-card print-area"
           style={{
             display: 'flex',
@@ -2645,7 +3177,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               {viewMode === 'sheet'
                 ? side === 'back'
                   ? 'BACK SIDE — MIRRORED FOR FLIP ON LONG EDGE'
-                  : 'CLICK A SLOT TO SKIP IT · × REMOVES · + FILLS AN EMPTY SLOT'
+                  : 'CLICK A SLOT TO SKIP IT · DOUBLE-CLICK A LABEL TO EDIT IT · × REMOVES · + FILLS AN EMPTY SLOT'
                 : `SINGLE LABEL INSPECTOR · ${preset.labelWidthMm} × ${preset.labelHeightMm} MM${side === 'back' ? ' · BACK SIDE' : ''}`}
             </span>
             {viewMode === 'single' && (
@@ -2666,6 +3198,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             )}
           </div>
           {viewMode === 'single' ? (
+            <>
             <div
               className="single-label-card"
               style={{
@@ -2677,10 +3210,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                    inside the fixed label box). */
                 width:
                   preset.labelWidthMm *
-                  Math.min(576 / preset.labelWidthMm, 486.4 / preset.labelHeightMm),
+                  Math.min(singleFitW / preset.labelWidthMm, 486.4 / preset.labelHeightMm),
                 height:
                   preset.labelHeightMm *
-                  Math.min(576 / preset.labelWidthMm, 486.4 / preset.labelHeightMm),
+                  Math.min(singleFitW / preset.labelWidthMm, 486.4 / preset.labelHeightMm),
                 borderRadius: 14,
                 overflow: 'hidden',
                 boxShadow: '0 14px 34px rgba(17,18,21,0.12)',
@@ -2696,14 +3229,16 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   width: preset.labelWidthMm * 4.6,
                   height: preset.labelHeightMm * 4.6,
                   transform: `scale(${
-                    Math.min(576 / preset.labelWidthMm, 486.4 / preset.labelHeightMm) / 4.6
+                    Math.min(singleFitW / preset.labelWidthMm, 486.4 / preset.labelHeightMm) / 4.6
                   })`,
                   transformOrigin: 'top left',
                 }}
               >
-                {<LabelPreview data={data} preset={preset} variant="studio" isBack={side === 'back'} codeImg={liveCodeImg || undefined} contentRef={singleInnerRef} contentFit={singleFit} />}
+                {<LabelPreview data={data} preset={preset} variant="studio" isBack={side === 'back'} codeImg={liveCodeImg || undefined} contentRef={singleInnerRef} contentFit={singleFit} inlineEdit={inlineEdit} />}
               </div>
             </div>
+                        <div className="inline-edit-hint">Click any text on the label to edit it · Enter saves · Esc cancels</div>
+            </>
           ) : (
             <div
               ref={sheetGridRef}
@@ -2747,7 +3282,13 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                       if (isEmpty) handleAddSlot(idx);
                       else toggleSlotSkip(idx);
                     }}
-                    title={isEmpty ? 'Click to add a design to this empty slot' : isSkipped ? 'Click to restore slot' : 'Click to skip used slot — hover the × to remove the design'}
+                    onDoubleClick={() => {
+                      // Double-click opens the label in Single view,
+                      // ready for click-to-edit. The two clicks toggle
+                      // skip off/on again, so the slot state is unchanged.
+                      if (item) setViewMode('single');
+                    }}
+                    title={isEmpty ? 'Click to add a design to this empty slot' : isSkipped ? 'Click to restore slot · double-click to edit' : 'Click to skip used slot · double-click to edit · hover the × to remove the design'}
                     style={{
                       border: showCutGuides ? '1px dashed rgba(17, 18, 21, 0.22)' : '1px solid transparent',
                       // No radius on the slot itself: the label carries
@@ -2923,59 +3464,105 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         style={footerHeight > 0 ? { height: footerHeight + 34 } : undefined}
       />
 
-      {/* Merged bottom footer — the old sticky export bar and sticky
-         Quick-Edit bar both pinned to bottom: 0 and overlapped by 69px,
-         hiding the export bar behind the Quick-Edit bar. One fixed dock
-         now holds both rows: row 1 = export actions, row 2 = Quick-Edit.
-         Every button / input / badge and its handler is re-housed
-         unchanged — only the container moved. Rows wrap on narrow widths
-         and never clip; the footer stays reachable at every scroll
-         position. bottom: 26px clears the fixed bottom ruler, left: 24px
-         clears the fixed left ruler. */}
+      {/* Simplified fixed footer: one action row (Print + Download +
+         More) and one collapsible Quick-Edit row. Every export format
+         is listed in Download; secondary actions live in More. The
+         same actions were deleted from the header, toolbar and Print
+         panel so each button exists once. bottom: 26px clears the
+         fixed bottom ruler; left: 24px clears the left ruler. */}
       <footer id="export-bar" className={`studio-footer${footerCollapsed ? ' studio-footer--collapsed' : ''}`} ref={footerRef}>
         <div className="studio-footer-inner">
-          {/* Collapsible rows — grid-template-rows 1fr → 0fr animates the
-              hide/show; the slim strip below stays visible either way. */}
-          <div className="studio-footer-collapse">
-            <div className="studio-footer-collapse-inner">
           <div className="studio-footer-row studio-footer-row--export">
             <span className="export-summary">
               {preset.name} · {formatDim(preset.labelWidthMm, units)}×{formatDim(preset.labelHeightMm, units)} · {pagesCount} page{pagesCount === 1 ? '' : 's'}
             </span>
-            <button className="btn-vermilion footer-first" onClick={handlePrint} title="Print this sheet now — one tap">
+            <button type="button" className="btn-vermilion" onClick={handlePrint} title="Print this sheet now — one tap">
               <Printer size={15} /> Print
             </button>
-            <button className="btn-tactile" onClick={() => void handleTestRowPdf()} disabled={isExporting} title="Print/export only the first row">
-              Test Row 1
-            </button>
-            <button className="btn-tactile" onClick={() => void handleExportPng()} disabled={isExporting}>
-              <ImageIcon size={15} /> PNG 300 DPI
-            </button>
-            <button className="btn-tactile" onClick={() => void handleExportSvg()} disabled={isExporting}>
-              <FileText size={15} /> SVG
-            </button>
-            <button className="btn-tactile footer-first" onClick={handleExportKissSvg} disabled={isExporting} title="Kiss-cut outlines for your plotter — SVG, true mm scale">
-              <Scissors size={15} /> Kiss SVG
-            </button>
-            <button className="btn-tactile footer-first" onClick={handleExportKissDxf} disabled={isExporting} title="Kiss-cut outlines for your plotter — DXF, true mm scale">
-              <Scissors size={15} /> Kiss DXF
-            </button>
-            <button className="btn-tactile" onClick={() => void handleExportZip()} disabled={isExporting} title="All labels as 300 DPI PNGs in one .zip">
-              ZIP
-            </button>
-            <button className="btn-tactile" onClick={handleTestGridPdf} title="Low-ink alignment test grid PDF">
-              <Grid size={15} /> Test Grid
-            </button>
-            <button className="btn-tactile" onClick={() => setShowShareModal(true)} title="Open this exact sheet on PC or phone — no login">
-              <Share2 size={15} /> Open on PC
-            </button>
-            <button className="btn-tactile footer-first" onClick={() => void handleExportPdf()} disabled={isExporting}>
-              <Download size={15} />
-              {isExporting ? 'Rendering…' : `Export 100% PDF (${labelCount})`}
+            <FooterActionMenu
+              label={isExporting ? 'Rendering…' : 'Download'}
+              icon={<Download size={15} />}
+              note="No RAW: RAW is camera sensor data. TIFF is the lossless archival equivalent."
+              groups={[
+                {
+                  label: 'Sheet / bulk',
+                  items: [
+                    {
+                      label: `Export 100% PDF (${labelCount})`,
+                      description: 'Print-ready sheet at true size',
+                      icon: <FileText size={16} />,
+                      disabled: isExporting,
+                      onClick: () => void handleExportPdf(),
+                    },
+                    {
+                      label: 'ZIP',
+                      description: 'All labels as 300 DPI PNGs',
+                      icon: <Download size={16} />,
+                      disabled: isExporting,
+                      onClick: () => void handleExportZip(),
+                    },
+                  ],
+                },
+                {
+                  label: 'Single label · 300 DPI',
+                  items: [
+                    { label: 'PNG', description: 'Transparent background', icon: <ImageIcon size={16} />, disabled: isExporting, onClick: () => void handleExportPng() },
+                    { label: 'JPEG', description: 'White background', icon: <ImageIcon size={16} />, disabled: isExporting, onClick: () => void handleExportFormat('jpeg') },
+                    { label: 'WebP', description: 'Compact web image', icon: <ImageIcon size={16} />, disabled: isExporting, onClick: () => void handleExportFormat('webp') },
+                    { label: 'AVIF', description: 'Where this browser can encode it', icon: <ImageIcon size={16} />, disabled: isExporting, onClick: () => void handleExportFormat('avif') },
+                    { label: 'GIF', description: '256 colours', icon: <ImageIcon size={16} />, disabled: isExporting, onClick: () => void handleExportFormat('gif') },
+                    { label: 'SVG', description: 'Vector, true millimetre size', icon: <FileText size={16} />, disabled: isExporting, onClick: () => void handleExportSvg() },
+                    { label: 'TIFF', description: 'Lossless archival file', icon: <ImageIcon size={16} />, disabled: isExporting, onClick: () => void handleExportFormat('tiff') },
+                    { label: 'HTML', description: 'Standalone, opens offline', icon: <FileText size={16} />, disabled: isExporting, onClick: () => void handleExportFormat('html') },
+                  ],
+                },
+                {
+                  label: 'Printer / cutter',
+                  items: [
+                    {
+                      label: `Mini Thermal PNG${preset.miniThermal ? ` ${miniThermalDotSize(preset).width}×${miniThermalDotSize(preset).height}` : ''}`,
+                      description: preset.miniThermal ? 'Exact 203-dpi dots, pure black/white' : 'Choose a Mini Thermal size first',
+                      icon: <Printer size={16} />,
+                      disabled: isExporting,
+                      onClick: () => void handleExportMiniThermalPng(),
+                    },
+                    { label: 'Kiss SVG', description: 'Plotter outlines, true mm scale', icon: <Scissors size={16} />, disabled: isExporting, onClick: handleExportKissSvg },
+                    { label: 'Kiss DXF', description: 'Plotter outlines, true mm scale', icon: <Scissors size={16} />, disabled: isExporting, onClick: handleExportKissDxf },
+                  ],
+                },
+              ]}
+            />
+            <FooterActionMenu
+              label="More"
+              icon={<MoreHorizontal size={15} />}
+              groups={[
+                {
+                  label: 'Actions',
+                  items: [
+                    { label: 'Test Row 1', description: 'Export only the first row', icon: <Printer size={16} />, disabled: isExporting, onClick: () => void handleTestRowPdf() },
+                    { label: 'Test Grid', description: 'Alignment test PDF + calibration', icon: <Grid size={16} />, onClick: handleTestGridPdf },
+                    { label: 'Open on PC', description: 'Open this sheet on PC or phone', icon: <Share2 size={16} />, onClick: () => setShowShareModal(true) },
+                    { label: 'Print Guide', description: '100% scale and printer help', icon: <BookOpen size={16} />, onClick: () => setShowPrintGuide(true) },
+                  ],
+                },
+              ]}
+            />
+            <button
+              type="button"
+              className="studio-footer-toggle"
+              onClick={() => setFooterCollapsed((v) => !v)}
+              aria-expanded={!footerCollapsed}
+              aria-label={footerCollapsed ? 'Show Quick-Edit' : 'Hide Quick-Edit'}
+              title={footerCollapsed ? 'Show Quick-Edit' : 'Hide Quick-Edit'}
+            >
+              {footerCollapsed ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              <span>{footerCollapsed ? 'Show' : 'Hide'}</span>
             </button>
           </div>
+          <div className="studio-footer-collapse">
+            <div className="studio-footer-collapse-inner">
           <div className="studio-footer-row studio-footer-row--quickedit">
-        <span style={{ fontWeight: 600, fontSize: 13 }}>Quick-Edit (${labelCount} labels)</span>
+        <span style={{ fontWeight: 600, fontSize: 13 }}>Quick-Edit ({labelCount} labels)</span>
         <input
           className="input-recessed-box"
           style={{ maxWidth: 150, padding: '7px 10px', fontSize: 12 }}
@@ -3011,7 +3598,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
           Zoom Single Label →
         </button>
         <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'nowrap', marginLeft: 'auto' }}>
-          <span style={{ fontSize: 11, fontWeight: 700, background: '#15803D', color: '#FFFFFF', borderRadius: 999, padding: '3px 9px' }}>✓ 100% Scale ({preset.pageWidthMm > 200 ? 'A4' : 'Letter'})</span>
+          <span style={{ fontSize: 11, fontWeight: 700, background: '#15803D', color: '#FFFFFF', borderRadius: 999, padding: '3px 9px' }}>✓ 100% Scale ({presetFormatLabel(preset)})</span>
           <span style={{ fontSize: 11, fontWeight: 700, background: marginsSafe ? '#15803D' : '#B45309', color: '#FFFFFF', borderRadius: 999, padding: '3px 9px' }}>{marginsSafe ? '✓ Margins Safe' : '! Grid exceeds page'}</span>
           <span style={{ fontSize: 11, fontWeight: 700, background: data.codeType.startsWith('qr-') && buildSmartQrPayload(data) ? (isSampleQrPayload(buildSmartQrPayload(data)) ? '#B45309' : '#15803D') : '#B45309', color: '#FFFFFF', borderRadius: 999, padding: '3px 9px' }}>
             {data.codeType.startsWith('qr-') && buildSmartQrPayload(data) ? (isSampleQrPayload(buildSmartQrPayload(data)) ? '! Sample QR — replace link' : '✓ Scannable QR') : '! QR empty'}
@@ -3019,35 +3606,6 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         </span>
           </div>
             </div>
-          </div>
-          {/* Slim strip — always visible: the hide/show toggle, the sheet
-              summary, and (only while collapsed) the two essential
-              actions, so the collapsed footer can still print + export. */}
-          <div className="studio-footer-row studio-footer-strip">
-            <button
-              className="studio-footer-toggle"
-              onClick={() => setFooterCollapsed((v) => !v)}
-              aria-expanded={!footerCollapsed}
-              aria-label={footerCollapsed ? 'Show footer actions' : 'Hide footer actions'}
-              title={footerCollapsed ? 'Show footer actions' : 'Hide footer actions'}
-            >
-              {footerCollapsed ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-              <span>{footerCollapsed ? 'Show actions' : 'Hide'}</span>
-            </button>
-            <span className="export-summary">
-              {preset.name} · {formatDim(preset.labelWidthMm, units)}×{formatDim(preset.labelHeightMm, units)} · {pagesCount} page{pagesCount === 1 ? '' : 's'}
-            </span>
-            {footerCollapsed && (
-              <>
-                <button className="btn-vermilion" onClick={handlePrint} title="Print this sheet now — one tap">
-                  <Printer size={15} /> Print
-                </button>
-                <button className="btn-tactile" onClick={() => void handleExportPdf()} disabled={isExporting}>
-                  <Download size={15} />
-                  {isExporting ? 'Rendering…' : `Export 100% PDF (${labelCount})`}
-                </button>
-              </>
-            )}
           </div>
         </div>
       </footer>

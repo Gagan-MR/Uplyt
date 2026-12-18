@@ -251,7 +251,7 @@ export const BatchModal: React.FC<BatchModalProps> = ({ template, base, slotsPer
 
         {/* Paste area */}
         <div>
-          <div className="segmented-group" style={{ marginBottom: 8 }}>
+          <div className="segmented-group segmented-group--cols-2" style={{ marginBottom: 8 }}>
             {([['csv', 'Paste CSV'], ['tsv', 'Paste from Excel / Sheets'], ['free', 'Paste Text / WhatsApp Orders'], ['manual', 'Manual Text Box']] as const).map(([v, label]) => (
               <button key={v} type="button" className={`segmented-option ${pasteMode === v ? 'selected' : ''}`} onClick={() => setPasteMode(v)}>
                 {label}

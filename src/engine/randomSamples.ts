@@ -1,5 +1,5 @@
-import { LabelData, SHEET_PRESETS, StarterTemplate } from './sheetPresets';
-import { languageDef, SAFETY_ICON_MIN_HEIGHT_MM } from './labelExtras';
+import { LabelData, StarterTemplate } from './sheetPresets';
+import { languageDef } from './labelExtras';
 import type { LabelLanguage } from './labelExtras';
 
 /**
@@ -1009,7 +1009,9 @@ export function randomSampleForTemplate(
   const weight = entry.weight ?? pick(rand, pool.weights);
   const mrp = pick(rand, pool.mrps);
   const batch = `B-${pickInt(rand, 1000, 9999)}`;
-  const fssai = `21524${String(pickInt(rand, 100000000, 999999999))}`;
+  // Fixed dummy licence only — never invent a real-looking FSSAI number
+  // that could belong to an actual food business.
+  const fssai = '21524088001234';
 
   const data: LabelData = {
     ...base,
@@ -1022,6 +1024,9 @@ export function randomSampleForTemplate(
     mfgDate: randomMfgDate(rand),
     fssaiNumber: base.dietaryMark !== 'none' || base.fssaiNumber ? fssai : '',
     footerNote: pick(rand, pool.footer),
+    // Care/safety icons are opt-in only. A generated sample must never
+    // pre-apply them — especially on short labels where they cannot show.
+    safetyIcons: [],
   };
 
   // Size-aware titles for apparel (keeps "Kurta (M)"-style titles).
@@ -1046,11 +1051,15 @@ export function randomSampleForTemplate(
     data.codeValue = randomSku(rand, product);
     if (/batch/i.test(template.id)) data.codeValue = `${batch}-${data.codeValue}`;
   } else if (base.codeType === 'qr-upi') {
-    data.codeValue = `sample${pickInt(rand, 10, 99)}@okhdfcbank`;
+    // Fixed dummy VPA; isSampleQrPayload flags it until replaced.
+    data.codeValue = 'sample@okhdfcbank';
     data.upiPayeeName = brand;
     data.upiAmount = mrp;
   } else if (base.codeType === 'qr-whatsapp') {
-    data.codeValue = `91${pickInt(rand, 7000000000, 9999999999)}`;
+    // Dummy number only — never a random real-looking mobile that could
+    // belong to a real person. Flagged as sample until the user replaces it.
+    data.codeValue = '919876543210';
+    data.whatsappNumber = '9876543210';
     data.whatsappMessage = `Hi! I would like to order ${product}.`;
   } else if (base.codeType === 'qr-url') {
     data.codeValue = `https://uplyt.pages.dev/${product.toLowerCase().replace(/[^a-z]+/g, '-')}`;
@@ -1106,9 +1115,9 @@ export function randomSampleForTemplate(
       data.bodyText = `ITEM: 1 x ${product} · ${randomSku(rand, product)}\nRTO RETURN: Plot ${pickInt(rand, 1, 40)}, Sample Hub, ${from.city} ${from.pin}`;
     } else if (/speed-post/.test(template.id)) {
       data.title = `TO: ${to.name}`;
-      data.subtitle = `${pickInt(rand, 10, 999)} Sample Street, ${to.city} ${to.pin} · 98${pickInt(rand, 100000000, 999999999)}`;
+      data.subtitle = `${pickInt(rand, 10, 999)} Sample Street, ${to.city} ${to.pin} · 98765 43210`;
       data.bodyText = `FROM: ${brand}, Plot ${pickInt(rand, 1, 40)}, Sample Hub, ${from.city} ${from.pin}\nWeight: ${weight} · Prepaid`;
-      data.codeValue = `EE${pickInt(rand, 100000000, 999999999)}IN`;
+      data.codeValue = 'EE000000000IN';
     } else if (/return-gst/.test(template.id)) {
       data.title = `RETURN TO: ${brand}`;
       data.subtitle = `Plot ${pickInt(rand, 1, 40)}, Sample Hub, ${from.city} ${from.pin}`;
@@ -1136,12 +1145,14 @@ export function randomSampleForTemplate(
   // randomise only the placeholder tokens inside them.
   if (TEMPLATE_POOL[template.id] === 'ship2') {
     const person = randomPerson(rand);
-    const awb = String(pickInt(rand, 1000000000, 9999999999));
+    // Fixed dummy identifiers only — random AWB/seal numbers could match
+    // a real shipment. Keep the preset's obvious placeholder style.
+    const awb = 'AWB0000000001';
     const swap = (s: string): string =>
       s
         .replace(/Sample Customer/g, person.name)
         .replace(/AWB0000000001/g, awb)
-        .replace(/SEAL-884120/g, `SEAL-${pickInt(rand, 100000, 999999)}`)
+        .replace(/SEAL-884120/g, 'SEAL-000000')
         .replace(/Order #4821/g, `Order #${pickInt(rand, 1000, 9999)}`)
         .replace(/\u20b9899/g, `\u20b9${mrp || '899'}`);
     data.title = swap(base.title);
@@ -1170,24 +1181,6 @@ export function randomSampleForTemplate(
       data.subtitle = ls.subtitle;
       data.bodyText = ls.body;
       data.language = lang;
-    }
-  }
-
-  // Safety icons: seeded picks per category, only on labels >= 38 mm tall.
-  const presetForIcons = SHEET_PRESETS.find((s) => s.id === template.sheetId);
-  if (presetForIcons && presetForIcons.labelHeightMm >= SAFETY_ICON_MIN_HEIGHT_MM) {
-    const poolKey = TEMPLATE_POOL[template.id] ?? 'retail';
-    let candidates: string[] = [];
-    if (poolKey.startsWith('food')) candidates = ['veg', 'handmade', 'plant', 'allergen'];
-    else if (poolKey.startsWith('craft') || poolKey.startsWith('home') || poolKey === 'candle')
-      candidates = ['handmade', 'flame-safe', 'cruelty-free', 'plant'];
-    else if (poolKey.startsWith('beauty') || poolKey.startsWith('pharma'))
-      candidates = ['cruelty-free', 'plant', 'handmade', 'recycle'];
-    else if (poolKey.startsWith('apparel')) candidates = ['hand-wash', 'no-bleach', 'dry-flat', 'recycle'];
-    else if (poolKey.startsWith('farm')) candidates = ['plant', 'handmade', 'recycle'];
-    if (candidates.length > 0) {
-      const shuffled = [...candidates].sort(() => rand() - 0.5);
-      data.safetyIcons = shuffled.slice(0, 1 + Math.floor(rand() * 3));
     }
   }
 

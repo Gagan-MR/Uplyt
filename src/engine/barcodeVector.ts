@@ -7,7 +7,10 @@ export function buildSmartQrPayload(data: LabelData): string {
   // codeType fields; the legacy paths below stay for old templates.
   if (data.qrAction === 'whatsapp') {
     const cc = (data.whatsappCountryCode || '+91').replace(/\D/g, '') || '91';
-    const num = (data.whatsappNumber || data.codeValue || '').replace(/\D/g, '') || '9876543210';
+    let num = (data.whatsappNumber || data.codeValue || '').replace(/\D/g, '') || '9876543210';
+    // Legacy codeValue already carries the country code (919876543210);
+    // don't prepend it twice.
+    if (num.length > 10 && num.startsWith(cc)) num = num.slice(cc.length);
     const text = encodeURIComponent(data.whatsappMessage || 'Hi! I would like to reorder.');
     return `https://wa.me/${cc}${num}?text=${text}`;
   }
@@ -99,9 +102,20 @@ export async function generateQrDataUrl(payload: string, darkColor = '#111215'):
 export function generateBarcodeDataUrlWithSize(
   value: string,
   format: 'CODE128' | 'EAN13' | 'UPCA' = 'CODE128',
-  lineColor = '#111215'
+  lineColor = '#111215',
+  options: { wide?: boolean } = {}
 ): { url: string; width: number; height: number } {
   const empty = { url: '', width: 0, height: 0 };
+  // Retail barcode-bottom labels need the code to span the content
+  // width without becoming tall. Generate that geometry natively
+  // (wider modules, shorter bars) instead of stretching a squat
+  // barcode image sideways, which distorts the human-readable digits.
+  const geometry = options.wide
+    ? // EAN/UPC have a fixed 95-module width; at module width 3 their
+      // natural aspect is too squat and full-width scaling stretches
+      // the digits. Width 4 lands near the retail box aspect.
+      { width: format === 'CODE128' ? 3 : 4, height: 34, fontSize: 18, margin: 5 }
+    : { width: 2, height: 56, fontSize: 16, margin: 3 };
   try {
     const canvas = document.createElement('canvas');
     const safeVal =
@@ -110,12 +124,9 @@ export function generateBarcodeDataUrlWithSize(
       // JsBarcode calls it 'UPC' (UPC-A); our public name is 'UPCA'.
       format: (format === 'UPCA' ? 'UPC' : format) as 'CODE128' | 'EAN13' | 'UPC',
       lineColor,
-      width: 2,
-      height: 56,
+      ...geometry,
       displayValue: true,
-      fontSize: 16,
       font: 'JetBrains Mono, monospace',
-      margin: 3,
       background: 'transparent',
     });
     return { url: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height };
@@ -126,11 +137,8 @@ export function generateBarcodeDataUrlWithSize(
       JsBarcode(fallbackCanvas, value.trim() || 'UPLYT-001', {
         format: 'CODE128',
         lineColor,
-        width: 2,
-        height: 56,
+        ...geometry,
         displayValue: true,
-        fontSize: 16,
-        margin: 3,
         background: 'transparent',
       });
       return {
@@ -147,7 +155,8 @@ export function generateBarcodeDataUrlWithSize(
 export function generateBarcodeDataUrl(
   value: string,
   format: 'CODE128' | 'EAN13' | 'UPCA' = 'CODE128',
-  lineColor = '#111215'
+  lineColor = '#111215',
+  options: { wide?: boolean } = {}
 ): string {
-  return generateBarcodeDataUrlWithSize(value, format, lineColor).url;
+  return generateBarcodeDataUrlWithSize(value, format, lineColor, options).url;
 }
