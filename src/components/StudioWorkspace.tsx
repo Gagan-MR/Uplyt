@@ -106,7 +106,7 @@ import {
 import type { EmblemId, LabelLanguage } from '../engine/labelExtras';
 import { SafetyIcon } from './SafetyIcons';
 import { Emblem } from './Emblems';
-import { LabelPreview } from './LabelPreview';
+import { LabelPreview, InlineEditField, InlineEditHandlers } from './LabelPreview';
 import { BatchModal } from './BatchModal';
 import type { BatchTableRow } from '../engine/batchParse';
 import { ShareModal } from './ShareModal';
@@ -378,6 +378,41 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
     setUndoStack((u) => [...u.slice(-19), data]);
     setRedoStack((r) => r.slice(1));
     setDataRaw(next);
+  };
+  // Click-to-edit on the label (single view): one transaction per
+  // in-place edit. Start snapshots the data, typing streams live
+  // (panel fields stay in sync, no undo flood), commit pushes ONE
+  // undo entry, Esc restores the snapshot.
+  const dataRef = useRef(data);
+  useEffect(() => {
+    dataRef.current = data;
+  }, [data]);
+  const inlineOriginalRef = useRef<LabelData | null>(null);
+  const inlineEdit: InlineEditHandlers = {
+    onStart: () => {
+      if (!inlineOriginalRef.current) inlineOriginalRef.current = dataRef.current;
+    },
+    onChange: (field: InlineEditField, value: string) => {
+      setCustomized(true);
+      dataRef.current = { ...dataRef.current, [field]: value };
+      setDataRaw((prev) => (prev[field] === value ? prev : { ...prev, [field]: value }));
+    },
+    onCommit: () => {
+      const orig = inlineOriginalRef.current;
+      inlineOriginalRef.current = null;
+      if (orig && JSON.stringify(orig) !== JSON.stringify(dataRef.current)) {
+        setUndoStack((prev) => [...prev.slice(-19), orig]);
+        setRedoStack([]);
+      }
+    },
+    onCancel: () => {
+      const orig = inlineOriginalRef.current;
+      inlineOriginalRef.current = null;
+      if (orig) {
+        dataRef.current = orig;
+        setDataRaw(orig);
+      }
+    },
   };
   // Inspector steps: Sheet / Content / Style / Print. Print is a real
   // inspector panel (not a scroll to the always-visible footer), and
@@ -1761,7 +1796,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }} id="dietary-label">
                     FSSAI Dietary Mark
                   </span>
-                  <div className="segmented-group" role="radiogroup" aria-labelledby="dietary-label" style={{ marginTop: 6, flexWrap: 'nowrap' }}>
+                  <div className="segmented-group" role="radiogroup" aria-labelledby="dietary-label" style={{ marginTop: 6 }}>
                     {(
                       [
                         ['none', 'None'],
@@ -1813,7 +1848,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     </div>
                     <div>
                       <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Best Before / Shelf Life — auto-computes Exp from Mfg</span>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                      <div className="segmented-group" style={{ marginTop: 6 }}>
                         {([
                           ['+7d', 7 / 30],
                           ['+15d', 0.5],
@@ -1830,12 +1865,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                               setShelfChip(label);
                               setData({ ...data, shelfLifeMonths: months });
                             }}
-                            style={{
-                              fontSize: 12, fontWeight: 600, padding: '5px 10px', borderRadius: 9999,
-                              border: `1px solid ${shelfChip === label ? 'var(--accent-orange-solid)' : 'rgba(17,18,21,0.12)'}`,
-                              background: shelfChip === label ? 'var(--accent-orange-solid)' : '#FFFFFF',
-                              color: shelfChip === label ? '#FFFFFF' : 'var(--ink-primary)', cursor: 'pointer',
-                            }}
+                            className={`segmented-option ${shelfChip === label ? 'selected' : ''}`}
                           >
                             {label}
                           </button>
@@ -1961,17 +1991,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                               careSymbols: on ? cur.filter((k) => k !== opt.key) : [...cur, opt.key],
                             });
                           }}
-                          style={{
-                            fontSize: 12,
-                            fontWeight: 600,
-                            padding: '5px 10px',
-                            borderRadius: 9999,
-                            border: `1px solid ${on ? 'var(--accent-orange-solid)' : 'rgba(17,18,21,0.12)'}`,
-                            background: on ? 'var(--accent-orange-solid)' : '#FFFFFF',
-                            color: on ? '#FFFFFF' : 'var(--ink-primary)',
-                            cursor: 'pointer',
-                            flexShrink: 0,
-                          }}
+                          className={`chip-option${on ? ' is-selected' : ''}`}
+                          style={{ flexShrink: 0 }}
                         >
                           {on ? '✓ ' : ''}{opt.label}
                         </button>
@@ -2112,12 +2133,10 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                         type="button"
                         aria-pressed={data.emblem === em.id}
                         onClick={() => setData({ ...data, emblem: data.emblem === em.id ? '' : (em.id as EmblemId), logoDataUrl: '' })}
+                        className={`choice-card ${data.emblem === em.id ? 'selected' : ''}`}
                         style={{
                           display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4,
-                          padding: '10px 12px', borderRadius: 12, cursor: 'pointer',
-                          border: `1.5px solid ${data.emblem === em.id ? 'var(--accent-orange-solid)' : 'rgba(17,18,21,0.12)'}`,
-                          background: data.emblem === em.id ? '#FFF4ED' : '#FFFFFF',
-                          color: 'var(--ink-primary)',
+                          padding: '10px 12px',
                         }}
                       >
                         <span style={{ color: 'var(--accent-orange-solid)' }}>
@@ -2137,7 +2156,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                     Sample QR — this still points to demo data, so a scan won&apos;t reach your shop. Enter your own link / WhatsApp number below.
                   </div>
                 )}
-                <div className="segmented-group" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+                <div className="segmented-group" style={{ marginTop: 8 }}>
                   {([
                     ['link', 'Link'],
                     ['whatsapp', 'WhatsApp'],
@@ -2362,11 +2381,8 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                         type="button"
                         aria-pressed={data.palette === p.id}
                         onClick={() => setData({ ...data, palette: data.palette === p.id ? undefined : p.id })}
-                        style={{
-                          display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 10px', borderRadius: 9999,
-                          border: `1.5px solid ${data.palette === p.id ? p.color : 'rgba(17,18,21,0.12)'}`,
-                          background: '#FFFFFF', cursor: 'pointer', fontSize: 12, fontWeight: 600,
-                        }}
+                        className="chip-option palette-option"
+                        style={{ '--chip-accent': p.color } as React.CSSProperties}
                       >
                         <span style={{ width: 14, height: 14, borderRadius: '50%', background: p.color, display: 'inline-block' }} />
                         {p.name}
@@ -2392,7 +2408,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 </div>
                 <div>
                   <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Typography Style</span>
-                  <div className="segmented-group" style={{ marginTop: 6 }}>
+                  <div className="segmented-group segmented-group--cols-3" style={{ marginTop: 6 }}>
                     {([
                       ['editorial', 'Editorial (Serif)'],
                       ['modern', 'Modern (Inter)'],
@@ -2457,7 +2473,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 <div style={{ fontWeight: 600, fontSize: 14 }}>Finish</div>
                 <div>
                   <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Full-Bleed Pattern &amp; Watermark</span>
-                  <div className="segmented-group" style={{ marginTop: 6, flexWrap: 'wrap' }}>
+                  <div className="segmented-group segmented-group--cols-3" style={{ marginTop: 6 }}>
                     {PATTERNS.map((p) => (
                       <button
                         key={p.id}
@@ -2481,7 +2497,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 </div>
                 <div>
                   <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Border, Bleed &amp; Cut Marks</span>
-                  <div className="segmented-group" style={{ marginTop: 6, flexWrap: 'wrap' }}>
+                  <div className="segmented-group" style={{ marginTop: 6 }}>
                     {BORDER_STYLES.map((b) => (
                       <button
                         key={b.id}
@@ -2552,7 +2568,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Display Units</span>
-                  <div className="segmented-group">
+                  <div className="segmented-group" style={{ flex: 1 }}>
                     {(['mm', 'in'] as const).map((u) => (
                       <button
                         key={u}
@@ -2576,7 +2592,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   </div>
               <div>
                 <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ink-secondary)' }}>Paper / Roll Format</span>
-                <div className="segmented-group" style={{ marginTop: 6, flexWrap: 'wrap' }}>
+                <div className="segmented-group" style={{ marginTop: 6 }}>
                   {(['Letter', 'A4', 'Thermal'] as const).map((f) => (
                     <button
                       key={f}
@@ -2827,18 +2843,15 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                 {/* Die-Cut Shape: Sharp / Rounded / Circle + radius slider (mm). */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8, background: 'var(--bg-surface-recessed)', borderRadius: 14, padding: 12 }}>
                   <div style={{ fontWeight: 600, fontSize: 13 }}>Die-Cut Shape</div>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} role="group" aria-label="Die-cut shape">
+                  <div className="segmented-group" role="group" aria-label="Die-cut shape">
                     {(['sharp', 'rounded', 'circle'] as const).map((s) => (
                       <button
                         key={s}
                         type="button"
                         aria-pressed={(data.dieCutShape || 'rounded') === s}
                         onClick={() => setData({ ...data, dieCutShape: s, dieCutRadiusMm: s === 'rounded' ? data.dieCutRadiusMm ?? 3 : data.dieCutRadiusMm })}
-                        style={{
-                          minHeight: 36, padding: '6px 12px', borderRadius: 999, border: '1px solid #ccc', cursor: 'pointer', textTransform: 'capitalize',
-                          background: (data.dieCutShape || 'rounded') === s ? 'var(--ink-primary)' : '#FFFFFF',
-                          color: (data.dieCutShape || 'rounded') === s ? '#FFFFFF' : 'var(--ink-primary)',
-                        }}
+                        className={`segmented-option ${(data.dieCutShape || 'rounded') === s ? 'selected' : ''}`}
+                        style={{ textTransform: 'capitalize' }}
                       >
                         {s}
                       </button>
@@ -3141,7 +3154,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
               {viewMode === 'sheet'
                 ? side === 'back'
                   ? 'BACK SIDE — MIRRORED FOR FLIP ON LONG EDGE'
-                  : 'CLICK A SLOT TO SKIP IT · × REMOVES · + FILLS AN EMPTY SLOT'
+                  : 'CLICK A SLOT TO SKIP IT · DOUBLE-CLICK A LABEL TO EDIT IT · × REMOVES · + FILLS AN EMPTY SLOT'
                 : `SINGLE LABEL INSPECTOR · ${preset.labelWidthMm} × ${preset.labelHeightMm} MM${side === 'back' ? ' · BACK SIDE' : ''}`}
             </span>
             {viewMode === 'single' && (
@@ -3162,6 +3175,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
             )}
           </div>
           {viewMode === 'single' ? (
+            <>
             <div
               className="single-label-card"
               style={{
@@ -3197,9 +3211,11 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                   transformOrigin: 'top left',
                 }}
               >
-                {<LabelPreview data={data} preset={preset} variant="studio" isBack={side === 'back'} codeImg={liveCodeImg || undefined} contentRef={singleInnerRef} contentFit={singleFit} />}
+                {<LabelPreview data={data} preset={preset} variant="studio" isBack={side === 'back'} codeImg={liveCodeImg || undefined} contentRef={singleInnerRef} contentFit={singleFit} inlineEdit={inlineEdit} />}
               </div>
             </div>
+                        <div className="inline-edit-hint">Click any text on the label to edit it · Enter saves · Esc cancels</div>
+            </>
           ) : (
             <div
               ref={sheetGridRef}
@@ -3243,7 +3259,13 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
                       if (isEmpty) handleAddSlot(idx);
                       else toggleSlotSkip(idx);
                     }}
-                    title={isEmpty ? 'Click to add a design to this empty slot' : isSkipped ? 'Click to restore slot' : 'Click to skip used slot — hover the × to remove the design'}
+                    onDoubleClick={() => {
+                      // Double-click opens the label in Single view,
+                      // ready for click-to-edit. The two clicks toggle
+                      // skip off/on again, so the slot state is unchanged.
+                      if (item) setViewMode('single');
+                    }}
+                    title={isEmpty ? 'Click to add a design to this empty slot' : isSkipped ? 'Click to restore slot · double-click to edit' : 'Click to skip used slot · double-click to edit · hover the × to remove the design'}
                     style={{
                       border: showCutGuides ? '1px dashed rgba(17, 18, 21, 0.22)' : '1px solid transparent',
                       // No radius on the slot itself: the label carries

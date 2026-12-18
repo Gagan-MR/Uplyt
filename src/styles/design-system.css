@@ -73,6 +73,16 @@
     inset 0 0 0 1px rgba(17, 18, 21, 0.06),
     0 1px 0 rgba(255, 255, 255, 0.85);
 
+  /* Segmented controls — ONE shared treatment app-wide (the language
+     picker is the reference): recessed track, hairline separators
+     between unselected cells only, selected key white/raised with a
+     crisp border + light, tight shadow. */
+  --seg-separator: rgba(17, 18, 21, 0.32);
+  --shadow-seg-selected:
+    0 1px 2px rgba(17, 18, 21, 0.08),
+    0 2px 6px rgba(17, 18, 21, 0.06),
+    var(--specular-top);
+
   --shadow-orange-pill:
     0 4px 14px rgba(255, 77, 0, 0.32),
     0 1px 2px rgba(255, 77, 0, 0.25),

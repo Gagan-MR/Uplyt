@@ -854,12 +854,12 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
             </div>
           </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 24 }} role="group" aria-label="Filter templates by job">
+          <div className="segmented-group job-filter" role="group" aria-label="Filter templates by job">
             {['All', ...JOB_GROUPS.map((g) => g.id)].map((job) => (
               <button
                 key={job}
-                className={`btn-tactile ${activeJob === job ? 'active' : ''}`}
-                style={{ padding: '6px 12px', fontSize: 12, minHeight: 32 }}
+                className={`segmented-option ${activeJob === job ? 'selected' : ''}`}
+                aria-pressed={activeJob === job}
                 onClick={() => setActiveJob(job)}
               >
                 {job === 'All' ? 'All jobs' : JOB_GROUPS.find((g) => g.id === job)?.title}

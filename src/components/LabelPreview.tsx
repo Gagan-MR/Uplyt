@@ -98,6 +98,26 @@ import { Emblem } from './Emblems';
  *   mid-sentence, hidden behind the QR); card body clamp stays 2.
  */
 
+/** LabelData fields that can be edited in place on the label (Studio
+ * single view). Only fields backed by real data are listed — computed
+ * text (Best Before / Exp stamp, "MRP Rs." prefix, barcode digits)
+ * is never directly editable. */
+export type InlineEditField =
+  | 'brandName' | 'title' | 'subtitle' | 'netWeight' | 'mrp'
+  | 'bodyText' | 'backText' | 'fssaiNumber' | 'mfgDate'
+  | 'footerNote' | 'serialNumber' | 'stripLabel'
+  | 'statValue' | 'statLabel' | 'qrCaption';
+
+/** Transaction callbacks for click-to-edit. The Studio snapshots the
+ * data on start, applies changes live, pushes ONE undo entry on
+ * commit, and restores the snapshot on cancel (Esc). */
+export interface InlineEditHandlers {
+  onStart: () => void;
+  onChange: (field: InlineEditField, value: string) => void;
+  onCommit: () => void;
+  onCancel: () => void;
+}
+
 interface LabelPreviewProps {
   data: LabelData;
   preset: SheetPreset;
@@ -120,6 +140,10 @@ interface LabelPreviewProps {
   /** Studio single-view content-fit measurement (ref + scale factor). */
   contentRef?: React.Ref<HTMLDivElement>;
   contentFit?: number;
+  /** Studio single view only: click any text on the label to edit it
+   * in place. Absent everywhere else (cards, hero, sheet slots), so
+   * those surfaces render exactly as before. */
+  inlineEdit?: InlineEditHandlers;
 }
 
 const clampLines = (n: number): React.CSSProperties => ({
@@ -244,7 +268,7 @@ function FssaiMark({ data, size, light }: { data: LabelData; size: string; light
 const qrImageCache = new Map<string, string>();
 const barcodeImageCache = new Map<string, string>();
 
-export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, variant = 'card', frameHeight, codeImg, isBack = false, compact = false, contentRef, contentFit }) => {
+export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, variant = 'card', frameHeight, codeImg, isBack = false, compact = false, contentRef, contentFit, inlineEdit }) => {
   const isStudio = variant === 'studio';
   const w = preset.labelWidthMm;
   const h = preset.labelHeightMm;
@@ -291,6 +315,12 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   // never hunt around a title-wrap threshold.
   const FILL_MAX = 2.5;
   const [fillScale, setFillScale] = useState(1);
+  // Click-to-edit (Studio single view): which element is being edited
+  // in place, and its draft text. Changes stream to the Studio live;
+  // Enter / click-away commits (one undo entry), Esc cancels.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState('');
+  const editCancelledRef = useRef(false);
   const fillScaleRef = useRef(1);
   const fillCeilRef = useRef(FILL_MAX);
   const fillAvailRef = useRef(0);
@@ -366,6 +396,9 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   const isQr = data.codeType.startsWith('qr-');
   const isBarcode = data.codeType === 'code128' || data.codeType === 'ean13' || data.codeType === 'upc-a';
   const qrPayload = isQr ? buildSmartQrPayload(data) : '';
+  const qrCaptionText =
+    data.qrCaption ||
+    (data.qrAction === 'upi' ? 'Scan to pay via UPI' : data.qrAction === 'whatsapp' ? 'WhatsApp to reorder' : data.qrAction === 'instagram' ? 'Follow on Instagram' : '');
   // Wide labels get the side-by-side layout (code beside the text);
   // tall/square labels stack the code under the text.
   const wide = aspect >= 1.4;
@@ -738,22 +771,178 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   const hc = (base: string): string => (ruled ? `${base} lp-hairline` : base);
   const lightTitle = colourBand; // brand + title sit on the accent band
 
+  // --- Click-to-edit -------------------------------------------------
+  // Renders a text element exactly as before when inlineEdit is absent.
+  // When present (Studio single view), the element is focusable, shows
+  // a hover outline, and a click / Enter swaps it for an input (or
+  // textarea) in the same place, same type. Typing streams live to
+  // the Studio (panel fields stay in sync); Enter or click-away
+  // commits, Esc restores. Validation mirrors the panel: FSSAI is
+  // digits-only max 14, MRP numeric, Mfg date must be a real ISO date
+  // (an invalid date draft never reaches the data and reverts).
+  interface EditableOpts {
+    id: string;
+    field: InlineEditField;
+    /** Raw data value the editor starts from (may differ from display,
+     * e.g. brand shows uppercase, Mfg shows a formatted date). */
+    value: string;
+    display: React.ReactNode;
+    label: string;
+    style?: React.CSSProperties;
+    className?: string;
+    block?: boolean;
+    multiline?: boolean;
+    uppercase?: boolean;
+    inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
+    filter?: (v: string) => string;
+    validLive?: (v: string) => boolean;
+  }
+  const renderEditable = (o: EditableOpts): React.ReactNode => {
+    const Tag = (o.block ? 'div' : 'span') as 'div';
+    if (!inlineEdit) {
+      return (
+        <Tag className={o.className} style={o.style} data-lp-field={o.id}>
+          {o.display}
+        </Tag>
+      );
+    }
+    if (editingId === o.id) {
+      const commit = () => {
+        if (o.validLive && !o.validLive(editDraft)) {
+          editCancelledRef.current = true;
+          inlineEdit.onCancel();
+        } else {
+          inlineEdit.onCommit();
+        }
+        setEditingId(null);
+      };
+      const cancel = () => {
+        editCancelledRef.current = true;
+        inlineEdit.onCancel();
+        setEditingId(null);
+      };
+      const shared = {
+        className: `lp-edit-input${o.className ? ` ${o.className}` : ''}`,
+        'data-lp-editing': o.id,
+        'aria-label': `Edit ${o.label}`,
+        value: editDraft,
+        autoFocus: true,
+        onFocus: (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => e.currentTarget.select(),
+        onClick: (e: React.MouseEvent) => e.stopPropagation(),
+        onDoubleClick: (e: React.MouseEvent) => e.stopPropagation(),
+        onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+          const v = o.filter ? o.filter(e.target.value) : e.target.value;
+          setEditDraft(v);
+          if (!o.validLive || o.validLive(v)) inlineEdit.onChange(o.field, v);
+        },
+        onKeyDown: (e: React.KeyboardEvent) => {
+          e.stopPropagation();
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            cancel();
+            (e.currentTarget as HTMLElement).blur();
+          } else if (e.key === 'Enter' && !(o.multiline && e.shiftKey)) {
+            e.preventDefault();
+            commit();
+            (e.currentTarget as HTMLElement).blur();
+          }
+        },
+        onBlur: () => {
+          if (editCancelledRef.current) {
+            editCancelledRef.current = false;
+            return;
+          }
+          if (editingId === o.id) commit();
+        },
+        style: {
+          ...o.style,
+          display: o.block ? 'block' : 'inline-block',
+          width: o.block ? '100%' : `${Math.min(42, Math.max(5, editDraft.length + 2))}ch`,
+          maxWidth: '100%',
+          minWidth: o.block ? undefined : '4ch',
+          whiteSpace: o.multiline ? 'pre-wrap' : 'nowrap',
+          overflow: 'visible',
+          textOverflow: 'clip',
+          WebkitLineClamp: undefined,
+          textTransform: o.uppercase ? 'uppercase' : undefined,
+        } as React.CSSProperties,
+      };
+      return o.multiline ? (
+        <textarea {...shared} rows={Math.min(6, Math.max(2, editDraft.split('\n').length + 1))} />
+      ) : (
+        <input {...shared} type="text" inputMode={o.inputMode} />
+      );
+    }
+    const start = () => {
+      editCancelledRef.current = false;
+      setEditDraft(o.value);
+      setEditingId(o.id);
+      inlineEdit.onStart();
+    };
+    return (
+      <Tag
+        className={`lp-editable${o.className ? ` ${o.className}` : ''}`}
+        style={o.style}
+        data-lp-field={o.id}
+        role="button"
+        tabIndex={0}
+        title={`Click to edit ${o.label}`}
+        aria-label={`Edit ${o.label}: ${o.value || 'empty'}`}
+        onClick={(e: React.MouseEvent) => {
+          e.stopPropagation();
+          start();
+        }}
+        onKeyDown={(e: React.KeyboardEvent) => {
+          if (e.key === 'Enter' || e.key === 'F2' || e.key === ' ') {
+            e.preventDefault();
+            e.stopPropagation();
+            start();
+          }
+        }}
+      >
+        {o.display}
+      </Tag>
+    );
+  };
+  const mrpFilter = (v: string) =>
+    v.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1').slice(0, 12);
+  const fssaiFilter = (v: string) => v.replace(/\D/g, '').slice(0, 14);
+  const isValidIsoDate = (v: string) =>
+    v === '' || (/^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)));
+
   const titleOnly = (
     // Indic title line-height: Noto Sans Kannada's natural line box is
     // ~1.36em, taller than the 1.2 used for Latin — at 1.2 the tall vowel
     // signs (ೇ, ೂ) stick out above the line box and the clamp's
     // overflow:hidden slices their tops flat (measured: 20px font,
     // scrollHeight 25 vs clientHeight 24). 1.45 gives the marks room.
-    <div className="lp-title" style={{ fontFamily: titleFont, letterSpacing: titleSpacing ?? (retailCompact && !scriptTypoFont ? '-0.02em' : undefined), color: lightTitle ? '#FFFFFF' : undefined, fontWeight: scriptTypoFont ? 400 : 700, fontSize: titleSize, lineHeight: isIndic ? (retailCompact ? 1.35 : 1.45) : retailCompact ? 1.08 : 1.15, textAlign: centreAll ? 'center' : undefined, ...clampLines(retailCompact ? 1 : 2) }}>
-      {data.title}
-    </div>
+    renderEditable({
+      id: 'title',
+      field: 'title',
+      value: data.title,
+      label: 'title',
+      block: true,
+      className: 'lp-title',
+      display: data.title || (inlineEdit ? <span className="lp-edit-placeholder">Product title</span> : ''),
+      style: { fontFamily: titleFont, letterSpacing: titleSpacing ?? (retailCompact && !scriptTypoFont ? '-0.02em' : undefined), color: lightTitle ? '#FFFFFF' : undefined, fontWeight: scriptTypoFont ? 400 : 700, fontSize: titleSize, lineHeight: isIndic ? (retailCompact ? 1.35 : 1.45) : retailCompact ? 1.08 : 1.15, textAlign: centreAll ? 'center' : undefined, ...clampLines(retailCompact ? 1 : 2) },
+    })
   );
 
   // Care steps (centred-serif): each line gets a small
   // accent-coloured square bullet instead of a plain "•".
   const careSteps =
     !retailCompact && centreAll && !compact && bodyText.includes('\n') ? (
-      <div className={hc('lp-care')} style={{ marginTop: '1.2cqh', display: 'flex', flexDirection: 'column', gap: '0.9cqh', ...hairline }}>
+      renderEditable({
+        id: 'body',
+        field: isBack ? 'backText' : 'bodyText',
+        value: bodyText,
+        label: isBack ? 'back text' : 'body text',
+        block: true,
+        multiline: true,
+        className: hc('lp-care'),
+        style: { marginTop: '1.2cqh', display: 'flex', flexDirection: 'column', gap: '0.9cqh', fontSize: bodySize, lineHeight: 1.4, textAlign: 'center', ...hairline },
+        display: (
+          <>
         {bodyText
           .split('\n')
           .map((l) => l.replace(/^[•\-]\s*/, '').trim())
@@ -765,20 +954,44 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
               <span>{l}</span>
             </div>
           ))}
-      </div>
+          </>
+        ),
+      })
     ) : null;
+
+  // Meta line as editable parts (single view): subtitle, net weight and
+  // MRP each edit their own field; the "Net:" / "MRP Rs." prefixes and
+  // separators are computed text and stay plain. Order matches metaLine.
+  const metaPartNodes = ((): React.ReactNode[] => {
+    const parts: React.ReactNode[] = [];
+    const subtitleNode = data.subtitle
+      ? renderEditable({ id: 'subtitle', field: 'subtitle', value: data.subtitle, label: 'subtitle', display: data.subtitle })
+      : null;
+    const netNode = netPart
+      ? (<>Net:{'\u00A0'}{renderEditable({ id: 'netWeight', field: 'netWeight', value: data.netWeight, label: 'net weight', display: data.netWeight })}</>)
+      : null;
+    const mrpNode = data.mrp
+      ? (<>MRP Rs.{'\u00A0'}{renderEditable({ id: 'mrp', field: 'mrp', value: data.mrp, label: 'MRP', display: data.mrp, inputMode: 'decimal', filter: mrpFilter })}</>)
+      : null;
+    const ordered = retailCompact ? [mrpNode, subtitleNode, netNode] : [subtitleNode, netNode, mrpNode];
+    ordered.filter(Boolean).forEach((n, i) => {
+      if (i > 0) parts.push(<span key={`meta-sep-${i}`}> · </span>);
+      parts.push(<React.Fragment key={`meta-part-${i}`}>{n}</React.Fragment>);
+    });
+    return parts;
+  })();
 
   const metaStatBody = (
     <>
       {!isBack && (retailCompact || !hideMeta) && metaLine && (
-        <div className={hc('lp-meta')} style={{ fontSize: metaSize, fontWeight: retailCompact ? 500 : undefined, color: 'var(--ink-secondary)', lineHeight: isIndic ? 1.45 : retailCompact ? 1.15 : 1.3, marginTop: retailCompact ? '1.8cqh' : '0.8cqh', textAlign: centreAll ? 'center' : undefined, ...hairline, ...clampLines(retailCompact ? 1 : 2) }}>
-          {metaLine}
+        <div className={hc('lp-meta')} style={{ fontSize: metaSize, fontWeight: retailCompact ? 500 : undefined, color: 'var(--ink-secondary)', lineHeight: isIndic ? 1.45 : retailCompact ? 1.15 : 1.3, marginTop: retailCompact ? '1.8cqh' : '0.8cqh', textAlign: centreAll ? 'center' : undefined, ...hairline, ...(editingId && ['subtitle', 'netWeight', 'mrp'].includes(editingId) ? { overflow: 'visible' as const } : clampLines(retailCompact ? 1 : 2)) }}>
+          {inlineEdit ? metaPartNodes : metaLine}
         </div>
       )}
       {!isBack && !hideStat && showStat && (
         <div className={ruled ? 'lp-hairline' : undefined} style={{ display: 'flex', alignItems: 'baseline', gap: '2cqw', marginTop: '1.2cqh', justifyContent: centreAll ? 'center' : undefined, ...hairline }}>
-          <span className="lp-stat" style={{ fontSize: fill('clamp(18px, 10cqw, 34px)'), fontWeight: 700, lineHeight: 1, color: accent }}>{data.statValue}</span>
-          <span style={{ fontFamily: 'var(--font-mono)', fontSize: metaSize, letterSpacing: '0.08em', color: 'var(--ink-secondary)' }}>{data.statLabel}</span>
+          {renderEditable({ id: 'statValue', field: 'statValue', value: data.statValue || '', label: 'stat value', className: 'lp-stat', display: data.statValue, style: { fontSize: fill('clamp(18px, 10cqw, 34px)'), fontWeight: 700, lineHeight: 1, color: accent } })}
+          {renderEditable({ id: 'statLabel', field: 'statLabel', value: data.statLabel || '', label: 'stat label', display: data.statLabel, style: { fontFamily: 'var(--font-mono)', fontSize: metaSize, letterSpacing: '0.08em', color: 'var(--ink-secondary)' } })}
         </div>
       )}
       {careSteps}
@@ -796,11 +1009,18 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
           <SafetyIconRow ids={data.safetyIcons} color={accent} size={isStudio && compact ? 14 : 18} />
         </div>
       )}
-      {showBody && !careSteps && effBodyClamp > 0 && (
-        <div className={hc('lp-body')} style={{ fontSize: bodyFontSize, lineHeight: 1.4, marginTop: '1.2cqh', color: 'var(--ink-primary)', textAlign: centreAll ? 'center' : undefined, ...hairline, ...clampLines(effBodyClamp) }}>
-          {bodyText.replace(/\n/g, ' ')}
-        </div>
-      )}
+      {showBody && !careSteps && effBodyClamp > 0 &&
+        renderEditable({
+          id: 'body',
+          field: isBack ? 'backText' : 'bodyText',
+          value: bodyText,
+          label: isBack ? 'back text' : 'body text',
+          block: true,
+          multiline: true,
+          className: hc('lp-body'),
+          display: bodyText.replace(/\n/g, ' '),
+          style: { fontSize: bodyFontSize, lineHeight: 1.4, marginTop: '1.2cqh', color: 'var(--ink-primary)', textAlign: centreAll ? 'center' : undefined, ...hairline, ...(editingId === 'body' ? { overflow: 'visible' as const } : clampLines(effBodyClamp)) },
+        })}
     </>
   );
 
@@ -903,9 +1123,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
               (data.qrAction === 'upi' && 'Scan to pay via UPI') ||
               (data.qrAction === 'whatsapp' && 'WhatsApp to reorder') ||
               (data.qrAction === 'instagram' && 'Follow on Instagram')) && (
-              <span className="lp-qrcap" style={{ fontFamily: 'var(--font-mono)', fontSize: fill('clamp(6px, 2.4cqw, 9px)'), fontWeight: 600, letterSpacing: '0.03em', color: accent, textAlign: 'center', lineHeight: 1.2, maxWidth: '24cqw', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {(data.qrCaption || (data.qrAction === 'upi' ? 'Scan to pay via UPI' : data.qrAction === 'whatsapp' ? 'WhatsApp to reorder' : 'Follow on Instagram')).toUpperCase()}
-              </span>
+              renderEditable({ id: 'qrCaption', field: 'qrCaption', value: qrCaptionText, label: 'QR caption', uppercase: true, className: 'lp-qrcap', display: qrCaptionText.toUpperCase(), style: { fontFamily: 'var(--font-mono)', fontSize: fill('clamp(6px, 2.4cqw, 9px)'), fontWeight: 600, letterSpacing: '0.03em', color: accent, textAlign: 'center', lineHeight: 1.2, maxWidth: editingId === 'qrCaption' ? '100%' : '24cqw', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } })
             )}
         </span>
       ) : isStudio ? (
@@ -957,9 +1175,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
                 <span aria-hidden="true" style={{ width: qrStandaloneSize, height: qrStandaloneSize, background: '#FFFFFF', flexShrink: 0 }} />
               </span>
               {(data.qrCaption || (data.qrAction === 'upi' && 'Scan to pay via UPI') || (data.qrAction === 'whatsapp' && 'WhatsApp to reorder') || (data.qrAction === 'instagram' && 'Follow on Instagram')) && (
-                <span className="lp-qrcap" style={{ fontFamily: 'var(--font-mono)', fontSize: fill('clamp(6px, 2.4cqw, 9px)'), fontWeight: 600, letterSpacing: '0.03em', color: accent, textAlign: 'center', lineHeight: 1.2, maxWidth: '24cqw', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {(data.qrCaption || (data.qrAction === 'upi' ? 'Scan to pay via UPI' : data.qrAction === 'whatsapp' ? 'WhatsApp to reorder' : 'Follow on Instagram')).toUpperCase()}
-                </span>
+                renderEditable({ id: 'qrCaption', field: 'qrCaption', value: qrCaptionText, label: 'QR caption', uppercase: true, className: 'lp-qrcap', display: qrCaptionText.toUpperCase(), style: { fontFamily: 'var(--font-mono)', fontSize: fill('clamp(6px, 2.4cqw, 9px)'), fontWeight: 600, letterSpacing: '0.03em', color: accent, textAlign: 'center', lineHeight: 1.2, maxWidth: editingId === 'qrCaption' ? '100%' : '24cqw', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } })
               )}
             </span>
           )}
@@ -982,12 +1198,15 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
           <Emblem id={data.emblem} size={fillN(isStudio ? (compact ? 18 : 24) : 22)} />
         </span>
       ) : null}
-      <span
-        className="lp-brand"
-        style={{
-          // Compact retail brand is ink, not accent mono: the accent
-          // eyebrow competed with the title. Sans semibold (mono only
-          // when the user picked Mono typography; Indic font wins).
+      {renderEditable({
+        id: 'brandName',
+        field: 'brandName',
+        value: data.brandName,
+        label: 'brand name',
+        uppercase: true,
+        className: 'lp-brand',
+        display: data.brandName ? data.brandName.toUpperCase() : (inlineEdit ? <span className="lp-edit-placeholder">BRAND NAME</span> : ''),
+        style: {
           fontFamily: retailCompact
             ? isIndic
               ? langFont
@@ -996,48 +1215,58 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
                 : 'var(--font-sans)'
             : 'var(--font-mono)',
           fontSize: brandSize,
-          fontWeight: retailCompact ? 600 : 600,
+          fontWeight: 600,
           letterSpacing: retailCompact ? '0.02em' : '0.05em',
           lineHeight: retailCompact ? 1.15 : undefined,
           color: lightTitle ? '#FFFFFF' : retailCompact ? ink : accent,
           textAlign: centreAll && !retailCompact ? 'center' : undefined,
           minWidth: 0,
-          ...(brandWrap
-            ? { ...clampLines(2) }
-            : { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }),
-        }}
-      >
-        {data.brandName.toUpperCase()}
-      </span>
+          ...(editingId === 'brandName'
+            ? { overflow: 'visible' as const }
+            : brandWrap
+              ? { ...clampLines(2) }
+              : { whiteSpace: 'nowrap' as const, overflow: 'hidden' as const, textOverflow: 'ellipsis' as const }),
+        },
+      })}
       {isBack ? (
         <span style={{ fontFamily: 'var(--font-mono)', fontSize: fill('clamp(7px, 2.8cqw, 10px)'), fontWeight: 600, color: 'var(--ink-secondary)', flexShrink: 0 }}>
           BACK
         </span>
       ) : retailCompact ? (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '1.5cqw', flexShrink: 0, marginLeft: 'auto' }}>
-          {retailTopCode && (
-            <span
-              className="lp-topcode"
-              style={{
-                fontFamily: 'var(--font-mono)',
-                fontSize: fill(
-                  sc(
-                    retailTopCode.length > 9
-                      ? 'clamp(7px, 3.3cqw, 20px)'
-                      : retailLegalFooter
-                        ? 'clamp(7px, 4.1cqw, 25px)'
-                        : 'clamp(7px, 4.3cqw, 27px)',
-                  ),
-                ),
-                fontWeight: 500,
-                letterSpacing: '0.03em',
-                color: 'var(--ink-secondary)',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {retailTopCode}
-            </span>
-          )}
+          {retailTopCode &&
+            (data.serialNumber
+              ? renderEditable({
+                  id: 'serialNumber',
+                  field: 'serialNumber',
+                  value: data.serialNumber,
+                  label: 'serial / code',
+                  className: 'lp-topcode',
+                  display: retailTopCode,
+                  style: {
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: fill(sc(retailTopCode.length > 9 ? 'clamp(7px, 3.3cqw, 20px)' : retailLegalFooter ? 'clamp(7px, 4.1cqw, 25px)' : 'clamp(7px, 4.3cqw, 27px)')),
+                    fontWeight: 500,
+                    letterSpacing: '0.03em',
+                    color: 'var(--ink-secondary)',
+                    whiteSpace: 'nowrap',
+                  },
+                })
+              : (
+                <span
+                  className="lp-topcode"
+                  style={{
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: fill(sc(retailTopCode.length > 9 ? 'clamp(7px, 3.3cqw, 20px)' : retailLegalFooter ? 'clamp(7px, 4.1cqw, 25px)' : 'clamp(7px, 4.3cqw, 27px)')),
+                    fontWeight: 500,
+                    letterSpacing: '0.03em',
+                    color: 'var(--ink-secondary)',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {retailTopCode}
+                </span>
+              ))}
           <FssaiMark data={data} size={retailCompact ? '7.5cqh' : fssaiSize} light={colourBand} />
         </span>
       ) : (
@@ -1049,25 +1278,30 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   // QR-forward CTA line (pay / review cards): the reorder/pay line in
   // the label's accent, under the code. Front side only.
   const qrCta =
-    qrForward && !isBack && data.footerNote ? (
-      <div
-        style={{
-          fontFamily: 'var(--font-mono)',
-          fontSize: footerSize,
-          fontWeight: 600,
-          letterSpacing: '0.04em',
-          color: accent,
-          textAlign: 'center',
-          marginTop: '1.2cqh',
-          flexShrink: 0,
-          overflow: 'hidden',
-          whiteSpace: 'nowrap',
-          textOverflow: 'ellipsis',
-        }}
-      >
-        {data.footerNote.toUpperCase()}
-      </div>
-    ) : null;
+    qrForward && !isBack && data.footerNote
+      ? renderEditable({
+          id: 'footerNote',
+          field: 'footerNote',
+          value: data.footerNote,
+          label: 'footer note',
+          block: true,
+          uppercase: true,
+          display: data.footerNote.toUpperCase(),
+          style: {
+            fontFamily: 'var(--font-mono)',
+            fontSize: footerSize,
+            fontWeight: 600,
+            letterSpacing: '0.04em',
+            color: accent,
+            textAlign: 'center',
+            marginTop: '1.2cqh',
+            flexShrink: 0,
+            overflow: 'hidden',
+            whiteSpace: 'nowrap',
+            textOverflow: 'ellipsis',
+          },
+        })
+      : null;
 
   // FRAGILE strip — icon-shipping style: red handling strip above the brand.
   // Front side only.
@@ -1094,7 +1328,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
           textOverflow: 'ellipsis',
         }}
       >
-        {(data.stripLabel || 'FRAGILE · THIS SIDE UP ↑↑').toUpperCase()}
+        {renderEditable({ id: 'stripLabel', field: 'stripLabel', value: data.stripLabel || 'FRAGILE · THIS SIDE UP ↑↑', label: 'handling strip', uppercase: true, display: (data.stripLabel || 'FRAGILE · THIS SIDE UP ↑↑').toUpperCase() })}
       </div>
     ) : null;
 
@@ -1110,6 +1344,53 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
   const footerLineBack = [data.serialNumber ? `Serial: ${data.serialNumber}` : '', data.footerNote]
     .filter(Boolean)
     .join(' · ');
+  // Footer as editable parts (single view): Mfg date, FSSAI number and
+  // serial edit their fields; Exp / Best Before is computed from Mfg +
+  // shelf life, so it stays plain with an explanatory tooltip.
+  const joinEditableParts = (parts: React.ReactNode[]): React.ReactNode[] => {
+    const out: React.ReactNode[] = [];
+    parts.filter(Boolean).forEach((n, i) => {
+      if (i > 0) out.push(<span key={`foot-sep-${i}`}> · </span>);
+      out.push(<React.Fragment key={`foot-part-${i}`}>{n}</React.Fragment>);
+    });
+    return out;
+  };
+  const footerEditableNodes = (): React.ReactNode => {
+    if (isBack) {
+      return joinEditableParts([
+        data.serialNumber
+          ? (<>Serial: {renderEditable({ id: 'serialNumber', field: 'serialNumber', value: data.serialNumber, label: 'serial / code', display: data.serialNumber })}</>)
+          : null,
+        data.footerNote
+          ? renderEditable({ id: 'footerNote', field: 'footerNote', value: data.footerNote, label: 'footer note', display: data.footerNote })
+          : null,
+      ]);
+    }
+    if (retailCompact && !retailLegalFooter) {
+      return retailFooterNote && retailFooterNote === (data.footerNote || '').trim()
+        ? renderEditable({ id: 'footerNote', field: 'footerNote', value: data.footerNote, label: 'footer note', display: retailFooterNote })
+        : footerLine;
+    }
+    if (!footerParts) {
+      return data.footerNote
+        ? renderEditable({ id: 'footerNote', field: 'footerNote', value: data.footerNote, label: 'footer note', display: data.footerNote })
+        : footerLine;
+    }
+    return joinEditableParts([
+      mfgFormatted
+        ? (<>Mfg: {renderEditable({ id: 'mfgDate', field: 'mfgDate', value: data.mfgDate, label: 'manufacturing date (YYYY-MM-DD)', display: mfgFormatted, inputMode: 'numeric', validLive: isValidIsoDate })}</>)
+        : null,
+      bestBefore && !showExpStamp ? (
+        <span title="Computed from the Mfg date + shelf life — edit those in the panel">Exp: {bestBefore}</span>
+      ) : null,
+      data.fssaiNumber
+        ? (<>FSSAI: {renderEditable({ id: 'fssaiNumber', field: 'fssaiNumber', value: data.fssaiNumber, label: 'FSSAI number', display: data.fssaiNumber, inputMode: 'numeric', filter: fssaiFilter })}</>)
+        : null,
+      !retailCompact && data.serialNumber
+        ? (<>Serial: {renderEditable({ id: 'serialNumber', field: 'serialNumber', value: data.serialNumber, label: 'serial / code', display: data.serialNumber })}</>)
+        : null,
+    ]);
+  };
   const renderFooterBlock = (inRow = false) => (
     <div
       className="lp-footer"
@@ -1126,7 +1407,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
       }}
     >
       {isBack ? (
-        footerLineBack
+        inlineEdit ? footerEditableNodes() : footerLineBack
       ) : centreAll && footerOtherParts.length === 3 ? (
         // Centred-serif footer: three columns, like the candle label's
         // "120G / SOY WAX / 20 HOURS" footer row.
@@ -1139,7 +1420,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
         </span>
       ) : (
         <>
-          {footerOtherParts.join(' · ')}
+          {inlineEdit ? footerEditableNodes() : footerOtherParts.join(' · ')}
           {showExpStamp && (
             <span
               className="lp-stamp"
@@ -1158,7 +1439,7 @@ export const LabelPreview: React.FC<LabelPreviewProps> = ({ data, preset, varian
                 whiteSpace: 'nowrap',
               }}
             >
-              BEST BEFORE {bestBefore.toUpperCase()}
+              <span title="Computed from the Mfg date + shelf life — edit those in the panel">BEST BEFORE {bestBefore.toUpperCase()}</span>
             </span>
           )}
         </>

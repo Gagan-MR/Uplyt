@@ -262,7 +262,7 @@ textarea:focus-visible,
 .studio-steps {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   padding: 3px;
   background: var(--bg-surface-recessed);
   border-radius: 10px;
@@ -270,13 +270,16 @@ textarea:focus-visible,
   flex-shrink: 0;
 }
 .studio-step {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   height: 26px;
   padding: 0 10px 0 5px;
-  border: 0;
-  border-radius: 8px;
+  /* Transparent border on every key: the current step's border
+     fades in without shifting the track. */
+  border: 1px solid transparent;
+  border-radius: 7px;
   background: transparent;
   color: var(--ink-secondary);
   font-family: var(--font-sans);
@@ -284,9 +287,28 @@ textarea:focus-visible,
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  overflow: visible;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
-.studio-step:hover {
+/* Hairline between unselected steps only — never touching the
+   current (dark) key, whose own border divides it. */
+.studio-step:not(:first-child)::before {
+  content: '';
+  position: absolute;
+  left: -2px;
+  top: 50%;
+  width: 1px;
+  height: 14px;
+  transform: translateY(-50%);
+  background: var(--seg-separator);
+  pointer-events: none;
+}
+.studio-step[aria-current='step']::before,
+.studio-step[aria-current='step'] + .studio-step::before {
+  content: none;
+}
+.studio-step:hover:not([aria-current='step']) {
+  background: rgba(255, 255, 255, 0.35);
   color: var(--ink-primary);
 }
 .studio-step .step-num {
@@ -304,9 +326,15 @@ textarea:focus-visible,
   flex-shrink: 0;
 }
 .studio-step[aria-current='step'] {
+  /* Dark key identity kept; same border + light-shadow discipline
+     as the shared segmented selected key. */
   background: var(--step-1-obsidian);
   color: #FFFFFF;
-  box-shadow: var(--shadow-tactile-raised);
+  border-color: var(--step-1-obsidian);
+  box-shadow:
+    0 1px 2px rgba(17, 18, 21, 0.14),
+    0 2px 6px rgba(17, 18, 21, 0.10),
+    var(--specular-dark-top);
 }
 .studio-step[aria-current='step'] .step-num {
   background: rgba(255, 255, 255, 0.18);
@@ -319,7 +347,7 @@ textarea:focus-visible,
 .hardware-dock {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   padding: 3px;
   margin-left: auto;
   background: var(--bg-surface-recessed);
@@ -329,20 +357,23 @@ textarea:focus-visible,
 }
 .dock-group {
   display: inline-flex;
-  gap: 2px;
+  gap: 3px;
 }
 .dock-divider {
   width: 1px;
   height: 16px;
   margin: 0 3px;
-  background: var(--border-strong);
+  background: var(--seg-separator);
   flex-shrink: 0;
 }
 .dock-btn {
+  position: relative;
   height: 26px;
   padding: 0 10px;
-  border: 0;
-  border-radius: 8px;
+  /* Transparent border on every key: the selected key's border
+     fades in without shifting the dock. */
+  border: 1px solid transparent;
+  border-radius: 7px;
   background: transparent;
   color: var(--ink-secondary);
   font-family: var(--font-sans);
@@ -350,15 +381,35 @@ textarea:focus-visible,
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  overflow: visible;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+/* Hairline between the two unselected keys of a pair only — never
+   touching the selected key. Group dividers stay as group marks. */
+.dock-group .dock-btn:not(:first-child)::before {
+  content: '';
+  position: absolute;
+  left: -2px;
+  top: 50%;
+  width: 1px;
+  height: 14px;
+  transform: translateY(-50%);
+  background: var(--seg-separator);
+  pointer-events: none;
+}
+.dock-group .dock-btn.selected::before,
+.dock-group .dock-btn.selected + .dock-btn::before {
+  content: none;
 }
 .dock-btn:hover:not(.selected) {
+  background: rgba(255, 255, 255, 0.35);
   color: var(--ink-primary);
 }
 .dock-btn.selected {
   background: #FFFFFF;
   color: var(--ink-primary);
-  box-shadow: var(--shadow-tactile-raised);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-seg-selected);
 }
 .studio-step:focus-visible,
 .dock-btn:focus-visible {
@@ -447,8 +498,8 @@ textarea:focus-visible,
   border-color: var(--border-strong);
 }
 .preset-option[aria-selected='true'] {
-  border-color: var(--accent-orange-solid);
-  box-shadow: 0 0 0 1px var(--accent-orange-solid), var(--shadow-tactile-raised);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-seg-selected);
 }
 .preset-option .preset-size {
   font-family: var(--font-mono);
@@ -457,34 +508,112 @@ textarea:focus-visible,
   color: var(--ink-secondary);
 }
 
-/* --- Segmented radio group (dietary mark, code type) --- */
+/* --- Segmented controls: ONE shared treatment on every screen ---
+   Reference: the label-language picker. Recessed track; hairline
+   separator between unselected cells only (never touching the
+   selected key — its own border divides it); selected key
+   white/raised with crisp 1px border + light shadow, radius
+   concentric with the track. Every segmented/toggle/choice group
+   (dietary, QR type, code type, typography, alignment, pattern,
+   border, bleed, units, paper filter, hero format, cropper,
+   batch, shelf-life, die-cut, job filter) uses these classes;
+   the header steps/dock mirror the same discipline at header size. */
 .segmented-group {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 3px;
   background: var(--bg-surface-recessed);
-  padding: 5px;
-  border-radius: var(--radius-control);
+  padding: 4px;
+  border-radius: 14px;
   box-shadow: var(--shadow-tactile-recessed);
 }
+/* Balanced multi-row variants: equal cells, no orphan row. */
+.segmented-group--cols-2,
+.segmented-group--cols-3,
+.segmented-group--cols-4 {
+  display: grid;
+}
+.segmented-group--cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.segmented-group--cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.segmented-group--cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .segmented-option {
-  flex: 1 1 auto;
-  min-height: 32px;
-  padding: 5px 10px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 40px;
+  padding: 5px 8px;
   border-radius: 10px;
-  border: none;
+  /* Transparent border on every key so the selected key's border
+     fades in without shifting the row (border-box sizing). */
+  border: 1px solid transparent;
   background: transparent;
   color: var(--ink-secondary);
   font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  /* Visible, not hidden: the separator pseudo-element sits in the
+     gap just outside the cell and must not be clipped by it. */
+  overflow: visible;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
 }
-.segmented-option[aria-checked='true'] {
+/* Hairline separator between unselected cells. The two hairlines
+   that would touch the selected key are removed — the selected
+   key's own border divides it from its neighbours instead.
+   Selected is marked three ways in the codebase (.selected class,
+   aria-checked, aria-pressed); all three suppress identically. */
+.segmented-option:not(:first-child)::before {
+  content: '';
+  position: absolute;
+  left: -2px;
+  top: 50%;
+  width: 1px;
+  height: 22px;
+  transform: translateY(-50%);
+  background: var(--seg-separator);
+  pointer-events: none;
+}
+/* First cell of each grid row has no left neighbour: no separator. */
+.segmented-group--cols-2 .segmented-option:nth-child(2n + 1)::before,
+.segmented-group--cols-3 .segmented-option:nth-child(3n + 1)::before,
+.segmented-group--cols-4 .segmented-option:nth-child(4n + 1)::before {
+  content: none;
+}
+.segmented-option.selected::before,
+.segmented-option[aria-checked='true']::before,
+.segmented-option[aria-pressed='true']::before,
+.segmented-option.selected + .segmented-option::before,
+.segmented-option[aria-checked='true'] + .segmented-option::before,
+.segmented-option[aria-pressed='true'] + .segmented-option::before {
+  content: none;
+}
+.segmented-option:hover:not(.selected):not([aria-checked='true']):not([aria-pressed='true']) {
+  background: rgba(255, 255, 255, 0.35);
+  color: var(--ink-primary);
+}
+.segmented-option.selected,
+.segmented-option[aria-checked='true'],
+.segmented-option[aria-pressed='true'] {
   background: var(--bg-surface-primary);
   color: var(--ink-primary);
-  box-shadow: var(--shadow-tactile-raised);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-seg-selected);
+}
+@media (prefers-reduced-motion: reduce) {
+  .segmented-option {
+    transition: none;
+  }
 }
 
 /* Content-panel field headings + language picker. The picker is a single
@@ -514,36 +643,19 @@ textarea:focus-visible,
   text-transform: uppercase;
 }
 .language-picker {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: stretch;
-  gap: 3px;
   margin-top: 6px;
-  padding: 4px;
-  border-radius: 14px;
 }
 .language-picker .segmented-option {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   /* Every letter key gets an equal share of the line; the selected key
      (below) takes a fixed larger share for its full name instead of
-     swallowing all the leftover width, which left a huge empty pill. */
-  flex: 1 1 0;
-  min-width: 0;
+     swallowing all the leftover width, which left a huge empty pill.
+     Track, separators, border and shadow come from the shared
+     segmented treatment above — this picker is its reference. */
   min-height: 38px;
   padding: 0 2px;
-  /* Transparent border on every key so the selected key's border fades
-     in without shifting the row (border-box sizing). */
-  border: 1px solid transparent;
-  border-radius: 10px;
   font-size: 14px;
   line-height: 1.2;
   white-space: nowrap;
-  /* Visible, not hidden: the separator pseudo-element sits in the gap
-     just outside the cell and must not be clipped by it. */
-  overflow: visible;
   transition:
     flex-grow 0.25s ease,
     background-color 0.15s ease,
@@ -551,45 +663,14 @@ textarea:focus-visible,
     color 0.15s ease,
     box-shadow 0.15s ease;
 }
-/* Hairline separator between unselected letter cells. The two hairlines
-   that would touch the selected key are removed — the selected key's own
-   border (below) divides it from its neighbours instead. */
-.language-picker .segmented-option:not(:first-child)::before {
-  content: '';
-  position: absolute;
-  left: -2px;
-  top: 50%;
-  width: 1px;
-  height: 22px;
-  transform: translateY(-50%);
-  background: rgba(17, 18, 21, 0.32);
-  pointer-events: none;
-}
-.language-picker .segmented-option[aria-checked='true']::before,
-.language-picker .segmented-option[aria-checked='true'] + .segmented-option::before {
-  content: none;
-}
-.language-picker .segmented-option:hover:not([aria-checked='true']) {
-  background: rgba(255, 255, 255, 0.35);
-  color: var(--ink-primary);
-}
 .language-picker .segmented-option:focus-visible {
   outline: 2px solid var(--accent-orange-solid);
   outline-offset: 1px;
 }
 .language-picker .segmented-option[aria-checked='true'] {
   flex: 2.35 1 0;
-  min-width: 0;
   padding-right: 8px;
   padding-left: 8px;
-  /* Raised hardware key: crisp border + light, tight shadow (the wider
-     tactile-raised shadow spills inside the 4px-padded track). Radius
-     stays 10px — concentric with the 14px track at 4px padding. */
-  border: 1px solid var(--border-strong);
-  box-shadow:
-    0 1px 2px rgba(17, 18, 21, 0.08),
-    0 2px 6px rgba(17, 18, 21, 0.06),
-    var(--specular-top);
   font-size: 13px;
   font-weight: 700;
 }
@@ -639,23 +720,43 @@ textarea:focus-visible,
   gap: 6px;
   margin-top: 8px;
 }
+/* Multi-select chip groups (safety icons, care symbols, palettes):
+   not segmented controls, but the selected state speaks the same
+   language — white raised key, crisp border, light shadow. */
+.chip-option,
 .safety-icon-option {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 10px;
+  min-height: 36px;
+  padding: 5px 11px;
   border: 1px solid rgba(17, 18, 21, 0.12);
   border-radius: 9999px;
   background: #fff;
-  color: var(--ink-primary);
+  color: var(--ink-secondary);
+  font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
+.chip-option:hover,
+.safety-icon-option:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  color: var(--ink-primary);
+}
+.chip-option.is-selected,
+.chip-option[aria-pressed='true'],
 .safety-icon-option.is-selected {
-  border-color: var(--accent-orange-solid);
-  background: var(--accent-orange-solid);
-  color: #fff;
+  border-color: var(--border-strong);
+  background: var(--bg-surface-primary);
+  color: var(--ink-primary);
+  font-weight: 700;
+  box-shadow: var(--shadow-seg-selected);
+}
+/* Palette chips keep their colour identity in the border. */
+.palette-option[aria-pressed='true'] {
+  border-color: var(--chip-accent, var(--border-strong));
 }
 .safety-icon-option:disabled {
   cursor: not-allowed;
@@ -801,9 +902,28 @@ textarea:focus-visible,
   border-color: var(--border-strong);
 }
 .layout-choice.selected {
-  border-color: var(--accent-orange-solid);
-  background: #FFF4ED;
-  box-shadow: 0 0 0 1px var(--accent-orange-solid), var(--shadow-tactile-raised);
+  border-color: var(--border-strong);
+  background: var(--bg-surface-primary);
+  box-shadow: var(--shadow-seg-selected);
+}
+/* Choice cards (emblems, cropper output): same selected language. */
+.choice-card {
+  border: 1px solid rgba(17, 18, 21, 0.12);
+  border-radius: 12px;
+  background: var(--bg-surface-primary);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+.choice-card:hover {
+  border-color: var(--border-strong);
+}
+.choice-card.selected,
+.choice-card[aria-pressed='true'] {
+  border-color: var(--border-strong);
+  background: var(--bg-surface-primary);
+  box-shadow: var(--shadow-seg-selected);
 }
 .studio-current-layout {
   display: flex;
@@ -946,11 +1066,6 @@ textarea:focus-visible,
   font-size: 12px;
   line-height: 1.45;
   color: var(--ink-secondary);
-}
-.segmented-option.selected {
-  background: var(--bg-surface-primary);
-  color: var(--ink-primary);
-  box-shadow: var(--shadow-tactile-raised);
 }
 @media (hover: none) {
   .layout-choice {
@@ -1260,6 +1375,11 @@ textarea:focus-visible,
   .hero-btn-dark,
   .hero-sample-btn,
   .hero-input,
+  .chip-option,
+  .safety-icon-option,
+  .choice-card,
+  .layout-choice,
+  .hero-startfrom-cell,
   .footer-menu-item {
     min-height: 44px;
   }
@@ -1859,19 +1979,25 @@ textarea:focus-visible,
   gap: 12px;
   flex-wrap: wrap;
 }
-.hero-format {
-  flex-wrap: nowrap;
-  border-radius: 10px;
-  padding: 3px;
-  gap: 2px;
-}
+/* Hero format track: the shared segmented treatment, sized to
+   its labels on desktop and equal cells on phones. */
 .hero-format .segmented-option {
-  flex: none;
-  min-height: 30px;
-  padding: 5px 12px;
-  border-radius: 8px;
-  font-size: 12px;
+  flex: 0 1 auto;
+  padding: 5px 14px;
   white-space: nowrap;
+}
+/* Job filter: same segmented track, balanced 4+4 on narrow screens. */
+.job-filter {
+  margin-bottom: 24px;
+}
+@media (max-width: 900px) {
+  .job-filter {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .job-filter .segmented-option:nth-child(4n + 1)::before {
+    content: none;
+  }
 }
 .hero-preview-btns {
   display: flex;
@@ -1927,6 +2053,11 @@ textarea:focus-visible,
 }
 .hero-startfrom-cell:hover {
   background: var(--step-5-alabaster);
+}
+.hero-startfrom-cell[aria-pressed='true'] {
+  background: var(--bg-surface-recessed);
+  box-shadow: inset 0 0 0 1px var(--border-strong), var(--shadow-tactile-recessed);
+  font-weight: 700;
 }
 .hero-divider {
   margin: 16px 0 12px;
@@ -1991,4 +2122,70 @@ textarea:focus-visible,
   .hero-startfrom-cell:nth-child(n + 3) {
     border-top: 1px solid var(--border-hairline);
   }
+}
+
+/* --- Click-to-edit on the label (Studio single view) ---
+   Editable text shows a dashed outline on hover / focus so the
+   affordance is discoverable; the in-place input keeps the label's
+   own type (inline styles) with a currentColor ring, which stays
+   visible on white labels and on the accent colour band alike.
+   Screen only: print rules below strip every trace. */
+.lp-editable {
+  cursor: text;
+  border-radius: 3px;
+  -webkit-tap-highlight-color: transparent;
+}
+.lp-editable:hover {
+  outline: 1px dashed currentColor;
+  outline-color: color-mix(in srgb, currentColor 45%, transparent);
+  outline-offset: 2px;
+}
+.lp-editable:focus-visible {
+  outline: 2px solid var(--accent-orange-solid);
+  outline-offset: 2px;
+}
+.lp-edit-input {
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+  color: inherit;
+  text-align: inherit;
+  background: rgba(127, 127, 127, 0.14);
+  border: none;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1.5px currentColor;
+  padding: 0 2px;
+  margin: 0 -2px;
+  box-sizing: border-box;
+  outline: none;
+  resize: none;
+}
+.lp-edit-placeholder {
+  opacity: 0.45;
+}
+.inline-edit-hint {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--ink-secondary);
+  margin-top: 10px;
+  text-align: center;
+}
+@media print {
+  .lp-editable {
+    outline: none !important;
+  }
+  .lp-edit-input {
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+  .lp-edit-placeholder,
+  .inline-edit-hint {
+    display: none !important;
+  }
+}
+.lp-edit-input:focus-visible {
+  outline: none;
 }
