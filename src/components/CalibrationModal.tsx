@@ -39,7 +39,7 @@ export const CalibrationModal: React.FC<{
       <div className="tactile-card" style={{ width: 'min(480px, 100%)', padding: 24 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <div>
-            <div style={{ fontWeight: 700, fontSize: 17 }}>Test Grid PDF Downloaded</div>
+            <div className="modal-title">Test Grid PDF Downloaded</div>
             <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)', marginTop: 4 }}>
               {preset.name} · {preset.pageWidthMm} × {preset.pageHeightMm} mm
             </div>
@@ -55,7 +55,7 @@ export const CalibrationModal: React.FC<{
         </p>
         <div style={{ background: 'var(--bg-surface-recessed)', borderRadius: 14, padding: '14px 16px', textAlign: 'center' }}>
           <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-secondary)' }}>Live Print Offset</div>
-          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 20, fontWeight: 700, margin: '6px 0 12px' }}>
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 20, fontWeight: 600, letterSpacing: '-0.01em', margin: '6px 0 12px' }}>
             X {fmt(offset.xMm)} · Y {fmt(offset.yMm)}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>

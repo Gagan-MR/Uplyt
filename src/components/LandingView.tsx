@@ -565,7 +565,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
             </div>
             <h1 className="hero-title">
               <span>Make a label.</span>
-              <span>Print it at true size.</span>
+              <span>Print it at <span className="hero-title-accent">true size.</span></span>
             </h1>
             <p className="hero-sub">
               Uplyt turns a product name, an MRP and a barcode into exact-millimetre sheets —
@@ -760,7 +760,7 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
               { n: '0.5 mm', sub: 'Saved printer calibration profiles + multi-page CSV merge' },
             ].map((s) => (
               <div key={s.n} className="tactile-card landing-stat" style={{ padding: '9px 16px' }}>
-                <div style={{ fontFamily: 'var(--font-serif)', fontWeight: 600, fontSize: 20, letterSpacing: '-0.01em', lineHeight: 1.15 }}>
+                <div style={{ fontWeight: 600, fontSize: 21, letterSpacing: '-0.02em', lineHeight: 1.15, color: 'var(--ink-primary)' }}>
                   {s.n}
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--ink-secondary)', lineHeight: 1.45, marginTop: 4 }}>{s.sub}</div>
@@ -771,7 +771,8 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
 
         {/* How printing works — 3 steps, nothing else */}
         <section style={{ marginBottom: 56 }}>
-          <h2 style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-0.02em', margin: '0 0 14px' }}>
+          <p className="section-eyebrow">How it prints</p>
+          <h2 className="section-title" style={{ marginBottom: 20 }}>
             How printing works
           </h2>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
@@ -793,10 +794,11 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
 
         {/* How it prints — the capabilities that keep a sheet aligned */}
         <section id="how-it-prints" style={{ marginBottom: 56 }}>
-          <h2 style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-0.02em', margin: '0 0 6px' }}>
+          <p className="section-eyebrow">Built for real print runs</p>
+          <h2 className="section-title">
             How it prints
           </h2>
-          <p style={{ fontSize: 14, color: 'var(--ink-secondary)', margin: '0 0 14px' }}>
+          <p className="section-sub" style={{ marginBottom: 20 }}>
             The details that keep a sheet aligned, a code scannable, and a label legal — all
             worked out in your browser before anything reaches the printer.
           </p>
@@ -813,7 +815,10 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
         {/* Stepped format bar */}
         <section id="presets" style={{ marginBottom: 56 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 14 }}>
-            <h2 style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-0.02em', margin: 0 }}>Calibrated Sheet Geometries</h2>
+            <div>
+              <p className="section-eyebrow">Sheet formats</p>
+              <h2 className="section-title">Calibrated Sheet Geometries</h2>
+            </div>
             <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--ink-muted)' }}>Tap a sheet to start from it</span>
           </div>
           <div className="stepped-bar">
@@ -839,10 +844,11 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
         <section id="templates" style={{ marginBottom: 64 }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
             <div>
-              <h2 style={{ fontSize: 22, fontWeight: 600, letterSpacing: '-0.025em', margin: 0 }}>
+              <p className="section-eyebrow">Templates</p>
+              <h2 className="section-title">
                 Templates — pick your job
               </h2>
-              <p style={{ fontSize: 14, color: 'var(--ink-secondary)', margin: '4px 0 0' }}>
+              <p className="section-sub">
                 {STARTER_TEMPLATES.length} ready labels. Each one opens pre-filled — change only what you need.
               </p>
             </div>
@@ -997,10 +1003,11 @@ export const LandingView: React.FC<LandingViewProps> = ({ onOpenStudio, onOpenCr
 
         {/* FAQ — the questions every label maker asks first */}
         <section id="faq" style={{ marginBottom: 64 }}>
-          <h2 style={{ fontSize: 22, fontWeight: 600, letterSpacing: '-0.025em', margin: '0 0 6px' }}>
+          <p className="section-eyebrow">FAQ</p>
+          <h2 className="section-title">
             Questions, answered
           </h2>
-          <p style={{ fontSize: 14, color: 'var(--ink-secondary)', margin: '0 0 20px' }}>
+          <p className="section-sub" style={{ marginBottom: 20 }}>
             Alignment, barcodes, QR stickers, expiry dates and thermal printers — the short version.
           </p>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>

@@ -3422,7 +3422,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
       <div className="print-checklist" style={{ maxWidth: 1400, width: '100%', margin: '0 auto', padding: '0 24px 24px' }}>
         <div className="tactile-card" style={{ padding: 20 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-            <span style={{ fontWeight: 600, fontSize: 15 }}>Print-Ready Checklist</span>
+            <span style={{ fontWeight: 600, fontSize: 15, letterSpacing: '-0.01em' }}>Print-Ready Checklist</span>
             <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)' }}>
               {pagesCount} page{pagesCount === 1 ? '' : 's'} · {activeCount}/{totalSlots} slots on this sheet
             </span>
@@ -3648,7 +3648,7 @@ export const StudioWorkspace: React.FC<StudioWorkspaceProps> = ({
         >
           <div className="tactile-card" style={{ width: 'min(560px, 100%)', padding: 24 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-              <div style={{ fontWeight: 700, fontSize: 17 }}>How printing works</div>
+              <div className="modal-title">How printing works</div>
               <button className="btn-tactile" style={{ padding: '6px 10px' }} onClick={() => setShowPrintGuide(false)} aria-label="Close">
                 <X size={15} />
               </button>

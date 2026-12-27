@@ -3,7 +3,7 @@
 :root {
   /* 1. Surface & Canvas Tokens */
   --bg-canvas-base: #F6F7F9;
-  --bg-canvas-aura: radial-gradient(120% 45% at 50% 0%, rgba(255, 198, 165, 0.38) 0%, rgba(246, 247, 249, 0) 100%);
+  --bg-canvas-aura: radial-gradient(720px 420px at 78% 0%, rgba(255, 214, 190, 0.5), rgba(246, 247, 249, 0) 65%);
   --bg-surface-primary: #FFFFFF;
   --bg-surface-recessed: #ECEEF2;
   --bg-surface-dock: #1C1E22;
@@ -19,17 +19,17 @@
   /* 3. Accent & Hardware Status Tokens */
   --accent-orange-start: #D74100;
   --accent-orange-end: #C22E00;
-  --accent-orange-solid: #FF4D00;
+  --accent-orange-solid: #D74100;
   --accent-orange-text: #C2410C;
-  --accent-orange-glow: rgba(255, 77, 0, 0.28);
+  --accent-orange-glow: rgba(215, 65, 0, 0.22);
 
   --hardware-lime-start: #A3F024;
   --hardware-lime-end: #65C308;
   --hardware-lime-glow: rgba(132, 225, 22, 0.35);
 
   /* 4. Typography Tokens */
-  --ink-primary: #111215;
-  --ink-secondary: #5C606B;
+  --ink-primary: #181A1F;
+  --ink-secondary: #454954;
   --ink-muted: #5F636E;
   --ink-inverse: #FFFFFF;
 
@@ -84,12 +84,15 @@
     var(--specular-top);
 
   --shadow-orange-pill:
-    0 4px 14px rgba(255, 77, 0, 0.32),
-    0 1px 2px rgba(255, 77, 0, 0.25),
+    0 14px 30px -10px rgba(199, 46, 0, 0.55),
     inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  /* Reference card shadow: one soft long fall + specular top. */
+  --shadow-card:
+    0 16px 40px -24px rgba(24, 26, 31, 0.3),
+    var(--specular-top);
 
   /* 6. Radii & Spacing Scale */
-  --radius-card: 22px;
+  --radius-card: 18px;
   --radius-control: 14px;
   --radius-pill: 9999px;
 

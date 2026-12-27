@@ -210,7 +210,7 @@ export const BatchModal: React.FC<BatchModalProps> = ({ template, base, slotsPer
       <div className="tactile-card" style={{ width: 'min(980px, 100%)', maxHeight: 'none', padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
           <div>
-            <div style={{ fontWeight: 700, fontSize: 17 }}>CSV Batch Mail-Merge, Mix &amp; Match &amp; Auto-Sequence</div>
+            <div className="modal-title">CSV Batch Mail-Merge, Mix &amp; Match &amp; Auto-Sequence</div>
             <div style={{ fontSize: 13, color: 'var(--ink-secondary)' }}>
               {rows.length} products · {totalLabels} total labels · {slotsPerPage} per sheet · serialisation #0001→ never overwrites a barcode
             </div>

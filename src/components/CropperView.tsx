@@ -214,7 +214,7 @@ export const CropperView: React.FC<CropperViewProps> = ({ onBackHome, onOpenStud
           <ArrowLeft size={15} /> Back
         </button>
         <div>
-          <div style={{ fontWeight: 700, fontSize: 18 }}>Marketplace Label Cropper</div>
+          <div style={{ fontWeight: 600, fontSize: 20, letterSpacing: '-0.02em' }}>Marketplace Label Cropper</div>
           <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)', marginTop: 2 }}>
             100% local in browser · zero server upload · crisp vector barcodes · free &amp; no login
           </div>
@@ -356,7 +356,7 @@ export const CropperView: React.FC<CropperViewProps> = ({ onBackHome, onOpenStud
                   ['Kept Label Box', `${kept.w} × ${kept.h} mm`],
                 ].map(([label, value]) => (
                   <div key={label}>
-                    <div style={{ fontFamily: 'var(--font-mono)', fontSize: 18, fontWeight: 700 }}>{value}</div>
+                    <div style={{ fontFamily: 'var(--font-mono)', fontSize: 18, fontWeight: 600, letterSpacing: '-0.01em' }}>{value}</div>
                     <div style={{ fontSize: 11, color: 'var(--ink-secondary)' }}>{label}</div>
                   </div>
                 ))}
@@ -453,7 +453,7 @@ export const CropperView: React.FC<CropperViewProps> = ({ onBackHome, onOpenStud
 
         {/* How it works + more tools + FAQ */}
         <section style={{ marginTop: 32 }}>
-          <h2 style={{ fontSize: 18, fontWeight: 600, margin: '0 0 14px' }}>How it works</h2>
+          <p className="section-eyebrow">Cropper</p><h2 className="section-title" style={{ marginBottom: 20 }}>How it works</h2>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 16 }}>
             {[
               { n: '1', title: 'Drop your PDFs', desc: 'Meesho, Flipkart, Amazon or GlowRoad shipping PDFs — they never leave this device.' },
@@ -470,7 +470,7 @@ export const CropperView: React.FC<CropperViewProps> = ({ onBackHome, onOpenStud
         </section>
 
         <section style={{ marginTop: 32 }}>
-          <h2 style={{ fontSize: 18, fontWeight: 600, margin: '0 0 14px' }}>More free tools</h2>
+          <p className="section-eyebrow">Uplyt</p><h2 className="section-title" style={{ marginBottom: 20 }}>More free tools</h2>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             {(['meesho', 'flipkart', 'amazon'] as CropperMarketplace[]).map((m) => (
               <button key={m} className="btn-tactile" style={{ padding: '8px 14px', fontSize: 13 }} onClick={() => { setMarketplace(m); setCrop(MARKETPLACE_CROPS[m].box); }}>
@@ -490,7 +490,7 @@ export const CropperView: React.FC<CropperViewProps> = ({ onBackHome, onOpenStud
         </section>
 
         <section style={{ marginTop: 32 }}>
-          <h2 style={{ fontSize: 18, fontWeight: 600, margin: '0 0 14px' }}>Frequently asked</h2>
+          <p className="section-eyebrow">FAQ</p><h2 className="section-title" style={{ marginBottom: 20 }}>Frequently asked</h2>
           {[
             { q: 'Do my PDFs upload anywhere?', a: 'No. Everything runs in your browser — the files never leave this device, and there is no account.' },
             { q: 'Will the barcode still scan after cropping?', a: 'Yes — the cropped pages are embedded as vectors, never rasterised, so barcodes stay sharp at printer DPI.' },

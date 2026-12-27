@@ -67,7 +67,7 @@ export const ShareModal: React.FC<{
       <div className="tactile-card" style={{ width: 'min(460px, 100%)', padding: 24, textAlign: 'center' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <div style={{ textAlign: 'left' }}>
-            <div style={{ fontWeight: 700, fontSize: 17 }}>Open on PC or Phone (Zero Login)</div>
+            <div className="modal-title">Open on PC or Phone (Zero Login)</div>
             <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--ink-secondary)', marginTop: 4 }}>
               SKU: {sku} · {preset.name}
             </div>
