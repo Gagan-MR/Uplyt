@@ -982,9 +982,13 @@ function randomSku(rand: () => number, product: string): string {
 }
 
 function randomMfgDate(rand: () => number): string {
-  // A recent date in Dec 2026 (keeps Best-Before sensible).
-  const day = pickInt(rand, 1, 11);
-  return `2026-12-${String(day).padStart(2, '0')}`;
+  // Relative to today (seeded 0–10 days ago) so previews always look
+  // freshly made and Best-Before stays sensible in any month.
+  const d = new Date();
+  d.setDate(d.getDate() - pickInt(rand, 0, 10));
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${mm}-${dd}`;
 }
 
 /**

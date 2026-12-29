@@ -237,10 +237,19 @@ export function applySerialization(rows: LabelData[], enabled: boolean, prefix: 
   return rows.map((r, i) => ({ ...r, serialNumber: formatSerial(prefix, start, i) }));
 }
 
+// Sample Mfg dates are relative to today so the downloaded sample never
+// looks stale; computed once per page load.
+const SAMPLE_MFG_DATE = (() => {
+  const d = new Date();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${mm}-${dd}`;
+})();
+
 export const SAMPLE_CSV = `title,subtitle,brandName,codeValue,mrp,netWeight,mfgDate,shelfLifeMonths,fssaiNumber,dietaryMark,codeType
-Lemon Pickle,100% Preservative Free,THE PICKLE PANTRY,8901234560013,299,250g,2026-12-11,6,21524088001234,veg,ean13
-Roasted Almond Butter,No added sugar,PANTRY NO. 5,8901234560020,299,250g,2026-12-11,6,21524088001234,veg,ean13
-Sourdough Country Loaf,Baked fresh today,THE BAKEHOUSE CO.,,180,500g,2026-12-11,1,21524088001234,veg,none`;
+Lemon Pickle,100% Preservative Free,THE PICKLE PANTRY,8901234560013,299,250g,${SAMPLE_MFG_DATE},6,21524088001234,veg,ean13
+Roasted Almond Butter,No added sugar,PANTRY NO. 5,8901234560020,299,250g,${SAMPLE_MFG_DATE},6,21524088001234,veg,ean13
+Sourdough Country Loaf,Baked fresh today,THE BAKEHOUSE CO.,,180,500g,${SAMPLE_MFG_DATE},1,21524088001234,veg,none`;
 
 /** Example Count values used by the sample CSVs (12 + 6 + 24 = 42 labels). */
 export const SAMPLE_COUNTS = [12, 6, 24];
